@@ -135,10 +135,10 @@ export function QuickTogglesView({ size, state, busy, onToggle, onSettings, stil
       >
         <BluetoothGlyph />
       </Radio>
-      <Toggle still={still} on={false} label="Mobile hotspot" onClick={() => onSettings("ms-settings:network-mobilehotspot")}>
+      <Toggle still={still} on={false} label="Mobile Hotspot" onClick={() => onSettings("ms-settings:network-mobilehotspot")}>
         <ShareGlyph />
       </Toggle>
-      <Toggle still={still} on={airplane} disabled={busy === "airplane"} label="Airplane mode" onClick={() => onToggle("airplane", !airplane)}>
+      <Toggle still={still} on={airplane} disabled={busy === "airplane"} label="Airplane Mode" onClick={() => onToggle("airplane", !airplane)}>
         <PlaneGlyph />
       </Toggle>
     </div>

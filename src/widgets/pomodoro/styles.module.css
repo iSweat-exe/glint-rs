@@ -7,17 +7,14 @@ div.root {
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px 0 14px;
-  box-shadow:
-    inset 0 0 0 2px var(--accent),
-    inset 0 1px 0 var(--c-surface-highlight);
-  transition: box-shadow var(--dur-base) var(--ease);
+  /* The coloured outline is drawn by <ProgressBorder> and burns down with the phase. */
+  box-shadow: inset 0 1px 0 var(--c-surface-highlight);
 }
 
 .rest {
   --accent: var(--sys-green);
 }
 
-/* `div.root` outranks the shared `.surface` shadow. */
 /* Running: a touch of the phase colour inside the outline. */
 .running {
   background: color-mix(in srgb, var(--accent) 7%, var(--c-surface));

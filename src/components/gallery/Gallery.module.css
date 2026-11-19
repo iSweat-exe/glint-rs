@@ -78,7 +78,7 @@
   height: 46px;
   padding: 0 14px;
   border-radius: 12px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
   letter-spacing: -0.01em;
   text-align: left;
@@ -121,14 +121,14 @@
   gap: 12px;
   padding: 14px 6px 2px 14px;
   border-top: 1px solid var(--c-divider);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .setting small {
   display: block;
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--c-text-secondary);
 }
@@ -147,7 +147,6 @@
   border-radius: 7px;
   font-size: 12px;
   font-weight: 500;
-  cursor: pointer;
 }
 
 .segmented button > span:last-child {
@@ -176,9 +175,9 @@
 .quit {
   align-self: flex-start;
   margin: 2px 0 0 14px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
-  color: var(--sys-red);
+  color: var(--c-text-secondary);
 }
 
 .quit:hover {
@@ -319,7 +318,6 @@
 }
 
 .cardLive .cardHit {
-  cursor: pointer;
 }
 
 .cardSoon .cardHit {
@@ -327,7 +325,7 @@
 }
 
 .label {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--c-text-secondary);
   letter-spacing: -0.005em;
@@ -368,10 +366,9 @@
   padding: 0 11px;
   border-radius: var(--r-pill);
   background: var(--c-fill);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--c-text);
-  cursor: pointer;
 }
 
 .locChip svg {
@@ -409,7 +406,7 @@
   outline: 0;
   border-radius: 10px;
   background: var(--c-field);
-  font-size: 14px;
+  font-size: 13px;
   user-select: text;
 }
 
@@ -425,17 +422,16 @@
   padding: 7px 10px;
   border-radius: 9px;
   text-align: left;
-  cursor: pointer;
 }
 
 .locItem b {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--c-text);
 }
 
 .locItem span {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
   color: var(--c-text-secondary);
 }
@@ -452,7 +448,6 @@
   color: #fff;
   font-size: 13px;
   font-weight: 600;
-  cursor: pointer;
 }
 
 .locMine:disabled {
@@ -467,7 +462,7 @@
 
 .locNote {
   margin: 6px 6px 2px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   color: var(--c-text-tertiary);
   line-height: 1.35;
@@ -525,7 +520,7 @@
 }
 
 .toolText strong {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -561,7 +556,7 @@
   height: 34px;
   object-fit: contain;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .appRowName {
@@ -570,7 +565,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
 }
 
@@ -581,7 +576,7 @@
   border-radius: var(--r-pill);
   background: var(--c-accent);
   color: #fff;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 

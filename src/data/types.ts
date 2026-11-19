@@ -1,5 +1,5 @@
 /** Every data source a widget may consume. */
-export type DataSourceId = "system" | "apps" | "media" | "ai-usage" | "weather" | "github" | "stripe" | "screen-time";
+export type DataSourceId = "system" | "apps" | "media" | "ai-usage" | "weather" | "github" | "stripe" | "screen-time" | "controls" | "processes";
 
 export type DataStatus = "idle" | "loading" | "ready" | "error" | "offline" | "unconfigured";
 
@@ -40,6 +40,24 @@ export interface ScreenTimeData {
   apps: { key: string; name: string; seconds: number }[];
   /** Last 7 days with data, oldest first. */
   week: { date: string; seconds: number }[];
+  /** Per local hour, the apps used in it (lower-cased exe, seconds), biggest first. */
+  hourApps?: { key: string; seconds: number }[][];
+  /** The Screen Time panel: the last 7 days in full, oldest first, today last. */
+  days?: ScreenTimeDay[];
+  /** Display name and exe path (for the icon) of every app in `days`. */
+  appInfo?: Record<string, { name: string; path: string | null }>;
+}
+
+export interface ScreenTimeDay {
+  /** Local "YYYY-MM-DD". */
+  date: string;
+  seconds: number;
+  /** 24 entries. */
+  hours: number[];
+  /** Every app used that day, biggest first. */
+  apps: { key: string; seconds: number }[];
+  /** 24 entries: the apps used in each hour, biggest first. */
+  hourApps: { key: string; seconds: number }[][];
 }
 
 export interface OpenApp {
@@ -126,8 +144,21 @@ export interface MediaSession {
   canSeek: boolean;
 }
 
+export interface MediaPlayer {
+  /** Stable lower-cased app key ("spotify"), used to lock Now Playing to it. */
+  key: string;
+  app: string;
+  title: string;
+  artist: string;
+  playing: boolean;
+}
+
 export interface MediaData {
   session: MediaSession | null;
+  /** Every app with a media session right now. */
+  players?: MediaPlayer[];
+  /** Apps Now Playing is locked to; empty = any. */
+  sources?: string[];
 }
 
 export interface ClaudeUsage {
@@ -169,6 +200,35 @@ export interface AiUsageData {
   now: number;
 }
 
+export interface ControlsData {
+  /** Three-letter layout code ("ENG"), from the foreground window. */
+  language: string | null;
+  languageName: string | null;
+  theme: "light" | "dark";
+  /** Windows notifications silenced. */
+  dnd: boolean;
+  output: { name: string; percent: number; muted: boolean } | null;
+  micMuted: boolean | null;
+  /** Panel brightness 0..100; null where the display has none (most desktops). */
+  brightness: number | null;
+  bin: { items: number; bytes: number } | null;
+}
+
+export interface ProcessRow {
+  key: string;
+  path: string;
+  name: string;
+  /** CPU % or bytes. */
+  value: number;
+}
+
+export interface ProcessesData {
+  /** False on the first sample (CPU needs two). */
+  ready: boolean;
+  cpu: ProcessRow[];
+  ram: ProcessRow[];
+}
+
 export interface SourceDataMap {
   system: SystemData;
   apps: AppsData;
@@ -178,4 +238,6 @@ export interface SourceDataMap {
   weather: WeatherData;
   github: unknown;
   stripe: unknown;
+  controls: ControlsData;
+  processes: ProcessesData;
 }

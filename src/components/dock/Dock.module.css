@@ -248,3 +248,58 @@
   display: grid;
   place-items: center;
 }
+
+/* ---- Apps widget: Start, pinned and open apps as one block ---- */
+.cluster {
+  position: relative;
+  height: var(--dock-unit);
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+}
+
+/* Edit mode: a soft tray shows what moves together. */
+.clusterEdit::before {
+  content: "";
+  position: absolute;
+  inset: -3px 1px;
+  z-index: -1;
+  border-radius: calc(var(--r-item) + 3px);
+  background: var(--c-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-text) 10%, transparent);
+}
+
+.grip {
+  position: relative;
+  flex: none;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+}
+
+.grip:active {
+  cursor: grabbing;
+}
+
+/* Two columns of three dots. */
+.gripDots {
+  width: 6px;
+  height: 14px;
+  background: radial-gradient(circle, var(--c-text-secondary) 1.1px, transparent 1.3px) 0 0 / 3px 5px;
+  opacity: 0.8;
+}
+
+.clusterRemove {
+  top: -6px;
+  right: auto;
+  left: -4px;
+}
+
+/* Reduced motion: no looping or decorative movement. */
+@media (prefers-reduced-motion: reduce) {
+  .wiggle {
+    animation: none;
+  }
+}

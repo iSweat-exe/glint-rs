@@ -8,6 +8,9 @@ import { useUi } from "../../store/ui";
 import { motion as m, radii, readingGlass } from "../../styles/tokens";
 import { AppImage } from "./AppIcon";
 import { CalendarPanel } from "./CalendarPanel";
+import { ScreenTimePanel } from "./ScreenTimePanel";
+import { ClockPanel, MediaPanel, SystemPanel, WeatherPanel } from "./panels";
+import { PANEL_KINDS, type PanelKind } from "../../widgets/types";
 import { GlassLayer } from "./GlassLayer";
 import { WidgetSettings } from "./WidgetSettings";
 import s from "./Popover.module.css";
@@ -44,12 +47,14 @@ export const DockPopover = forwardRef<HTMLDivElement>(function DockPopover(_, re
 
   const folder = popover?.kind === "folder" ? items.find((i): i is FolderItem => i.instanceId === popover.anchorId && i.kind === "folder") : undefined;
 
-  const widget = popover?.kind === "settings" || popover?.kind === "calendar" ? items.find((i): i is WidgetItem => i.instanceId === popover.anchorId && i.kind === "widget") : undefined;
+  /** Large reading panels opened by clicking a widget (calendar, screen time). */
+  const isPanel = !!popover && (PANEL_KINDS as readonly string[]).includes(popover.kind);
+  const widget = popover?.kind === "settings" || isPanel ? items.find((i): i is WidgetItem => i.instanceId === popover.anchorId && i.kind === "widget") : undefined;
 
   // Folder or widget deleted while open: close.
   useEffect(() => {
-    if ((popover?.kind === "folder" && !folder) || ((popover?.kind === "settings" || popover?.kind === "calendar") && !widget)) useUi.getState().set({ popover: null });
-  }, [popover, folder, widget]);
+    if ((popover?.kind === "folder" && !folder) || ((popover?.kind === "settings" || isPanel) && !widget)) useUi.getState().set({ popover: null });
+  }, [popover, folder, widget, isPanel]);
 
   useLayoutEffect(() => {
     if (!popover || !inner.current) return;
@@ -71,8 +76,8 @@ export const DockPopover = forwardRef<HTMLDivElement>(function DockPopover(_, re
         if (typeof ref === "function") ref(n);
         else if (ref) ref.current = n;
       }}
-      className={`${s.popover} ${popover.kind === "calendar" ? s.wide : ""}`}
-      data-shape-radius={popover.kind === "calendar" ? radii.panel : radii.card}
+      className={`${s.popover} ${isPanel ? s.wide : ""}`}
+      data-shape-radius={isPanel ? radii.panel : radii.card}
       style={{ left: left ?? -9999, ...(top ? { top: offset } : { bottom: offset }), transformOrigin: top ? "50% 0%" : "50% 100%" }}
       initial={{ opacity: 0, scale: 0.94, y: top ? -8 : 8 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -80,14 +85,32 @@ export const DockPopover = forwardRef<HTMLDivElement>(function DockPopover(_, re
       transition={m.springGentle}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <GlassLayer radius={popover.kind === "calendar" ? radii.panel : radii.card} look={popover.kind === "calendar" ? CALENDAR_GLASS : readingGlass} />
+      <GlassLayer radius={isPanel ? radii.panel : radii.card} look={isPanel ? CALENDAR_GLASS : readingGlass} />
       {popover.kind === "folder" && folder && <FolderGrid folder={folder} />}
       {popover.kind === "tray" && <TrayGrid />}
       {popover.kind === "settings" && widget && <WidgetSettings item={widget} />}
       {popover.kind === "calendar" && widget && <CalendarPanel item={widget} />}
+      {isPanel && widget && popover.kind !== "calendar" && <PanelBody kind={popover.kind as PanelKind} />}
     </motion.div>
   );
 });
+
+function PanelBody({ kind }: { kind: PanelKind }) {
+  switch (kind) {
+    case "screen-time":
+      return <ScreenTimePanel />;
+    case "media":
+      return <MediaPanel />;
+    case "clock":
+      return <ClockPanel />;
+    case "weather":
+      return <WeatherPanel />;
+    case "system":
+      return <SystemPanel />;
+    default:
+      return null;
+  }
+}
 
 function Cell({ label, onClick, children, badge }: { label: string; onClick: () => void; children: ReactNode; badge?: ReactNode }) {
   return (

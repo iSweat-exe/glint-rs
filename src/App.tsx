@@ -23,13 +23,14 @@ import { NEW_PREFIX, WidgetPreview } from "./components/gallery/WidgetCard";
 import { refreshSource } from "./data/store";
 import { setWeatherLocation } from "./data/weather";
 import { devDesktop, setCaptureFps } from "./glass/source";
-import { aiUsage, apps, isTauri, listen, shell } from "./lib/tauri";
+import { aiUsage, apps, isTauri, listen, media, shell } from "./lib/tauri";
 import { useBarMetrics } from "./lib/useBarMetrics";
 import { useShapeSync } from "./lib/useShapeSync";
+import { usePopupLayer } from "./components/ui/popupLayer";
 import { magnifyLift, magnifyMax, useMagnifyZone } from "./lib/magnify";
 import { startUpdateChecks } from "./lib/updates";
 import { useLayout } from "./store/layout";
-import { dockStyleOf, glassFpsOf } from "./store/layoutModel";
+import { dockStyleOf, glassFpsOf, inAppsBlock, isAppsMarker } from "./store/layoutModel";
 import { startSounds } from "./lib/sounds";
 import { dockStyles } from "./styles/tokens";
 import { useUi } from "./store/ui";
@@ -53,11 +54,13 @@ function useAppEffects() {
   const followScreen = useLayout((l) => l.settings.followScreen);
   const weatherLocation = useLayout((l) => l.settings.weatherLocation);
   const claudeLive = useLayout((l) => !!l.settings.claudeLive);
+  const mediaSources = useLayout((l) => (l.settings.mediaSources ?? []).join("|"));
   const glassFps = useLayout((l) => glassFpsOf(l.settings));
   const editMode = useUi((u) => u.editMode);
   const galleryOpen = useUi((u) => u.galleryOpen);
   const popoverOpen = useUi((u) => !!u.popover || !!u.menu || u.settingsOpen);
-  const interactive = editMode || galleryOpen || popoverOpen;
+  const typing = useUi((u) => u.typing);
+  const interactive = editMode || galleryOpen || popoverOpen || typing;
 
   // Theme: follow the OS unless forced (by the setting, or by a fixed dock style).
   useEffect(() => {
@@ -100,6 +103,12 @@ function useAppEffects() {
     void aiUsage.setLive(claudeLive).then(() => refreshSource("ai-usage"));
   }, [hydrated, claudeLive]);
 
+  // Now Playing locked to some apps (or not): tell the shell, then re-read.
+  useEffect(() => {
+    if (!hydrated) return;
+    void media.setSources(mediaSources ? mediaSources.split("|") : []).then(() => refreshSource("media"));
+  }, [hydrated, mediaSources]);
+
   // Weather widgets share one location; changing it refetches right away.
   const locKey = weatherLocation ? `${weatherLocation.lat},${weatherLocation.lon}` : "";
   useEffect(() => {
@@ -111,20 +120,35 @@ function useAppEffects() {
 
   // Edit mode / gallery need keyboard focus; otherwise the dock never steals it.
   useEffect(() => {
-    void shell.setInteractive(interactive);
-    if (!interactive || !isTauri) return;
+    if (!interactive || !isTauri) {
+      void shell.setInteractive(interactive);
+      return;
+    }
     let focusedOnce = false;
+    let live = true;
     const win = getCurrentWindow();
-    void win.setFocus().catch(() => {});
+    // Listen before asking for focus: the focus event can arrive before an
+    // async listener is in place, and a missed one left edit mode stuck
+    // until the dock was clicked again.
     const off = win.onFocusChanged(({ payload: focused }) => {
       if (focused) focusedOnce = true;
       // Click anywhere outside the dock, gallery or popover: close them.
       else if (focusedOnce) {
         useUi.getState().exitEdit();
-        useUi.getState().set({ popover: null, menu: null, settingsOpen: false });
+        useUi.getState().set({ popover: null, menu: null, settingsOpen: false, typing: false });
       }
     });
-    return () => void off.then((f) => f());
+    void (async () => {
+      await off.catch(() => {});
+      if (!live) return;
+      await shell.setInteractive(true);
+      await win.setFocus().catch(() => {});
+      if (live && (document.hasFocus() || (await win.isFocused().catch(() => false)))) focusedOnce = true;
+    })();
+    return () => {
+      live = false;
+      void off.then((f) => f());
+    };
   }, [interactive]);
 
   // Escape leaves edit mode (and closes the gallery).
@@ -184,6 +208,8 @@ export default function App() {
   const [menuEl, setMenuEl] = useState<HTMLDivElement | null>(null);
   const [settingsEl, setSettingsEl] = useState<HTMLDivElement | null>(null);
   const [zoneEl, setZoneEl] = useState<HTMLDivElement | null>(null);
+  /** An open pop-up menu (settings, panels): part of the window region while open. */
+  const popupEl = usePopupLayer((p) => p.el);
   const zone = useMagnifyZone((z) => z.zone);
   const lift = useLayout((l) => magnifyLift(magnifyMax(l.settings)));
   const [sorting, setSorting] = useState(false);
@@ -194,8 +220,8 @@ export default function App() {
   // Magnification adds the height icons rise by to the strip, and while it runs
   // a zone covering their reach replaces per-frame region updates.
   useShapeSync(
-    [dockEl, galleryOpen ? galleryEl : null, popoverOpen ? popoverEl : null, tipEl, menuOpen ? menuEl : null, settingsOpen ? settingsEl : null, zone ? zoneEl : null],
-    galleryOpen || galleryClosing || popoverOpen || menuOpen || settingsOpen,
+    [dockEl, galleryOpen ? galleryEl : null, popoverOpen ? popoverEl : null, tipEl, menuOpen ? menuEl : null, settingsOpen ? settingsEl : null, zone ? zoneEl : null, popupEl],
+    galleryOpen || galleryClosing || popoverOpen || menuOpen || settingsOpen || !!popupEl,
     bar.reserve + TIP_ROOM + Math.ceil(lift * bar.scale),
     edge,
     !!zone && !!zoneEl,
@@ -203,8 +229,19 @@ export default function App() {
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
-  const collision: CollisionDetection = (args) =>
-    String(args.active.id).startsWith(NEW_PREFIX) ? pointerWithin(args) : closestCenter(args);
+  // Apps sort among themselves inside the Apps block; everything else (the
+  // block included) sorts on the bar. Each only looks at its own neighbours.
+  const collision: CollisionDetection = (args) => {
+    const id = String(args.active.id);
+    if (id.startsWith(NEW_PREFIX)) return pointerWithin(args);
+    const items = useLayout.getState().items;
+    const inside = (x: string) => {
+      const it = items.find((i) => i.instanceId === x);
+      return !!it && inAppsBlock(it);
+    };
+    const mine = inside(id);
+    return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter((c) => c.id !== DOCK_DROP_ID && inside(String(c.id)) === mine) });
+  };
 
   const onDragStart = ({ active }: DragStartEvent) => {
     const id = String(active.id);
@@ -218,7 +255,10 @@ export default function App() {
     const layout = useLayout.getState();
     if (id.startsWith(NEW_PREFIX)) {
       if (over) {
-        const idx = layout.items.findIndex((i) => i.instanceId === over.id);
+        // Dropped on an app: the new widget goes where the Apps block is.
+        const hit = layout.items.find((i) => i.instanceId === over.id);
+        const target = hit && inAppsBlock(hit) ? layout.items.find(isAppsMarker) : hit;
+        const idx = target ? layout.items.indexOf(target) : -1;
         layout.addWidget(id.slice(NEW_PREFIX.length), over.id === DOCK_DROP_ID || idx < 0 ? undefined : idx);
       }
     } else if (over && over.id !== active.id && over.id !== DOCK_DROP_ID) {

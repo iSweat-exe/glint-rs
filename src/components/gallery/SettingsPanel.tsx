@@ -585,7 +585,7 @@ function UpdatesSection() {
             </button>
           ) : (
             <button className={s.secondary} disabled={!isTauri || busy} onClick={() => void u.check(true)}>
-              {busy ? "…" : "Check Now"}
+              {busy ? "Checking…" : "Check Now"}
             </button>
           )}
         </div>

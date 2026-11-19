@@ -1,0 +1,33 @@
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+
+.root img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.busy {
+  opacity: 0.6;
+  transition: opacity var(--dur-base) var(--ease);
+}
+
+.badge {
+  position: absolute;
+  left: 8px;
+  bottom: 7px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+}

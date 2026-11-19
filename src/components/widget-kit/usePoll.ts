@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { WidgetRuntimeContext } from "../../data/useWidgetData";
 
 export interface Polled<T> {
@@ -14,10 +14,22 @@ export interface Polled<T> {
  */
 const cache = new Map<string, { data: unknown; at: number }>();
 
+// A key was saved or removed: every poll forgets its cache and runs again.
+let epoch = 0;
+const listeners = new Set<() => void>();
+export function refreshPolls() {
+  cache.clear();
+  epoch++;
+  listeners.forEach((l) => l());
+}
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
+const getEpoch = () => epoch;
+
 export function usePoll<T>(key: string | null, load: () => Promise<T>, interval: number): Polled<T> {
   const { active } = useContext(WidgetRuntimeContext);
   const hit = key ? (cache.get(key) as { data: T; at: number } | undefined) : undefined;
   const [state, setState] = useState<Polled<T>>({ data: hit?.data, error: null, loading: !hit && !!key });
+  const round = useSyncExternalStore(subscribe, getEpoch);
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -51,7 +63,7 @@ export function usePoll<T>(key: string | null, load: () => Promise<T>, interval:
       clearTimeout(first);
       clearInterval(t);
     };
-  }, [key, active, interval]);
+  }, [key, active, interval, round]);
 
   return state;
 }

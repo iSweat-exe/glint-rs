@@ -20,6 +20,7 @@ describe("applyPreset", () => {
     const out = applyPreset(sample(), preset("developer"));
     expect(out.map((i) => (i.kind === "widget" ? i.widgetId : i.kind))).toEqual([
       "github-activity",
+      "apps",
       "app",
       "folder",
       "app",
@@ -39,10 +40,10 @@ describe("applyPreset", () => {
     expect(gh.kind === "widget" && gh.size).toBe("large");
   });
 
-  it("Classic leaves only apps and folders, with no dangling separator", () => {
+  it("Classic leaves only the Apps block, with no dangling separator", () => {
     const out = applyPreset(sample(), preset("classic"));
-    expect(out.every((i) => i.kind === "app" || i.kind === "folder")).toBe(true);
-    expect(out).toHaveLength(3);
+    expect(out.every((i) => i.kind === "app" || i.kind === "folder" || (i.kind === "widget" && i.widgetId === "apps"))).toBe(true);
+    expect(out).toHaveLength(4);
   });
 
   it("skips widgets that are not available, and adds no separator without apps", () => {

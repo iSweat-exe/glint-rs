@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { ProgressBorder } from "../../components/widget-kit/ProgressBorder";
 import { motion as m } from "../../styles/tokens";
 import s from "./styles.module.css";
 
@@ -12,16 +13,19 @@ const fmt = (ms: number) => {
 
 interface Props {
   ms: number;
+  /** Time left over the full duration, 0..1: the outline burns down with it. */
+  progress: number;
   running: boolean;
   onPlay: () => void;
   onReset?: () => void;
   still?: boolean;
 }
 
-export function TimerView({ ms, running, onPlay, onReset, still }: Props) {
+export function TimerView({ ms, progress, running, onPlay, onReset, still }: Props) {
   const B = still ? motion.span : motion.button;
   return (
     <div className={`surface ${s.root} ${running ? s.running : ""}`}>
+      <ProgressBorder progress={progress} />
       <div className={s.text}>
         <span className={s.label}>Timer</span>
         <span className={`${s.time} tnum`} onDoubleClick={onReset} title={onReset ? "Double-click to reset" : undefined}>

@@ -1,0 +1,30 @@
+div.root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px 0 10px;
+}
+
+.rows {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 1px;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.rows dt {
+  font-weight: 500;
+  color: var(--c-text-secondary);
+}
+
+.rows dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+}

@@ -56,5 +56,5 @@ export default function TimerWidget({ instanceId, settings }: WidgetProps) {
   };
   const reset = () => put(instanceId, { endsAt: null, left: full });
 
-  return <TimerView ms={ms} running={running} onPlay={play} onReset={reset} />;
+  return <TimerView ms={ms} progress={ms / full} running={running} onPlay={play} onReset={reset} />;
 }

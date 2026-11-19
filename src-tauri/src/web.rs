@@ -13,7 +13,19 @@ use windows::Web::Http::HttpClient;
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::Time::TzSpecificLocalTimeToSystemTime;
 
-fn get_text(url: &str) -> Result<String, String> {
+pub(crate) fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
+    use windows::Storage::Streams::DataReader;
+    let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| e.to_string())?;
+    let client = HttpClient::new().map_err(|e| e.to_string())?;
+    let buf = client.GetBufferAsync(&uri).map_err(|e| e.to_string())?.get().map_err(|e| format!("request failed: {e}"))?;
+    let len = buf.Length().map_err(|e| e.to_string())? as usize;
+    let reader = DataReader::FromBuffer(&buf).map_err(|e| e.to_string())?;
+    let mut out = vec![0u8; len];
+    reader.ReadBytes(&mut out).map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+pub(crate) fn get_text(url: &str) -> Result<String, String> {
     let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| e.to_string())?;
     let client = HttpClient::new().map_err(|e| e.to_string())?;
     let op = client.GetStringAsync(&uri).map_err(|e| e.to_string())?;

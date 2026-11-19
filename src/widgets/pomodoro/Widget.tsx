@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useUi } from "../../store/ui";
 import type { WidgetProps } from "../types";
-import { chime, fresh, minutes, next, remaining, usePomodoro, type Durations } from "./model";
+import { chime, fresh, minutes, next, remaining, useFocusLog, usePomodoro, type Durations } from "./model";
 import { PomodoroView } from "./view";
 
 export default function PomodoroWidget({ instanceId, size, settings }: WidgetProps) {
@@ -28,6 +28,10 @@ export default function PomodoroWidget({ instanceId, size, settings }: WidgetPro
   useEffect(() => {
     if (running && ms <= 0) {
       chime();
+      if (timer.phase === "focus") {
+        const end = timer.endsAt ?? Date.now();
+        useFocusLog.getState().add({ start: end - minutes(d, "focus"), end });
+      }
       put(instanceId, next(timer, d));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -56,5 +60,5 @@ export default function PomodoroWidget({ instanceId, size, settings }: WidgetPro
     if (!guard()) put(instanceId, next(timer, d));
   };
 
-  return <PomodoroView size={size} phase={timer.phase} round={timer.round} rounds={d.rounds} ms={ms} running={running} onPlay={play} onSkip={skip} />;
+  return <PomodoroView size={size} phase={timer.phase} round={timer.round} rounds={d.rounds} ms={ms} progress={ms / fullLength} running={running} onPlay={play} onSkip={skip} />;
 }

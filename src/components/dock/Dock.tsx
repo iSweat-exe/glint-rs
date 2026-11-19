@@ -11,7 +11,9 @@ import { useBarMetrics } from "../../lib/useBarMetrics";
 import { dock, dockHeight, motion as m } from "../../styles/tokens";
 import { DockItemView, isRunning, itemWidth } from "./DockItemView";
 import { GlassLayer } from "./GlassLayer";
-import { RunningApps, runningWidth, visibleOpen } from "./RunningApps";
+import { runningWidth, visibleOpen } from "./RunningApps";
+import { APPS_GRIP, AppsCluster } from "./AppsCluster";
+import { inAppsBlock, isAppsMarker, type AppItem, type DockItem, type FolderItem } from "../../store/layoutModel";
 import s from "./Dock.module.css";
 
 export const DOCK_DROP_ID = "dock";
@@ -122,8 +124,12 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
   // Always on: pinned apps' dots and the open, unpinned apps both need it.
   const appsData = useWidgetData("apps", { enabled: !paused });
   const running = useMemo(() => new Set(appsData.data?.running ?? []), [appsData.data]);
-  const ids = useMemo(() => items.map((i) => i.instanceId), [items]);
-  const shown = useMemo(() => visibleOpen(items, appsData.data?.open ?? []), [items, appsData.data]);
+  // Apps and folders are drawn inside the Apps block; the bar itself holds the rest.
+  const bar0 = useMemo(() => items.filter((i) => !inAppsBlock(i)), [items]);
+  const pinned = useMemo(() => items.filter((i): i is AppItem | FolderItem => inAppsBlock(i)), [items]);
+  const hasApps = useMemo(() => items.some(isAppsMarker), [items]);
+  const ids = useMemo(() => bar0.map((i) => i.instanceId), [bar0]);
+  const shown = useMemo(() => (hasApps ? visibleOpen(items, appsData.data?.open ?? []) : []), [items, hasApps, appsData.data]);
 
   // ---- magnification ----
   const max = useLayout((l) => magnifyMax(l.settings));
@@ -134,13 +140,24 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
   const base = useMemo(() => {
     const centers = new Map<string, number>();
     let x = 0;
-    for (const it of items) {
+    let runningStart = 0;
+    const place = (it: DockItem) => {
       const w = itemWidth(it) + dock.gap;
       centers.set(it.instanceId, x + w / 2);
       x += w;
+    };
+    for (const it of bar0) {
+      if (!isAppsMarker(it)) {
+        place(it);
+        continue;
+      }
+      if (editMode) x += APPS_GRIP;
+      pinned.forEach(place);
+      runningStart = x;
+      x += runningWidth(shown.length);
     }
-    return { centers, runningStart: x, total: x + runningWidth(shown.length) };
-  }, [items, shown.length]);
+    return { centers, runningStart, total: x };
+  }, [bar0, pinned, shown.length, editMode]);
   const extra = magnifyExtra(max);
   const rowPad = (dock.padding * 2 - dock.gap) * bar.scale;
   const zoneWidth = bar.full ? winW : Math.ceil((base.total + extra) * bar.scale + rowPad + ZONE_SIDE * 2);
@@ -204,20 +221,34 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
       >
         <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
           <AnimatePresence initial={false}>
-            {items.map((item) => (
-              <DockItemView
-                key={item.instanceId}
-                item={item}
-                running={isRunning(item, running)}
-                editMode={editMode}
-                wiggle={wiggle}
-                sorting={sorting}
-                center={max > 1 ? base.centers.get(item.instanceId) : undefined}
-              />
-            ))}
+            {bar0.map((item) =>
+              isAppsMarker(item) ? (
+                <AppsCluster
+                  key={item.instanceId}
+                  marker={item}
+                  pinned={pinned}
+                  open={shown}
+                  running={running}
+                  editMode={editMode}
+                  wiggle={wiggle}
+                  sorting={sorting}
+                  centers={max > 1 ? base.centers : undefined}
+                  runningStart={max > 1 ? base.runningStart : undefined}
+                />
+              ) : (
+                <DockItemView
+                  key={item.instanceId}
+                  item={item}
+                  running={isRunning(item, running)}
+                  editMode={editMode}
+                  wiggle={wiggle}
+                  sorting={sorting}
+                  center={max > 1 ? base.centers.get(item.instanceId) : undefined}
+                />
+              ),
+            )}
           </AnimatePresence>
         </SortableContext>
-        <RunningApps shown={shown} editMode={editMode} start={max > 1 ? base.runningStart : undefined} />
         <AnimatePresence initial={false}>
           {editMode && !galleryOpen && (
             <motion.div
@@ -238,7 +269,7 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
         </AnimatePresence>
         {items.length === 0 && !editMode && (
           <button className={s.empty} onClick={openGallery}>
-            Right-click to add widgets
+            Add Widgets…
           </button>
         )}
       </div>

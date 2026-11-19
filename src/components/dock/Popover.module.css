@@ -209,7 +209,7 @@
   height: 100%;
   object-fit: contain;
   border-radius: 4px;
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .folderEmpty {
@@ -256,6 +256,45 @@
   user-select: text;
 }
 
+.secretRow {
+  display: flex;
+  gap: 6px;
+}
+
+.secretBtn {
+  flex: none;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--c-fill);
+  color: var(--c-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.secretBtn:hover {
+  background: var(--c-fill-strong);
+}
+
+.saved {
+  color: var(--sys-green);
+  font-weight: 600;
+}
+
+.help {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--c-text-secondary);
+}
+
+.textarea {
+  height: auto;
+  min-height: 84px;
+  padding: 8px 10px;
+  line-height: 1.4;
+  resize: vertical;
+  font-family: inherit;
+}
+
 .input:focus {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent);
 }
@@ -275,4 +314,12 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 24px;
+}
+
+/* Reduced motion: no looping or decorative movement. */
+@media (prefers-reduced-motion: reduce) {
+  .tip,
+  .skeleton {
+    animation: none;
+  }
 }

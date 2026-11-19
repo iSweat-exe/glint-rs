@@ -1,0 +1,52 @@
+.root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.digits {
+  display: flex;
+  gap: 2px;
+}
+
+.digit {
+  display: grid;
+  grid-template-columns: repeat(3, 2.6px);
+  gap: 0.8px;
+}
+
+.digit i,
+.grid i {
+  display: block;
+  border-radius: 50%;
+  background: var(--c-fill);
+}
+
+.digit i {
+  width: 2.6px;
+  height: 2.6px;
+  background: transparent;
+}
+
+.digit i.on {
+  background: currentColor;
+}
+
+.grid {
+  display: grid;
+  gap: 2.3px;
+}
+
+.grid i {
+  width: 5px;
+  height: 5px;
+  background: var(--c-fill-strong);
+}
+
+.grid i.on {
+  background: currentColor;
+}

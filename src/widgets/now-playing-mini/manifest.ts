@@ -11,4 +11,5 @@ export const manifest: WidgetManifest = {
   defaultSize: "small",
   dataSources: ["media"],
   refreshInterval: 1000,
+  panel: "media",
 };

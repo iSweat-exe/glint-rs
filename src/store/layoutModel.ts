@@ -7,7 +7,18 @@ import type { GlassTuning } from "../glass/tuning";
 import type { BarSize } from "../styles/tokens";
 import type { SizeKey, WidgetSettings } from "../widgets/types";
 
-export const LAYOUT_VERSION = 3;
+export const LAYOUT_VERSION = 4;
+
+/**
+ * The "Apps" widget: Start, the pinned apps and folders, then every open app,
+ * shown as one block wherever this widget sits. Pinned items stay in `items`
+ * (their relative order is the order in the block); only the marker moves.
+ */
+export const APPS_WIDGET = "apps";
+
+export const isAppsMarker = (i: DockItem): i is WidgetItem => i.kind === "widget" && i.widgetId === APPS_WIDGET;
+/** Items drawn inside the Apps block rather than on the bar itself. */
+export const inAppsBlock = (i: DockItem): i is AppItem | FolderItem => i.kind === "app" || i.kind === "folder";
 
 export interface AppRef {
   name: string;
@@ -99,6 +110,10 @@ export interface DockSettings {
   magnification?: { enabled: boolean; size: number };
   /** Refresh rate of the live backdrop behind Liquid Glass (GLASS_VSYNC: the screen's); missing: GLASS_FPS_DEFAULT. */
   glassFps?: number;
+  /** Now Playing shows only these apps (keys like "spotify"); missing or empty: any app. */
+  mediaSources?: string[];
+  /** Clock panel: IANA time zones shown as world clocks; missing: a default set. */
+  worldClocks?: string[];
 }
 
 /** Frame rates offered for the Liquid Glass backdrop capture. */
@@ -149,6 +164,7 @@ export function defaultLayout(): LayoutData {
     settings: { ...DEFAULT_SETTINGS },
     items: [
       makeWidget("day-progress", "medium"),
+      makeWidget(APPS_WIDGET, "large"),
       makeWidget("cpu", "small"),
       makeWidget("ram", "small"),
       makeWidget("battery", "small"),
@@ -158,6 +174,13 @@ export function defaultLayout(): LayoutData {
 }
 
 // ---- operations (immutable) ---------------------------------------------------
+
+/** Puts an Apps block in the dock if there is none: where the first app was, else at the end. */
+export function ensureAppsMarker(items: DockItem[]): DockItem[] {
+  if (items.some(isAppsMarker)) return items;
+  const at = items.findIndex(inAppsBlock);
+  return addItem(items, makeWidget(APPS_WIDGET, "large"), at < 0 ? items.length : at);
+}
 
 export function addItem(items: DockItem[], item: DockItem, index = items.length): DockItem[] {
   const i = Math.max(0, Math.min(index, items.length));
@@ -217,7 +240,7 @@ export function seedApps(data: LayoutData, pins: AppRef[]): LayoutData {
   const known = new Set(data.items.filter((i): i is AppItem => i.kind === "app").map((i) => i.app.path.toLowerCase()));
   const fresh = pins.filter((p) => !known.has(p.path.toLowerCase())).map(makeApp);
   const at = data.items.findIndex((i) => i.kind === "widget") + 1;
-  return { ...data, seeded: true, items: [...data.items.slice(0, at), ...fresh, ...data.items.slice(at)] };
+  return { ...data, seeded: true, items: ensureAppsMarker([...data.items.slice(0, at), ...fresh, ...data.items.slice(at)]) };
 }
 
 // ---- migrations ---------------------------------------------------------------
@@ -226,6 +249,7 @@ export function seedApps(data: LayoutData, pins: AppRef[]): LayoutData {
  * v1 (prototype): `{ items: [{ type: "app" | "widget", id, path?, name?, widget?, size?: 1|2|3 }] }`.
  * v2: `kind` / `instanceId`, named sizes, per-instance settings, dock settings.
  * v3: the dock replaces the native taskbar by default (`hideNativeTaskbar` on).
+ * v4: apps are grouped in an "Apps" widget, placed where the first app was.
  */
 const SIZE_FROM_V1: Record<number, SizeKey> = { 1: "small", 2: "medium", 3: "large", 5: "xlarge" };
 
@@ -251,6 +275,7 @@ const MIGRATIONS: Record<number, Migration> = {
     };
   },
   2: (d) => ({ ...d, settings: { ...(d.settings as object | undefined), hideNativeTaskbar: true } }),
+  3: (d) => ({ ...d, items: ensureAppsMarker((Array.isArray(d.items) ? d.items : []).filter(isItem)) }),
 };
 
 function isItem(v: unknown): v is DockItem {
@@ -371,13 +396,16 @@ export const DOCK_PRESETS: readonly DockPreset[] = [
 ];
 
 /**
- * Rebuilds the dock from a preset: leading widgets, then every app and folder
- * in its current order, then a separator and the trailing widgets. Widgets the
+ * Rebuilds the dock from a preset: leading widgets, then the Apps block with
+ * every app and folder in its current order, then a separator and the trailing widgets. Widgets the
  * dock already has are reused (their settings, like a GitHub user or calendar
  * links, survive); `available` filters out widgets that don't exist.
  */
 export function applyPreset(items: DockItem[], preset: DockPreset, available: (widgetId: string) => boolean = () => true): DockItem[] {
-  const pool = items.filter((i): i is WidgetItem => i.kind === "widget");
+  const pool = items.filter((i): i is WidgetItem => i.kind === "widget" && !isAppsMarker(i));
+  const apps = items.filter(inAppsBlock);
+  // The Apps block stays (or comes) when the dock had one or has apps to show.
+  const marker = items.find(isAppsMarker) ?? (apps.length ? makeWidget(APPS_WIDGET, "large") : undefined);
   const take = ([widgetId, size]: PresetWidget): WidgetItem[] => {
     if (!available(widgetId)) return [];
     const at = pool.findIndex((w) => w.widgetId === widgetId);
@@ -387,13 +415,13 @@ export function applyPreset(items: DockItem[], preset: DockPreset, available: (w
   };
   const leading = preset.leading.flatMap(take);
   const trailing = preset.trailing.flatMap(take);
-  const apps = items.filter((i) => i.kind === "app" || i.kind === "folder");
-  return [...leading, ...apps, ...(apps.length && trailing.length ? [makeSeparator()] : []), ...trailing];
+  if (!marker) return [...leading, ...trailing];
+  return [...leading, marker, ...apps, ...(trailing.length ? [makeSeparator()] : []), ...trailing];
 }
 
 /** The preset the dock currently matches (same widgets, same order), if any. */
 export function matchingPreset(items: DockItem[], available: (widgetId: string) => boolean = () => true): string | null {
-  const widgets = items.filter((i): i is WidgetItem => i.kind === "widget").map((w) => w.widgetId).join(",");
+  const widgets = items.filter((i): i is WidgetItem => i.kind === "widget" && !isAppsMarker(i)).map((w) => w.widgetId).join(",");
   for (const p of DOCK_PRESETS) {
     const want = [...p.leading, ...p.trailing].filter(([id]) => available(id)).map(([id]) => id).join(",");
     if (want === widgets) return p.id;

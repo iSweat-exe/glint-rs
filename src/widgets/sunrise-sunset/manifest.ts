@@ -11,4 +11,5 @@ export const manifest: WidgetManifest = {
   defaultSize: "large",
   dataSources: ["weather"],
   refreshInterval: 15 * 60_000,
+  panel: "weather",
 };

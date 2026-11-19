@@ -107,7 +107,14 @@ function RunningApp({ app, editMode, center }: { app: OpenApp; editMode: boolean
         whileTap={editMode ? undefined : { scale: 0.92 }}
         transition={m.spring}
         role="button"
+        tabIndex={0}
         aria-label={app.name}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).click();
+          }
+        }}
         onClick={() => {
           if (editMode) return;
           setUi({ tip: null });

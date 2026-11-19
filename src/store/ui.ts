@@ -1,8 +1,8 @@
 import { create } from "zustand";
-import type { CategoryId } from "../widgets/types";
+import type { CategoryId, PanelKind } from "../widgets/types";
 
 export interface Popover {
-  kind: "folder" | "tray" | "settings" | "calendar";
+  kind: "folder" | "tray" | "settings" | PanelKind;
   /** Dock item the popover points at. */
   anchorId: string;
 }
@@ -33,6 +33,8 @@ interface UiState {
   menu: { x: number } | null;
   /** Settings panel (from the right-click menu). */
   settingsOpen: boolean;
+  /** A widget's text field has the caret (Search, Commands): the dock takes keyboard focus. */
+  typing: boolean;
 
   enterEdit: (withGallery?: boolean) => void;
   exitEdit: () => void;
@@ -53,6 +55,7 @@ export const useUi = create<UiState>()((set) => ({
   tip: null,
   menu: null,
   settingsOpen: false,
+  typing: false,
 
   enterEdit: (withGallery = false) => set((s) => ({ editMode: true, galleryOpen: withGallery || s.galleryOpen, popover: null, tip: null, menu: null, settingsOpen: false })),
   exitEdit: () => set((s) => ({ editMode: false, galleryOpen: false, galleryClosing: s.galleryOpen || s.galleryClosing })),

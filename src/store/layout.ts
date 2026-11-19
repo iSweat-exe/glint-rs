@@ -5,8 +5,11 @@ import type { SizeKey } from "../widgets/types";
 import {
   addItem,
   applyPreset,
+  APPS_WIDGET,
   defaultLayout,
   DOCK_PRESETS,
+  ensureAppsMarker,
+  isAppsMarker,
   LAYOUT_VERSION,
   makeApp,
   makeFolder,
@@ -59,6 +62,8 @@ export const useLayout = create<LayoutStore>()(
       addWidget(widgetId, index) {
         const w = getWidget(widgetId);
         if (!w?.implemented) return null;
+        // One Apps block per dock: adding it again does nothing.
+        if (widgetId === APPS_WIDGET && get().items.some(isAppsMarker)) return null;
         const item = makeWidget(widgetId, w.manifest.defaultSize);
         set({ items: addItem(get().items, item, index) });
         return item.instanceId;
@@ -86,11 +91,12 @@ export const useLayout = create<LayoutStore>()(
       },
       seed: (pins) => set(seedApps(get(), pins)),
       setSettings: (patch) => set({ settings: { ...get().settings, ...patch } }),
-      addApp: (app, index) => set({ items: addItem(get().items, makeApp(app), index) }),
+      // A pinned app shows inside the Apps block: bring the block back if it was removed.
+      addApp: (app, index) => set({ items: ensureAppsMarker(addItem(get().items, makeApp(app), index)) }),
       addSeparator: (index) => set({ items: addItem(get().items, makeSeparator(), index) }),
       addFolder(index) {
         const f = makeFolder();
-        set({ items: addItem(get().items, f, index) });
+        set({ items: ensureAppsMarker(addItem(get().items, f, index)) });
         return f.instanceId;
       },
       intoFolder: (a, f) => set({ items: moveIntoFolder(get().items, a, f) }),
