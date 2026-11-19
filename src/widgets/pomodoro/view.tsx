@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { ProgressBorder } from "../../components/widget-kit/ProgressBorder";
 import { motion as m } from "../../styles/tokens";
 import type { SizeKey } from "../types";
 import type { Phase } from "./model";
@@ -10,6 +11,8 @@ interface Props {
   round: number;
   rounds: number;
   ms: number;
+  /** Time left over the phase length, 0..1: the outline burns down with it. */
+  progress: number;
   running: boolean;
   onPlay: () => void;
   onSkip: () => void;
@@ -22,12 +25,13 @@ const fmt = (ms: number) => {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 };
 
-export function PomodoroView({ size, phase, round, rounds, ms, running, onPlay, onSkip, still }: Props) {
+export function PomodoroView({ size, phase, round, rounds, ms, progress, running, onPlay, onSkip, still }: Props) {
   const B = still ? motion.span : motion.button;
   const focus = phase === "focus";
   const label = focus ? "Focus" : phase === "long" ? "Long break" : "Break";
   return (
     <div className={`surface ${s.root} ${focus ? s.focus : s.rest} ${running ? s.running : ""} ${size === "medium" ? s.compact : ""}`}>
+      <ProgressBorder progress={progress} />
       <div className={s.text}>
         <div className={s.label}>
           <span className={s.phase}>{label}</span>

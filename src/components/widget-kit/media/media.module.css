@@ -30,18 +30,34 @@
   display: block;
 }
 
+/* No cover: a silver record with a thin groove ring and a spindle dot. */
 .artEmpty {
+  position: relative;
   width: 100%;
   height: 100%;
-  display: grid;
-  place-items: center;
-  color: var(--c-text-tertiary);
-  background: linear-gradient(160deg, var(--c-fill), var(--c-fill-strong));
+  display: block;
+  background: radial-gradient(circle at 32% 26%, #f4f4f6 0%, #b9b9be 22%, #5b5b60 58%, #232326 100%);
 }
 
-.artEmpty svg {
-  width: 22px;
-  height: 22px;
+.artEmpty::before,
+.artEmpty::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+
+.artEmpty::before {
+  inset: 34%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+}
+
+.artEmpty::after {
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px 0 0 -1.5px;
+  background: rgba(255, 255, 255, 0.8);
 }
 
 .round {
@@ -98,9 +114,10 @@
 }
 
 .fill {
+  /* white bar, like the system's own media controls */
   height: 100%;
   border-radius: 2px;
-  background: var(--c-accent);
+  background: var(--c-text);
   transition: width 0.5s linear;
 }
 
@@ -155,6 +172,28 @@
   background: var(--c-fill-strong);
 }
 
+.hover {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.root:hover .hover {
+  opacity: 1;
+}
+
+.hover:not(:disabled):hover {
+  background: var(--c-fill);
+}
+
+.bare {
+  width: 26px;
+  height: 26px;
+  background: transparent;
+}
+
 .primary {
   width: 36px;
   height: 36px;
@@ -201,8 +240,8 @@
 
 .ringBox {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 46px;
+  height: 46px;
   display: grid;
   place-items: center;
   flex: none;
@@ -217,7 +256,7 @@
 .ringTrack,
 .ringFill {
   fill: none;
-  stroke-width: 2.5;
+  stroke-width: 4;
 }
 
 .ringTrack {
@@ -225,14 +264,22 @@
 }
 
 .ringFill {
-  stroke: var(--c-accent);
+  stroke: var(--c-text);
   stroke-linecap: round;
   transition: stroke-dashoffset 0.5s linear;
 }
 
-.mini .art {
-  width: 46px;
-  height: 46px;
+.ringGlyph {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: var(--c-text);
+}
+
+.ringGlyph svg {
+  width: 18px;
+  height: 18px;
 }
 
 .pausedBadge {
@@ -259,4 +306,11 @@
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* Reduced motion: no looping or decorative movement. */
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
 }

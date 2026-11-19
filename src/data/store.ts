@@ -179,11 +179,60 @@ function startDevFallback(id: DataSourceId, interval: number): () => void {
             canPrevious: true,
             canSeek: true,
           },
+          players: [
+            { key: "spotify", app: "Spotify", title: "Midnight Static", artist: "The Paper Lanterns", playing: true },
+            { key: "brave", app: "Brave", title: "Lo-fi beats to code to", artist: "Study Channel", playing: false },
+          ],
+          sources: [],
         },
       });
     } else if (id === "screen-time") {
-      const hours = Array.from({ length: 24 }, (_, h) => (h >= 9 && h <= 13 ? [0, 0, 0, 2400, 300, 0, 0, 600, 1500, 900][h - 4] ?? 0 : 0));
-      set(id, { status: "ready", updatedAt: Date.now(), data: { total: 5880, hours, apps: [], week: [] } });
+      // A week of invented use, so the Screen Time panel has something to show.
+      const names: Record<string, string> = { "code.exe": "Visual Studio Code", "chrome.exe": "Google Chrome", "discord.exe": "Discord", "windowsterminal.exe": "Terminal", "spotify.exe": "Spotify", "explorer.exe": "File Explorer" };
+      const keys = Object.keys(names);
+      const days = Array.from({ length: 7 }, (_, back) => {
+        const d = new Date();
+        d.setDate(d.getDate() - (6 - back));
+        const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const hourApps = Array.from({ length: 24 }, (_, h) =>
+          h < 9 || h > 22 || (h + back) % 5 === 0 ? [] : keys.map((key, i) => ({ key, seconds: Math.max(0, Math.round(((h * 7 + back * 3 + i * 11) % 13) * 140 - i * 260)) })).filter((a) => a.seconds > 0),
+        );
+        const totals = new Map<string, number>();
+        hourApps.flat().forEach((a) => totals.set(a.key, (totals.get(a.key) ?? 0) + a.seconds));
+        const hoursOf = hourApps.map((l) => l.reduce((n, a) => n + Math.min(3600, a.seconds), 0)).map((v) => Math.min(3600, v));
+        return { date, seconds: hoursOf.reduce((a, b) => a + b, 0), hours: hoursOf, apps: [...totals].map(([key, seconds]) => ({ key, seconds })).sort((a, b) => b.seconds - a.seconds), hourApps };
+      });
+      const today = days[6]!;
+      const appInfo = Object.fromEntries(keys.map((k) => [k, { name: names[k]!, path: `C:\${k}` }]));
+      set(id, {
+        status: "ready",
+        updatedAt: Date.now(),
+        data: { total: today.seconds, hours: today.hours, apps: today.apps.slice(0, 8).map((a) => ({ ...a, name: names[a.key]! })), week: days.map((d) => ({ date: d.date, seconds: d.seconds })), hourApps: today.hourApps, days, appInfo },
+      });
+    } else if (id === "controls") {
+      set(id, {
+        status: "ready",
+        updatedAt: Date.now(),
+        data: { language: "ENG", languageName: "English (United States)", theme: "dark", dnd: false, output: { name: "Speakers", percent: 62, muted: false }, micMuted: false, brightness: 70, bin: { items: 12, bytes: 48_000_000 } },
+      });
+    } else if (id === "processes") {
+      set(id, {
+        status: "ready",
+        updatedAt: Date.now(),
+        data: {
+          ready: true,
+          cpu: [
+            { key: "chrome", path: "C:/Chrome/chrome.exe", name: "Google Chrome", value: 12 + Math.random() * 6 },
+            { key: "code", path: "C:/Code.exe", name: "Visual Studio Code", value: 6.2 },
+            { key: "spotify", path: "C:/Spotify/Spotify.exe", name: "Spotify", value: 1.4 },
+          ],
+          ram: [
+            { key: "chrome", path: "C:/Chrome/chrome.exe", name: "Google Chrome", value: 2.4e9 },
+            { key: "code", path: "C:/Code.exe", name: "Visual Studio Code", value: 812e6 },
+            { key: "spotify", path: "C:/Spotify/Spotify.exe", name: "Spotify", value: 340e6 },
+          ],
+        },
+      });
     } else if (id === "apps") {
       set(id, { status: "ready", updatedAt: Date.now(), data: {
           running: ["explorer.exe", "code.exe", "windowsterminal.exe", "discord.exe", "spotify.exe"],

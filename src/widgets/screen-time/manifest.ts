@@ -11,4 +11,5 @@ export const manifest: WidgetManifest = {
   defaultSize: "large",
   dataSources: ["screen-time"],
   refreshInterval: 30_000,
+  panel: "screen-time",
 };

@@ -40,12 +40,6 @@ const PrevGlyph = () => (
     <rect x="16" y="5.5" width="2.6" height="13" rx="1.1" />
   </svg>
 );
-const NoteGlyph = () => (
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-    <path d="M17.5 3.2 9.6 4.9c-.6.1-1 .6-1 1.2v9.2a3 3 0 1 0 1.8 2.7V9.7l6.6-1.4v5a3 3 0 1 0 1.8 2.7V4.4c0-.8-.7-1.4-1.3-1.2Z" />
-  </svg>
-);
-
 function Btn({
   kind,
   action,
@@ -54,7 +48,8 @@ function Btn({
   children,
   label,
 }: {
-  kind: "primary" | "soft" | "plain";
+  /** hover: shown only while the pointer is on the widget; bare: no disc. */
+  kind: "primary" | "soft" | "plain" | "hover" | "bare";
   action: MediaAction;
   enabled: boolean;
   onControl?: (a: MediaAction) => void;
@@ -89,7 +84,7 @@ function Btn({
 function Art({ src, round, playing }: { src: string | null; round?: boolean; playing?: boolean }) {
   return (
     <div className={`${s.art} ${round ? s.round : ""} ${round && playing ? s.spin : ""}`}>
-      {src ? <img src={src} alt="" draggable={false} /> : <span className={s.artEmpty}><NoteGlyph /></span>}
+      {src ? <img src={src} alt="" draggable={false} /> : <span className={s.artEmpty} />}
     </div>
   );
 }
@@ -113,12 +108,22 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
 
   if (variant === "mini") {
     const pct = session && session.durationMs > 0 ? position / session.durationMs : 0;
-    const r = 27;
+    const r = 20;
     const c = 2 * Math.PI * r;
     return (
       <div
         className={`surface ${s.root} ${s.mini} ${s[size]}`}
         title={session ? `${session.title} — ${session.artist}` : "Not Playing"}
+        role={size === "small" && onControl ? "button" : undefined}
+        tabIndex={size === "small" && onControl ? 0 : undefined}
+        aria-label={size === "small" && onControl ? (playing ? "Pause" : "Play") : undefined}
+        onKeyDown={(e) => {
+          if (size === "small" && onControl && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            e.stopPropagation();
+            onControl("play-pause");
+          }
+        }}
         onClick={(e) => {
           if (size === "small" && can("canPlayPause")) {
             e.stopPropagation();
@@ -127,32 +132,25 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
         }}
       >
         <div className={s.ringBox}>
-          <svg className={s.ring} viewBox="0 0 60 60" aria-hidden>
-            <circle cx="30" cy="30" r={r} className={s.ringTrack} />
-            <circle cx="30" cy="30" r={r} className={s.ringFill} strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />
+          <svg className={s.ring} viewBox="0 0 46 46" aria-hidden>
+            <circle cx="23" cy="23" r={r} className={s.ringTrack} />
+            <circle cx="23" cy="23" r={r} className={s.ringFill} strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />
           </svg>
-          <Art src={art} round playing={playing} />
-          {size === "small" && session && !playing && (
-            <span className={s.pausedBadge}>
-              <PlayGlyph />
-            </span>
-          )}
+          <span className={s.ringGlyph}>
+            <PlayPause />
+          </span>
         </div>
         {size === "medium" && (
-          <div className={s.miniControls}>
-            <Btn kind="soft" action="play-pause" enabled={can("canPlayPause")} onControl={onControl} label={playing ? "Pause" : "Play"}>
-              <PlayPause />
-            </Btn>
-            <Btn kind="plain" action="next" enabled={can("canNext")} onControl={onControl} label="Next">
-              <NextGlyph />
-            </Btn>
+          <div className={s.text}>
+            <span className={s.title}>{title}</span>
+            <span className={s.subtitle}>{subtitle}</span>
           </div>
         )}
       </div>
     );
   }
 
-  const showProgress = (variant === "full" || variant === "bar") && !!session && session.durationMs > 0;
+  const showProgress = variant === "bar" && !!session && session.durationMs > 0;
 
   return (
     <div className={`surface ${s.root} ${s[variant]} ${s[size]}`}>
@@ -164,12 +162,12 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
       </div>
       <div className={s.controls}>
         {variant === "full" && size === "xlarge" && (
-          <Btn kind="plain" action="previous" enabled={can("canPrevious")} onControl={onControl} label="Previous">
+          <Btn kind="hover" action="previous" enabled={can("canPrevious")} onControl={onControl} label="Previous">
             <PrevGlyph />
           </Btn>
         )}
         <Btn
-          kind={variant === "full" ? "primary" : "soft"}
+          kind="soft"
           action="play-pause"
           enabled={can("canPlayPause")}
           onControl={onControl}
@@ -178,7 +176,7 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
           <PlayPause />
         </Btn>
         {((variant === "full" && size === "xlarge") || variant === "bar") && (
-          <Btn kind="plain" action="next" enabled={can("canNext")} onControl={onControl} label="Next">
+          <Btn kind={variant === "bar" ? "bare" : "hover"} action="next" enabled={can("canNext")} onControl={onControl} label="Next">
             <NextGlyph />
           </Btn>
         )}

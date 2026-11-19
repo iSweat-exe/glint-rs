@@ -2,7 +2,9 @@
 compile_error!("Open Dock targets Windows only.");
 
 mod apps;
+mod controls;
 mod geo;
+mod online;
 mod glass;
 mod providers;
 mod radios;
@@ -62,6 +64,11 @@ pub fn run() {
             geo::geo_locate,
             providers::media::media_artwork,
             providers::media::media_control,
+            providers::media::media_set_sources,
+            controls::system_action,
+            controls::system_open,
+            controls::wallpaper_current,
+            online::online_fetch,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Open Dock");

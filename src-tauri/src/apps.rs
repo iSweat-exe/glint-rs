@@ -252,7 +252,7 @@ fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 
 // ---------------------------------------------------------------- activation
 
-unsafe fn key_tap(keys: &[VIRTUAL_KEY]) {
+pub(crate) unsafe fn key_tap(keys: &[VIRTUAL_KEY]) {
     let mut inputs: Vec<INPUT> = Vec::new();
     let mk = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,

@@ -470,7 +470,11 @@ pub fn shell_set_interactive(interactive: bool) {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let ex = if interactive { ex & !(WS_EX_NOACTIVATE.0 as isize) } else { ex | WS_EX_NOACTIVATE.0 as isize };
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-        if interactive {
+        // Windows refuses foreground to a window that was clicked while
+        // WS_EX_NOACTIVATE; without it, a later click elsewhere never blurs
+        // the dock and edit mode stays on. A synthetic Alt tap grants the right.
+        if interactive && !SetForegroundWindow(hwnd).as_bool() {
+            crate::apps::key_tap(&[windows::Win32::UI::Input::KeyboardAndMouse::VK_MENU]);
             let _ = SetForegroundWindow(hwnd);
         }
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

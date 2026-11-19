@@ -102,7 +102,7 @@ export function WeatherLocationPicker() {
             {error && <p className={s.locError}>{error}</p>}
             {isTauri && (
               <button className={s.locMine} onClick={useMine} disabled={busy}>
-                {busy ? "Locating…" : "Use my location"}
+                {busy ? "Locating…" : "Use My Location"}
               </button>
             )}
             <p className={s.locNote}>Weather by Open-Meteo. Only the city coordinates (≈1 km) are sent.</p>

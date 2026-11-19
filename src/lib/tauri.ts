@@ -54,6 +54,8 @@ export const media = {
   artwork: () => invoke<string | null>("media_artwork"),
   control: (action: "play-pause" | "next" | "previous" | "seek", positionMs?: number) =>
     invoke<boolean>("media_control", { action, positionMs }),
+  /** Lock Now Playing to these app keys ("spotify"); empty = any app. */
+  setSources: (apps: string[]) => invoke<void>("media_set_sources", { apps }).catch(() => {}),
 };
 
 export const aiUsage = {
@@ -114,6 +116,37 @@ export const radios = {
   state: () => invoke<RadiosState>("radios_state"),
   set: (which: "wifi" | "bluetooth" | "airplane", on: boolean) => invoke<RadiosState>("radio_set", { which, on }),
   openSettings: (uri: string) => invoke<void>("open_settings", { uri }),
+};
+
+export type SystemAction =
+  | "show-desktop"
+  | "notifications"
+  | "keyboard"
+  | "lock"
+  | "screenshot-window"
+  | "screenshot-region"
+  | "screenshot-screen"
+  | "theme-toggle"
+  | "dnd-toggle"
+  | "language-next"
+  | "volume"
+  | "mute-output"
+  | "mute-mic"
+  | "brightness"
+  | "empty-bin"
+  | "wallpaper-next";
+
+/** Shell actions and settings behind the system widgets (no-ops outside Tauri). */
+export const system = {
+  act: (action: SystemAction, value?: number) => invoke<void>("system_action", { action, value }).catch((e) => console.warn(e)),
+  /** Web address or existing path. */
+  open: (target: string) => invoke<void>("system_open", { target }),
+  wallpaper: () => invoke<string | null>("wallpaper_current"),
+};
+
+/** Analytics and social accounts, fetched by Rust with the stored key (see online.rs). */
+export const online = {
+  fetch: <T = unknown>(service: string, params: Record<string, string> = {}) => invoke<T>("online_fetch", { service, params }),
 };
 
 /** Secrets live in the Windows Credential Manager; JS can write/test/delete, never read. */

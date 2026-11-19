@@ -1,0 +1,248 @@
+/* ---- IconTile / SquareTile ---- */
+div.iconTile,
+div.square {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.iconTileWide {
+  justify-content: flex-start;
+  padding: 0 12px;
+}
+
+.disc {
+  --tile-on: var(--c-accent);
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-fill);
+  color: var(--c-text);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+button.disc:hover {
+  background: var(--c-fill-strong);
+}
+
+.discOn,
+button.discOn:hover {
+  background: var(--tile-on);
+  color: #fff;
+}
+
+.iconText {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.iconText strong {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.iconText span {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- logos & stats ---- */
+.logo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: #fff;
+}
+
+div.stat {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px;
+}
+
+.statText {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 3px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.statValue {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.statValue .up,
+.statValue .down {
+  font-size: 8.5px;
+  letter-spacing: 0;
+}
+
+.statSub {
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--c-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statBig .statValue {
+  font-size: 23px;
+}
+
+.statBig .statSub {
+  font-size: 11px;
+}
+
+.statSpark {
+  flex: none;
+  align-self: center;
+}
+
+.setupTitle {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.up {
+  color: var(--sys-green);
+  font-weight: 700;
+}
+
+.down {
+  color: var(--sys-red);
+  font-weight: 700;
+}
+
+/* ---- DotGrid ---- */
+div.dots {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+}
+
+.dotGrid {
+  display: grid;
+  justify-content: center;
+}
+
+.dotGrid span {
+  border-radius: 50%;
+  background: var(--c-fill-strong);
+}
+
+.dotGrid .dotOn {
+  background: var(--c-text);
+}
+
+.dotFooter {
+  align-self: stretch;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.dotFooter span {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--c-text-secondary);
+}
+
+.dotFooter strong {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* ---- SliderCard ---- */
+div.slider {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+}
+
+.sliderHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1;
+}
+
+.sliderIcon {
+  display: grid;
+  place-items: center;
+  color: var(--c-text-secondary);
+}
+
+.sliderIconRound {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-fill);
+  color: var(--c-text-secondary);
+}
+
+.sliderTitle {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sliderPct {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-text-secondary);
+}
+
+.track {
+  position: relative;
+  height: 17px;
+  border-radius: 9px;
+  background: var(--c-fill-strong);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.track[role="slider"] {
+}
+
+.fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 9px 0 0 9px;
+  transition: width 0.12s linear;
+}

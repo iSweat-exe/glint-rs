@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useNow } from "../../components/widget-kit/useNow";
 import type { SizeKey, WidgetProps } from "../types";
-import s from "./styles.module.css";
+import { DotGrid } from "../../components/widget-kit/tiles/Tiles";
 
 export interface DayProgressViewProps {
   size: SizeKey;
@@ -12,24 +12,15 @@ export function dayFraction(d: Date): number {
   return (d.getHours() * 60 + d.getMinutes()) / 1440;
 }
 
+/** 30 dots (48 minutes each), filling row by row, like the reference. */
 export const DayProgressView = memo(function DayProgressView({ size, date }: DayProgressViewProps) {
   const fraction = dayFraction(date);
-  const hours = date.getHours();
   const label = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const pct = `${Math.floor(fraction * 100)}%`;
-
-  return (
-    <div className={`surface ${s.root} ${s[size]}`}>
-      <div className={s.dots} aria-hidden>
-        {Array.from({ length: 24 }, (_, i) => (
-          <span key={i} className={i < hours ? s.on : i === hours ? s.now : undefined} />
-        ))}
-      </div>
-      <div className={s.footer}>
-        <span className={s.date}>{label}</span>
-        <span className={`${s.pct} tnum`}>{pct}</span>
-      </div>
-    </div>
+  const lit = Math.floor(fraction * 30);
+  return size === "large" ? (
+    <DotGrid total={30} lit={lit} cols={15} dot={10} gap={3.6} label={label} pct={fraction} />
+  ) : (
+    <DotGrid total={30} lit={lit} cols={10} dot={9} gap={3} label={label} pct={fraction} />
   );
 });
 

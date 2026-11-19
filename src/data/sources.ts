@@ -20,6 +20,8 @@ export const SOURCES: Record<DataSourceId, SourceDef> = {
   system: { kind: "rust", defaultInterval: 2000 },
   apps: { kind: "rust", defaultInterval: 1500 },
   "screen-time": { kind: "rust", defaultInterval: 30_000 },
+  controls: { kind: "rust", defaultInterval: 1500 },
+  processes: { kind: "rust", defaultInterval: 2000 },
   media: { kind: "rust", defaultInterval: 1000 },
   "ai-usage": { kind: "rust", defaultInterval: 60_000 },
   weather: { kind: "js", defaultInterval: 15 * 60_000, network: true, fetch: fetchWeather },

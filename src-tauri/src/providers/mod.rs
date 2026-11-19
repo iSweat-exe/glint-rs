@@ -11,6 +11,7 @@
 pub mod ai_usage;
 mod apps;
 mod hardware;
+mod processes;
 mod screen_time;
 pub mod media;
 mod system;
@@ -64,6 +65,8 @@ impl Registry {
             Arc::new(media::MediaProvider),
             Arc::new(ai_usage::AiUsageProvider),
             Arc::new(screen_time::ScreenTimeProvider::new()),
+            Arc::new(processes::ProcessesProvider::new()),
+            Arc::new(crate::controls::ControlsProvider),
         ];
         Self {
             providers: list.into_iter().map(|p| (p.id(), p)).collect(),

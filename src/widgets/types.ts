@@ -30,6 +30,13 @@ export type SettingField =
   | { type: "boolean"; key: string; label: string; default: boolean }
   | { type: "number"; key: string; label: string; default: number; min?: number; max?: number; step?: number }
   | { type: "string"; key: string; label: string; default: string; placeholder?: string }
+  /** Several lines of text (a note, a list with one item per line). */
+  | { type: "text"; key: string; label: string; default: string; placeholder?: string; rows?: number }
+  /**
+   * An API key or token, kept in the Windows Credential Manager under
+   * `secret` (shared by every widget that names it), never in the layout.
+   */
+  | { type: "secret"; key: string; label: string; default: ""; secret: string; placeholder?: string; help?: string }
   | { type: "select"; key: string; label: string; default: string; options: { value: string; label: string }[] };
 
 export interface WidgetVariant {
@@ -55,8 +62,12 @@ export interface WidgetManifest {
   /** Desired refresh interval in ms for its data sources. */
   refreshInterval?: number;
   /** Clicking the widget in the dock opens this panel above it. */
-  panel?: "calendar";
+  panel?: PanelKind;
 }
+
+/** Detail panels a widget can open above the dock when clicked. */
+export const PANEL_KINDS = ["calendar", "screen-time", "media", "clock", "weather", "system"] as const;
+export type PanelKind = (typeof PANEL_KINDS)[number];
 
 export type WidgetSettings = Record<string, unknown>;
 

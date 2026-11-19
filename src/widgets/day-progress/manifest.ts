@@ -5,7 +5,7 @@ export const manifest: WidgetManifest = {
   name: "Day Progress",
   category: "system",
   icon: "⏳",
-  description: "24 dots, one per hour, filling up as the day goes by.",
+  description: "How much of today is behind you.",
   keywords: ["time", "hours", "dots"],
   sizes: { medium: { w: 2, h: 1 }, large: { w: 3, h: 1 } },
   defaultSize: "medium",

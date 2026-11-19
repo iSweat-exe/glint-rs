@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
+import { ensureAppsMarker,
   addItem,
   defaultLayout,
   LAYOUT_VERSION,
@@ -78,7 +78,8 @@ describe("layout operations", () => {
       { name: "Code", path: "C:\\Code.exe" },
     ]);
     expect(seeded.seeded).toBe(true);
-    expect(seeded.items.map((i) => (i.kind === "app" ? i.app.name : i.instanceId))).toEqual(["a", "Code", "Explorer", "c"]);
+    // The Apps block is added where the first app is, so the pins show.
+    expect(seeded.items.map((i) => (i.kind === "app" ? i.app.name : i.kind === "widget" && i.widgetId === "apps" ? "[apps]" : i.instanceId))).toEqual(["a", "[apps]", "Code", "Explorer", "c"]);
     expect(seedApps(seeded, [{ name: "X", path: "x.exe" }])).toBe(seeded);
   });
 });
@@ -95,6 +96,7 @@ describe("schema migration", () => {
     const out = migrateLayout(v1, 1);
     expect(out.items).toEqual([
       { kind: "widget", instanceId: "w1", widgetId: "cpu", size: "medium", settings: {} },
+      expect.objectContaining({ kind: "widget", widgetId: "apps" }),
       { kind: "app", instanceId: "a1", app: { path: "C:\\app.exe", name: "App" } },
     ]);
     expect(out.seeded).toBe(true);
@@ -128,7 +130,14 @@ describe("schema migration", () => {
   it("v2 -> v3 turns on taskbar replacement, keeping other settings", () => {
     const v2 = { items: sample(), seeded: true, settings: { theme: "dark", hideNativeTaskbar: false, wiggle: false } };
     expect(migrateLayout(v2, 2).settings).toEqual({ theme: "dark", hideNativeTaskbar: true, wiggle: false, followScreen: true, weatherLocation: null, barSize: "normal", position: "bottom", material: "liquid" });
-    expect(ids(migrateLayout(v2, 2).items)).toEqual(["a", "b", "c"]);
+    expect(ids(migrateLayout(v2, 2).items).filter((id) => !id.startsWith("apps-"))).toEqual(["a", "b", "c"]);
+  });
+
+  it("v3 -> v4 groups the apps in an Apps block placed where the first app was", () => {
+    const out = migrateLayout({ items: sample(), seeded: true, settings: {} }, 3).items;
+    expect(out.map((i) => (i.kind === "widget" ? i.widgetId : i.kind))).toEqual(["cpu", "apps", "app", "ram"]);
+    // Already there: not added twice.
+    expect(ensureAppsMarker(out)).toBe(out);
   });
 
   it("never stores secrets: the persisted shape has only items, seeded, settings", () => {

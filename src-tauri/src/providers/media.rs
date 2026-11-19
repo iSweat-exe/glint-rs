@@ -43,8 +43,72 @@ fn manager() -> R<Manager> {
     Ok(fresh)
 }
 
+/// Apps the user locked Now Playing to (lower-cased friendly names, as in
+/// `app_key`); empty = whatever Windows considers current.
+fn sources() -> &'static Mutex<Vec<String>> {
+    static S: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn aumid(s: &Session) -> String {
+    s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default()
+}
+
+/// Stable key for an app across sessions: "spotify", "brave", "vlc".
+fn app_key(aumid: &str) -> String {
+    app_name(aumid).to_lowercase()
+}
+
+fn is_playing(s: &Session) -> bool {
+    s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).map(|p| p == Status::Playing).unwrap_or(false)
+}
+
+fn all_sessions(m: &Manager) -> Vec<Session> {
+    let Ok(list) = m.GetSessions() else { return Vec::new() };
+    (0..list.Size().unwrap_or(0)).filter_map(|i| list.GetAt(i).ok()).collect()
+}
+
+/// The session the widgets show and control: Windows' current one, or, when
+/// the user locked Now Playing to some apps, the first of those playing (else
+/// the first of those open). None if none of them has a session.
 fn session() -> Option<Session> {
-    manager().ok()?.GetCurrentSession().ok()
+    let m = manager().ok()?;
+    let allowed = sources().lock().clone();
+    if allowed.is_empty() {
+        return m.GetCurrentSession().ok();
+    }
+    let mine: Vec<Session> = all_sessions(&m).into_iter().filter(|s| allowed.contains(&app_key(&aumid(s)))).collect();
+    if let Ok(cur) = m.GetCurrentSession() {
+        if allowed.contains(&app_key(&aumid(&cur))) && is_playing(&cur) {
+            return Some(cur);
+        }
+    }
+    mine.iter().find(|s| is_playing(s)).cloned().or_else(|| mine.into_iter().next())
+}
+
+/// Every app with a media session right now, for the Now Playing panel.
+fn players() -> Value {
+    let Ok(m) = manager() else { return json!([]) };
+    let mut seen = std::collections::HashSet::new();
+    let list: Vec<Value> = all_sessions(&m)
+        .iter()
+        .filter_map(|s| {
+            let id = aumid(s);
+            let key = app_key(&id);
+            if !seen.insert(key.clone()) {
+                return None;
+            }
+            let props = s.TryGetMediaPropertiesAsync().ok()?.get().ok();
+            Some(json!({
+                "key": key,
+                "app": app_name(&id),
+                "title": props.as_ref().and_then(|p| p.Title().ok()).map(|t| t.to_string()).unwrap_or_default(),
+                "artist": props.as_ref().and_then(|p| p.Artist().ok()).map(|t| t.to_string()).unwrap_or_default(),
+                "playing": is_playing(s),
+            }))
+        })
+        .collect();
+    Value::Array(list)
 }
 
 /// Cover art of the current track.
@@ -165,10 +229,13 @@ impl Provider for MediaProvider {
     }
 
     fn snapshot(&self) -> Result<Value, String> {
-        match session() {
-            None => Ok(json!({ "session": null })),
-            Some(s) => snapshot_session(&s).map_err(|e| e.message().to_string()),
-        }
+        let mut out = match session() {
+            None => json!({ "session": null }),
+            Some(s) => snapshot_session(&s).map_err(|e| e.message().to_string())?,
+        };
+        out["players"] = players();
+        out["sources"] = json!(sources().lock().clone());
+        Ok(out)
     }
 }
 
@@ -178,6 +245,13 @@ impl Provider for MediaProvider {
 #[tauri::command]
 pub fn media_artwork() -> Option<String> {
     art().lock().url.clone()
+}
+
+/// Locks Now Playing to these apps (keys from `players`); empty = any app.
+#[tauri::command]
+pub fn media_set_sources(apps: Vec<String>) {
+    let clean: Vec<String> = apps.into_iter().map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty() && a.len() <= 64).take(32).collect();
+    *sources().lock() = clean;
 }
 
 /// play-pause | next | previous | seek (with `positionMs`).

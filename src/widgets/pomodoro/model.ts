@@ -43,6 +43,36 @@ export const usePomodoro = create<{ timers: Record<string, Timer>; put: (id: str
   put: (id, t) => set((s) => ({ timers: { ...s.timers, [id]: t } })),
 }));
 
+/** A finished focus round (Unix ms), for the Day Timeline. */
+export interface FocusRound {
+  start: number;
+  end: number;
+}
+
+const LOG_KEY = "open-dock:focus-rounds";
+const readLog = (): FocusRound[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((r) => typeof r?.start === "number" && typeof r?.end === "number") : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Focus rounds of the last two days, kept on this PC (browser storage). */
+export const useFocusLog = create<{ rounds: FocusRound[]; add: (r: FocusRound) => void }>()((set, get) => ({
+  rounds: readLog(),
+  add(r) {
+    const rounds = [...get().rounds.filter((x) => x.end > Date.now() - 2 * 86_400_000), r];
+    set({ rounds });
+    try {
+      localStorage.setItem(LOG_KEY, JSON.stringify(rounds));
+    } catch {
+      // Storage blocked: the log lives for this session only.
+    }
+  },
+}));
+
 /** Two soft notes, so the end of a phase is noticed without being jarring. */
 export function chime() {
   try {

@@ -98,3 +98,10 @@
   width: 16px;
   height: 16px;
 }
+
+/* Reduced motion: no looping or decorative movement. */
+@media (prefers-reduced-motion: reduce) {
+  .wave {
+    animation: none;
+  }
+}

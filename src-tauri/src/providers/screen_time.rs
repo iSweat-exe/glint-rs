@@ -32,6 +32,9 @@ struct Day {
     hours: Vec<u32>,
     /// Active seconds per app (lower-cased exe name).
     apps: HashMap<String, u32>,
+    /// Active seconds per app within each local hour (Day Timeline's stacked bars).
+    #[serde(default)]
+    hour_apps: Vec<HashMap<String, u32>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -39,6 +42,9 @@ struct Store {
     days: BTreeMap<String, Day>,
     /// Exe name -> friendly name, for display.
     names: HashMap<String, String>,
+    /// Exe name -> full path last seen, for the app's icon in the panel.
+    #[serde(default)]
+    paths: HashMap<String, String>,
 }
 
 fn path() -> PathBuf {
@@ -109,8 +115,15 @@ fn track(store: Arc<Mutex<Store>>) {
                 (key, (!known).then(|| win::exe_display_name(e)))
             });
             let mut s = store.lock();
-            if let Some((key, Some(name))) = named {
-                s.names.insert(key, name);
+            if let Some((key, name)) = named {
+                if let Some(name) = name {
+                    s.names.insert(key.clone(), name);
+                }
+                if let Some(e) = exe.as_ref() {
+                    if s.paths.get(&key) != Some(e) {
+                        s.paths.insert(key, e.clone());
+                    }
+                }
             }
             let day = s.days.entry(date).or_default();
             if day.hours.len() != 24 {
@@ -118,7 +131,12 @@ fn track(store: Arc<Mutex<Store>>) {
             }
             day.hours[hour] += TICK.as_secs() as u32;
             if let Some(exe) = exe {
-                *day.apps.entry(win::file_key(&exe)).or_default() += TICK.as_secs() as u32;
+                let key = win::file_key(&exe);
+                *day.apps.entry(key.clone()).or_default() += TICK.as_secs() as u32;
+                if day.hour_apps.len() != 24 {
+                    day.hour_apps.resize(24, HashMap::new());
+                }
+                *day.hour_apps[hour].entry(key).or_default() += TICK.as_secs() as u32;
             }
             while s.days.len() > KEEP_DAYS {
                 let first = s.days.keys().next().cloned();
@@ -177,6 +195,47 @@ impl Provider for ScreenTimeProvider {
                 json!({ "date": d, "seconds": seconds })
             })
             .collect();
-        Ok(json!({ "total": total, "hours": hours, "apps": top, "week": week }))
+        // Per hour, the apps used in it (biggest first, at most 6 each).
+        let mut by_hour: Vec<Value> = Vec::with_capacity(24);
+        for h in 0..24 {
+            let mut list: Vec<(&String, &u32)> = day.hour_apps.get(h).map(|m| m.iter().collect()).unwrap_or_default();
+            list.sort_by(|a, b| b.1.cmp(a.1));
+            by_hour.push(Value::Array(list.into_iter().take(6).map(|(k, v)| json!({ "key": k, "seconds": v })).collect()));
+        }
+        // The Screen Time panel: each of the last 7 days in full (every app,
+        // every hour), plus the name and exe path of each app seen in them.
+        let mut seen: std::collections::BTreeSet<&String> = Default::default();
+        let days: Vec<Value> = last_days(7)
+            .into_iter()
+            .map(|d| {
+                let Some(day) = s.days.get(&d) else {
+                    return json!({ "date": d, "seconds": 0, "hours": vec![0u32; 24], "apps": [], "hourApps": vec![Value::Array(vec![]); 24] });
+                };
+                let mut hours = day.hours.clone();
+                hours.resize(24, 0);
+                let mut apps: Vec<(&String, &u32)> = day.apps.iter().collect();
+                apps.sort_by(|a, b| b.1.cmp(a.1));
+                seen.extend(apps.iter().map(|(k, _)| *k));
+                let hour_apps: Vec<Value> = (0..24)
+                    .map(|h| {
+                        let mut list: Vec<(&String, &u32)> = day.hour_apps.get(h).map(|m| m.iter().collect()).unwrap_or_default();
+                        list.sort_by(|a, b| b.1.cmp(a.1));
+                        Value::Array(list.into_iter().map(|(k, v)| json!({ "key": k, "seconds": v })).collect())
+                    })
+                    .collect();
+                json!({
+                    "date": d,
+                    "seconds": hours.iter().sum::<u32>(),
+                    "hours": hours,
+                    "apps": apps.into_iter().map(|(k, v)| json!({ "key": k, "seconds": v })).collect::<Vec<_>>(),
+                    "hourApps": hour_apps,
+                })
+            })
+            .collect();
+        let info: serde_json::Map<String, Value> = seen
+            .into_iter()
+            .map(|k| (k.clone(), json!({ "name": s.names.get(k).cloned().unwrap_or_else(|| k.clone()), "path": s.paths.get(k) })))
+            .collect();
+        Ok(json!({ "total": total, "hours": hours, "apps": top, "week": week, "hourApps": by_hour, "days": days, "appInfo": info }))
     }
 }

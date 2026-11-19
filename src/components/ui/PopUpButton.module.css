@@ -1,0 +1,182 @@
+/*
+ * macOS pop-up and pull-down buttons and their menu. The menu shares the
+ * right-click menu's material and metrics (Menu.module.css); the buttons
+ * match the app's text fields so a form reads as one set of controls.
+ */
+
+/* ---- buttons ---- */
+.popup,
+.pull {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 7px 0 10px;
+  border-radius: 7px;
+  background: var(--c-field);
+  color: var(--c-text);
+  font: var(--type-body);
+  letter-spacing: var(--track-body);
+  text-align: left;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--c-text) 8%, transparent);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.popup {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.popup:hover:not(:disabled),
+.pull:hover {
+  background: color-mix(in srgb, var(--c-field) 100%, var(--c-text) 6%);
+}
+
+.popup:active:not(:disabled),
+.pull:active,
+.popup[aria-expanded="true"],
+.pull[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--c-field) 100%, var(--c-text) 12%);
+}
+
+.popup:disabled {
+  opacity: 0.45;
+}
+
+.popup:focus-visible,
+.pull:focus-visible,
+.pullPlain:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+
+.value,
+.placeholder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.placeholder {
+  color: var(--c-text-secondary);
+}
+
+.mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--c-text-secondary);
+}
+
+.pull svg,
+.pullPlain svg {
+  flex: none;
+  color: var(--c-text-secondary);
+}
+
+/* Borderless: accent text, like a toolbar or section-header action. */
+.pullPlain {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  font: var(--type-subheadline);
+  font-weight: 600;
+  color: var(--c-accent);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.pullPlain svg {
+  color: currentColor;
+}
+
+.pullPlain:hover,
+.pullPlain[aria-expanded="true"] {
+  background: var(--c-fill);
+}
+
+/* ---- menu (macOS 26 metrics) ---- */
+.menu {
+  position: fixed;
+  z-index: 1000;
+  isolation: isolate;
+  padding: 5px;
+  border-radius: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  outline: 0;
+  box-shadow:
+    inset 0 0 0 0.5px var(--c-panel-stroke),
+    0 10px 30px rgba(0, 0, 0, 0.22),
+    0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+
+.item {
+  height: 24px;
+  padding: 0 14px 0 4px;
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  align-items: center;
+  border-radius: 7px;
+  font: var(--type-body);
+  letter-spacing: var(--track-body);
+  color: var(--c-text);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.check {
+  display: grid;
+  place-items: center;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.active {
+  background: var(--c-accent);
+  color: #fff;
+}
+
+.disabled {
+  color: var(--c-text-tertiary);
+}
+
+.title {
+  height: 22px;
+  padding: 0 14px 3px 22px;
+  display: flex;
+  align-items: flex-end;
+  font: var(--type-subheadline);
+  font-weight: 600;
+  letter-spacing: var(--track-subheadline);
+  color: var(--c-text-secondary);
+}
+
+.separator {
+  height: 1px;
+  margin: 5px 10px;
+  background: var(--c-divider);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popup,
+  .pull,
+  .pullPlain {
+    transition: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .popup,
+  .pull {
+    box-shadow: inset 0 0 0 1px var(--c-text-secondary);
+  }
+}

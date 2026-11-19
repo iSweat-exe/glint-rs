@@ -1,6 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { AnimatePresence, motion } from "motion/react";
-import { memo, useEffect, useRef, type CSSProperties, type KeyboardEventHandler, type PointerEvent } from "react";
+import { memo, useEffect, useRef, type CSSProperties, type KeyboardEventHandler, type MouseEvent, type PointerEvent } from "react";
 import { useMagnification } from "../../lib/magnify";
 import { apps } from "../../lib/tauri";
 import type { DockItem } from "../../store/layoutModel";
@@ -123,7 +123,7 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
     if (useUi.getState().tip?.anchorId === item.instanceId) setUi({ tip: null });
   };
 
-  const onClick = () => {
+  const onClick = (e: MouseEvent) => {
     if (swallowClick.current) {
       swallowClick.current = false;
       return;
@@ -137,8 +137,11 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
       if (item.kind === "widget") cycleSize(item.instanceId);
       return;
     }
-    if (item.kind === "widget" && getWidget(item.widgetId)?.manifest.panel === "calendar") {
-      setUi({ popover: open ? null : { kind: "calendar", anchorId: item.instanceId }, tip: null });
+    const panel = item.kind === "widget" ? getWidget(item.widgetId)?.manifest.panel : undefined;
+    // A click on the widget's own controls (play, seek...) stays theirs.
+    const own = (e.target as HTMLElement).closest("button, input, a, [role=slider]");
+    if (item.kind === "widget" && panel && !(own && e.currentTarget.contains(own) && own !== e.currentTarget)) {
+      setUi({ popover: open ? null : { kind: panel, anchorId: item.instanceId }, tip: null });
       return;
     }
     if (item.kind === "app") {

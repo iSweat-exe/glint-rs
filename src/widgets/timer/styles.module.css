@@ -6,9 +6,9 @@ div.root {
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px 0 14px;
-  box-shadow:
-    inset 0 0 0 2px var(--c-accent),
-    inset 0 1px 0 var(--c-surface-highlight);
+  --accent: var(--c-accent);
+  /* The coloured outline is drawn by <ProgressBorder> and burns down with the countdown. */
+  box-shadow: inset 0 1px 0 var(--c-surface-highlight);
 }
 
 .text {
