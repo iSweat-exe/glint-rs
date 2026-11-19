@@ -1,0 +1,105 @@
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+/* Box of the picture: magnification scales it from its base edge. */
+.lens {
+  width: var(--app-icon);
+  height: var(--app-icon);
+  margin-bottom: 4px;
+  display: grid;
+  place-items: center;
+  will-change: transform;
+}
+
+.img,
+.start,
+.letter,
+.skeleton {
+  width: var(--app-icon);
+  height: var(--app-icon);
+}
+
+.img {
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.22));
+}
+
+/* Windows logo: drawn bare, a little smaller than app icons (they carry padding). */
+.start {
+  display: grid;
+  place-items: center;
+  width: calc(var(--app-icon) - 12px);
+  height: calc(var(--app-icon) - 12px);
+  filter: drop-shadow(0 1px 2px rgba(0, 40, 120, 0.35));
+}
+
+.letter {
+  display: grid;
+  place-items: center;
+  /* macOS icon grid: 824/1024 squircle, ~22.5 % corners. */
+  border-radius: 22.5%;
+  background: linear-gradient(180deg, #a1a1a6, #6e6e73);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.35),
+    0 1px 1.5px rgba(0, 0, 0, 0.22);
+  color: #fff;
+  font-family: var(--font-rounded);
+  font-weight: 600;
+  font-size: 20px;
+  width: calc(var(--app-icon) - 6px);
+  height: calc(var(--app-icon) - 6px);
+}
+
+.skeleton {
+  border-radius: 22.5%;
+  background: var(--c-fill);
+  width: calc(var(--app-icon) - 6px);
+  height: calc(var(--app-icon) - 6px);
+}
+
+/* Running indicator: the small dark (light in Dark Mode) dot under the icon, as in the macOS Dock. */
+.dot {
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--c-dot-on);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity var(--dur-base) var(--ease),
+    transform var(--dur-base) var(--ease);
+}
+
+.dotOn {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Letter fallback that fills whatever box it is given (folders, tray, gallery). */
+.letterFill {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: linear-gradient(180deg, #8e8e93, #636366);
+  color: #fff;
+  font-weight: 600;
+}
+
+@supports (corner-shape: squircle) {
+  .letter,
+  .skeleton {
+    corner-shape: superellipse(1.6);
+    border-radius: 30%;
+  }
+}

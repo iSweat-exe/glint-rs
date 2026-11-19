@@ -1,0 +1,81 @@
+.root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
+}
+
+.dots {
+  display: grid;
+  justify-content: space-between;
+  gap: 3px;
+}
+
+.dots span {
+  border-radius: 50%;
+  background: var(--c-dot-off);
+}
+
+.dots .on {
+  background: var(--c-dot-on);
+}
+
+/* Current hour: half-filled, reads as "in progress". */
+.dots .now {
+  background: linear-gradient(90deg, var(--c-dot-on) 50%, var(--c-dot-off) 50%);
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  line-height: 1;
+}
+
+.date {
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--c-text-secondary);
+}
+
+.pct {
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* medium: 8 × 3 */
+.medium .dots {
+  grid-template-columns: repeat(8, 9px);
+}
+
+.medium .dots span {
+  width: 9px;
+  height: 9px;
+}
+
+/* large: 12 × 2, bigger type */
+.large {
+  padding: 0 12px;
+  gap: 6px;
+}
+
+.large .dots {
+  grid-template-columns: repeat(12, 11px);
+  gap: 4px 0;
+}
+
+.large .dots span {
+  width: 11px;
+  height: 11px;
+}
+
+.large .date {
+  font-size: 10px;
+}
+
+.large .pct {
+  font-size: 12px;
+}

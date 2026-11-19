@@ -1,0 +1,16 @@
+// Inter with its optical-size axis: Text cut at small sizes, Display cut at large ones, like SF Pro.
+import "@fontsource-variable/inter/opsz.css";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App";
+import "./styles/global.css";
+import "./styles/stage.css";
+import { applyTokens } from "./styles/tokens";
+
+applyTokens();
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

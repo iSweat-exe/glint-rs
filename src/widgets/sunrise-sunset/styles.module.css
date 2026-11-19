@@ -1,0 +1,12 @@
+.root { display: flex; }
+.time { font-size: 13px; font-weight: 700; letter-spacing: -0.01em; }
+.label { font-size: 7.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.75; }
+.len { font-size: 8px; font-weight: 600; opacity: 0.8; white-space: nowrap; }
+.large { align-items: center; justify-content: space-between; padding: 0 10px; }
+.side { display: flex; flex-direction: column; gap: 3px; flex: none; }
+.sideEnd { align-items: flex-end; }
+.arcBox { display: flex; flex-direction: column; align-items: center; margin-top: 4px; }
+.medium { flex-direction: column; justify-content: center; gap: 3px; padding: 0 11px; }
+.row { display: flex; align-items: center; gap: 6px; }
+.medium .time { font-size: 12px; }
+.medium .len { margin-top: 1px; font-size: 7.5px; }

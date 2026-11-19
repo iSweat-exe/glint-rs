@@ -1,0 +1,10 @@
+.root { display: flex; justify-content: space-between; padding: 8px 10px 8px 11px; }
+.left, .right { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+.right { align-items: flex-end; }
+.loc { display: flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80px; }
+.temp { font-size: 27px; font-weight: 500; letter-spacing: -0.04em; }
+.meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.cond { font-size: 9px; font-weight: 600; white-space: nowrap; }
+.hl { font-size: 8.5px; font-weight: 600; opacity: 0.85; white-space: nowrap; }
+.large .temp { font-size: 30px; }
+.large .loc { max-width: 120px; font-size: 11px; }

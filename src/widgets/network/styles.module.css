@@ -1,0 +1,56 @@
+.root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.down {
+  color: var(--sys-teal);
+}
+
+.up {
+  color: var(--sys-purple);
+}
+
+.chart {
+  width: 100%;
+  height: 22px;
+  overflow: visible;
+}
+
+.lineDown,
+.lineUp {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.lineDown {
+  stroke: var(--sys-teal);
+}
+
+.lineUp {
+  stroke: var(--sys-purple);
+}

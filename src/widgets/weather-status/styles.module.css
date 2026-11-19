@@ -1,0 +1,8 @@
+.root { display: flex; align-items: center; justify-content: center; }
+.text { display: flex; flex-direction: column; gap: 3px; }
+.temp { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
+.cond { font-size: 9px; font-weight: 600; opacity: 0.85; white-space: nowrap; }
+.small { flex-direction: column; gap: 3px; }
+.small .text { align-items: center; }
+.medium { gap: 9px; padding: 0 12px; justify-content: flex-start; }
+.medium .temp { font-size: 23px; font-weight: 600; }

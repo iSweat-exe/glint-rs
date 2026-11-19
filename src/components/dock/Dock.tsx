@@ -1,0 +1,247 @@
+import { useDroppable } from "@dnd-kit/core";
+import { horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
+import { animate, AnimatePresence, motion } from "motion/react";
+import { forwardRef, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { dockPointer, magnifyExtra, magnifyMax, useMagnifyZone } from "../../lib/magnify";
+import { listen } from "../../lib/tauri";
+import { useWidgetData } from "../../data/useWidgetData";
+import { useLayout } from "../../store/layout";
+import { useUi } from "../../store/ui";
+import { useBarMetrics } from "../../lib/useBarMetrics";
+import { dock, dockHeight, motion as m } from "../../styles/tokens";
+import { DockItemView, isRunning, itemWidth } from "./DockItemView";
+import { GlassLayer } from "./GlassLayer";
+import { RunningApps, runningWidth, visibleOpen } from "./RunningApps";
+import s from "./Dock.module.css";
+
+export const DOCK_DROP_ID = "dock";
+
+/**
+ * Too many items for the screen: the row scrolls sideways (wheel or drag),
+ * and the edges fade where more items are hidden. Returns which edges fade.
+ */
+function useScrollFade(ref: React.RefObject<HTMLDivElement | null>): "" | "left" | "right" | "both" {
+  const [fade, setFade] = useState<"" | "left" | "right" | "both">("");
+  useEffect(() => {
+    const r = ref.current;
+    if (!r) return;
+    const update = () => {
+      const max = r.scrollWidth - r.clientWidth;
+      const left = r.scrollLeft > 1;
+      const right = max > 1 && r.scrollLeft < max - 1;
+      setFade(left && right ? "both" : left ? "left" : right ? "right" : "");
+    };
+    // The vertical wheel scrolls the row sideways, like a horizontal list should.
+    const onWheel = (e: WheelEvent) => {
+      if (r.scrollWidth <= r.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      r.scrollBy({ left: e.deltaY, behavior: e.deltaMode === 0 && Math.abs(e.deltaY) < 50 ? "auto" : "smooth" });
+    };
+    const ro = new ResizeObserver(update);
+    ro.observe(r);
+    Array.from(r.children).forEach((c) => ro.observe(c));
+    const mo = new MutationObserver(() => {
+      ro.disconnect();
+      ro.observe(r);
+      Array.from(r.children).forEach((c) => ro.observe(c));
+      update();
+    });
+    mo.observe(r, { childList: true });
+    r.addEventListener("scroll", update, { passive: true });
+    r.addEventListener("wheel", onWheel, { passive: false });
+    update();
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      r.removeEventListener("scroll", update);
+      r.removeEventListener("wheel", onWheel);
+    };
+  }, [ref]);
+  return fade;
+}
+
+/** Room kept on each side of the magnification zone for the name bubble of an end icon. */
+const ZONE_SIDE = 120;
+/** Icons shrink back for about this long after the cursor leaves (zone kept meanwhile). */
+const ZONE_LINGER = 450;
+
+function useWindowWidth() {
+  const [w, setW] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const on = () => setW(window.innerWidth);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return w;
+}
+
+interface DockProps {
+  sorting: boolean;
+}
+
+export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sorting }, ref) {
+  const items = useLayout((l) => l.items);
+  const wiggle = useLayout((l) => l.settings.wiggle);
+  const editMode = useUi((u) => u.editMode);
+  const galleryOpen = useUi((u) => u.galleryOpen);
+  const paused = useUi((u) => u.dockHidden);
+  const top = useLayout((l) => l.settings.position === "top");
+  const topRef = useRef(top);
+  topRef.current = top;
+  const openGallery = useUi((u) => u.openGallery);
+  const { setNodeRef: setDropRef, isOver } = useDroppable({ id: DOCK_DROP_ID });
+  const el = useRef<HTMLDivElement | null>(null);
+  const row = useRef<HTMLDivElement | null>(null);
+  const fade = useScrollFade(row);
+  const bar = useBarMetrics();
+  const barRef = useRef(bar);
+  barRef.current = bar;
+
+  // Moving to another screen (macOS): sink below the edge here, rise over there.
+  // Same motion when a window covers the dock (the shell hides the window after it).
+  useEffect(() => {
+    // Off-screen distance, downwards (bottom edge) or upwards (top edge).
+    const away = () => (barRef.current.height + barRef.current.bottom + 12) * (topRef.current ? -1 : 1);
+    const offs = [
+      listen<boolean>("shell://hidden", (hidden) => {
+        useUi.getState().set({ dockHidden: hidden });
+        if (!el.current) return;
+        if (hidden) animate(el.current, { y: away() }, { duration: 0.17, ease: [0.4, 0, 1, 1] });
+        else animate(el.current, { y: 0 }, m.springGentle);
+      }),
+      listen<null>("shell://monitor-leaving", () => {
+        if (el.current) animate(el.current, { y: away() }, { duration: 0.17, ease: [0.4, 0, 1, 1] });
+      }),
+      listen<null>("shell://monitor-arrived", () => {
+        if (el.current) animate(el.current, { y: [away(), 0] }, m.springGentle);
+      }),
+    ];
+    return () => offs.forEach((p) => void p.then((f) => f()));
+  }, []);
+
+  // Always on: pinned apps' dots and the open, unpinned apps both need it.
+  const appsData = useWidgetData("apps", { enabled: !paused });
+  const running = useMemo(() => new Set(appsData.data?.running ?? []), [appsData.data]);
+  const ids = useMemo(() => items.map((i) => i.instanceId), [items]);
+  const shown = useMemo(() => visibleOpen(items, appsData.data?.open ?? []), [items, appsData.data]);
+
+  // ---- magnification ----
+  const max = useLayout((l) => magnifyMax(l.settings));
+  const busy = useUi((u) => !!u.popover || !!u.menu || u.settingsOpen || u.dragging);
+  const setZone = useMagnifyZone((z) => z.set);
+  const winW = useWindowWidth();
+  // Base layout: each slot's centre, and the row's total width without magnification.
+  const base = useMemo(() => {
+    const centers = new Map<string, number>();
+    let x = 0;
+    for (const it of items) {
+      const w = itemWidth(it) + dock.gap;
+      centers.set(it.instanceId, x + w / 2);
+      x += w;
+    }
+    return { centers, runningStart: x, total: x + runningWidth(shown.length) };
+  }, [items, shown.length]);
+  const extra = magnifyExtra(max);
+  const rowPad = (dock.padding * 2 - dock.gap) * bar.scale;
+  const zoneWidth = bar.full ? winW : Math.ceil((base.total + extra) * bar.scale + rowPad + ZONE_SIDE * 2);
+  // Only when the magnified bar still fits: a scrolling row never magnifies.
+  const fits = (base.total + extra) * bar.scale + rowPad <= winW - (bar.full ? 0 : 24);
+  const magnify = max > 1 && fits && !editMode && !galleryOpen && !busy && !paused;
+  const linger = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const release = () => {
+    dockPointer.set(Infinity);
+    if (linger.current) clearTimeout(linger.current);
+    linger.current = setTimeout(() => setZone(null), ZONE_LINGER);
+  };
+  useEffect(() => {
+    if (!magnify) release();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [magnify]);
+  useEffect(() => () => {
+    if (linger.current) clearTimeout(linger.current);
+  }, []);
+
+  const onPointerMove = (e: PointerEvent) => {
+    const r = row.current?.getBoundingClientRect();
+    if (!magnify || !r) return;
+    if (linger.current) clearTimeout(linger.current);
+    linger.current = null;
+    if (useMagnifyZone.getState().zone !== zoneWidth) setZone(zoneWidth);
+    // The row widens around its centre: map the cursor back to base coordinates.
+    dockPointer.set((e.clientX - (r.left + r.width / 2)) / bar.scale + base.total / 2);
+  };
+
+  const onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    useUi.getState().set({ menu: { x: e.clientX }, tip: null, popover: null, settingsOpen: false });
+  };
+
+  return (
+    <div
+      ref={(node) => {
+        el.current = node;
+        setDropRef(node);
+        if (typeof ref === "function") ref(node);
+        else if (ref) ref.current = node;
+      }}
+      className={`${s.dock} ${bar.full ? s.full : ""} ${top ? s.top : ""} ${isOver ? s.dropTarget : ""}`}
+      data-shape-radius={bar.radius}
+      style={{ height: bar.height, borderRadius: bar.radius, ...(top ? { top: bar.bottom } : { bottom: bar.bottom }) }}
+      onContextMenu={onContextMenu}
+      onPointerMove={onPointerMove}
+      onPointerLeave={release}
+    >
+      <GlassLayer radius={bar.radius} />
+      {/* Small = the normal row zoomed: widgets keep their proportions. */}
+      <div
+        ref={row}
+        className={s.row}
+        data-fade={fade || undefined}
+        // Magnified icons rise above the bar: the row must not clip them.
+        data-magnify={max > 1 && fits ? "" : undefined}
+        style={{ height: dockHeight, zoom: bar.scale }}
+      >
+        <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
+          <AnimatePresence initial={false}>
+            {items.map((item) => (
+              <DockItemView
+                key={item.instanceId}
+                item={item}
+                running={isRunning(item, running)}
+                editMode={editMode}
+                wiggle={wiggle}
+                sorting={sorting}
+                center={max > 1 ? base.centers.get(item.instanceId) : undefined}
+              />
+            ))}
+          </AnimatePresence>
+        </SortableContext>
+        <RunningApps shown={shown} editMode={editMode} start={max > 1 ? base.runningStart : undefined} />
+        <AnimatePresence initial={false}>
+          {editMode && !galleryOpen && (
+            <motion.div
+              key="add"
+              className={s.addSlot}
+              initial={{ width: 0, opacity: 0 }}
+              animate={{ width: 52, opacity: 1 }}
+              exit={{ width: 0, opacity: 0 }}
+              transition={m.spring}
+            >
+              <button className={s.add} onClick={openGallery} aria-label="Add widgets">
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {items.length === 0 && !editMode && (
+          <button className={s.empty} onClick={openGallery}>
+            Right-click to add widgets
+          </button>
+        )}
+      </div>
+    </div>
+  );
+});

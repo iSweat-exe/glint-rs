@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissions for the dock window",
+  "windows": ["dock"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-focus",
+    "store:default"
+  ]
+}

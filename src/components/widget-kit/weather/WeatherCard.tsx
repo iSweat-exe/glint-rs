@@ -1,0 +1,73 @@
+import type { CSSProperties, ReactNode } from "react";
+import type { DataStatus, WeatherCondition } from "../../../data/types";
+import s from "./weather.module.css";
+
+/** Sky gradients per condition, day and night (Apple Weather widget feel). */
+const SKY: Record<WeatherCondition, [string, string, string, string]> = {
+  //               day top    day bottom  night top  night bottom
+  clear: ["#2a74d6", "#5aa7f2", "#0a1430", "#1d2b52"],
+  "mostly-clear": ["#3479d2", "#6aa9ea", "#101a38", "#25335a"],
+  "partly-cloudy": ["#4677b5", "#7fa3cf", "#151d36", "#2c3858"],
+  cloudy: ["#5b6c83", "#8494a8", "#1f2632", "#38414f"],
+  fog: ["#76818f", "#a1aab5", "#262c35", "#434b56"],
+  drizzle: ["#4f6178", "#7a8a9e", "#1a212b", "#323c49"],
+  rain: ["#44546a", "#6c7c90", "#161c25", "#2c3542"],
+  "heavy-rain": ["#38465a", "#5d6c80", "#12171f", "#262e3a"],
+  snow: ["#7489a5", "#a7b6c9", "#283044", "#46506a"],
+  storm: ["#2e3645", "#525b6d", "#0f131a", "#272d39"],
+};
+
+export function skyGradient(condition: WeatherCondition, isDay: boolean): string {
+  const [dt, db, nt, nb] = SKY[condition];
+  return isDay ? `linear-gradient(180deg, ${dt} 0%, ${db} 100%)` : `linear-gradient(180deg, ${nt} 0%, ${nb} 100%)`;
+}
+
+interface CardProps {
+  condition?: WeatherCondition;
+  isDay?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  children: ReactNode;
+}
+
+/** Rounded sky card all weather widgets sit on. White text. */
+export function WeatherCard({ condition = "partly-cloudy", isDay = true, className, style, children }: CardProps) {
+  return (
+    <div className={`${s.card} ${className ?? ""}`} style={{ background: skyGradient(condition, isDay), ...style }}>
+      {children}
+    </div>
+  );
+}
+
+/** Shown while there is no data: loading, offline or no location yet. */
+export function WeatherEmpty({ status, compact }: { status: DataStatus; compact?: boolean }) {
+  const text =
+    status === "unconfigured"
+      ? compact
+        ? "Set city"
+        : "Choose a city in the gallery"
+      : status === "offline"
+        ? "Offline"
+        : status === "error"
+          ? "Unavailable"
+          : "";
+  return (
+    <WeatherCard className={s.empty}>
+      {text ? <span className={s.emptyText}>{text}</span> : <span className={s.loading} />}
+    </WeatherCard>
+  );
+}
+
+export const deg = (v: number) => `${Math.round(v)}°`;
+
+export function weekday(date: string, index: number): string {
+  if (index === 0) return "Today";
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y!, (m ?? 1) - 1, d ?? 1).toLocaleDateString("en-US", { weekday: "short" });
+}
+
+/** Minutes since midnight of a local "HH:MM". */
+export const minutes = (hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+};

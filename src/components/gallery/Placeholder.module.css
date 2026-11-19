@@ -1,0 +1,88 @@
+/* Widgets not built yet: pure skeleton cards, no icon, no text. */
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.small {
+  justify-content: center;
+}
+
+.medium {
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.large {
+  gap: 12px;
+  padding: 0 14px 0 13px;
+}
+
+.lines,
+.block {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.lines {
+  flex: 1;
+}
+
+.large .lines {
+  flex: 0 0 34%;
+}
+
+.block {
+  flex: 1;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--c-divider);
+}
+
+/* One skeleton "bone", with a slow shimmer sweeping across. */
+.bone {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--c-fill) 0%, var(--c-fill-strong) 50%, var(--c-fill) 100%) 0 0 / 200% 100%;
+  animation: shimmer 2.4s ease-in-out infinite;
+}
+
+.thin {
+  height: 6px;
+  animation-delay: 0.15s;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bone {
+    animation: none;
+  }
+}
+
+/* Where an icon would sit: a squircle-ish tile. */
+.tile {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
+
+.small .tile {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+}

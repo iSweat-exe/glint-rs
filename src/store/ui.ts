@@ -1,0 +1,62 @@
+import { create } from "zustand";
+import type { CategoryId } from "../widgets/types";
+
+export interface Popover {
+  kind: "folder" | "tray" | "settings" | "calendar";
+  /** Dock item the popover points at. */
+  anchorId: string;
+}
+
+export interface Tip {
+  label: string;
+  anchorId: string;
+}
+
+/** Transient UI state (never persisted). */
+interface UiState {
+  editMode: boolean;
+  galleryOpen: boolean;
+  /** Gallery exit animation still running: keep the window expanded. */
+  galleryClosing: boolean;
+  /** Gallery page: a widget category, every widget, or the "Apps & Dock" page. */
+  category: CategoryId | "all" | "dock";
+  query: string;
+  /** Dock slid away because the active window overlaps it (or is full screen). */
+  dockHidden: boolean;
+  /** A drag is in progress or just ended (suppresses clicks). */
+  dragging: boolean;
+  /** Grid opened above a dock item (folder contents, system tray). */
+  popover: Popover | null;
+  /** Name bubble shown while hovering an app. */
+  tip: Tip | null;
+  /** Right-click menu on the dock, opened at this x (CSS px). */
+  menu: { x: number } | null;
+  /** Settings panel (from the right-click menu). */
+  settingsOpen: boolean;
+
+  enterEdit: (withGallery?: boolean) => void;
+  exitEdit: () => void;
+  openGallery: () => void;
+  closeGallery: () => void;
+  set: (patch: Partial<UiState>) => void;
+}
+
+export const useUi = create<UiState>()((set) => ({
+  editMode: false,
+  galleryOpen: false,
+  galleryClosing: false,
+  category: "all",
+  query: "",
+  dockHidden: false,
+  dragging: false,
+  popover: null,
+  tip: null,
+  menu: null,
+  settingsOpen: false,
+
+  enterEdit: (withGallery = false) => set((s) => ({ editMode: true, galleryOpen: withGallery || s.galleryOpen, popover: null, tip: null, menu: null, settingsOpen: false })),
+  exitEdit: () => set((s) => ({ editMode: false, galleryOpen: false, galleryClosing: s.galleryOpen || s.galleryClosing })),
+  openGallery: () => set({ galleryOpen: true, editMode: true, popover: null, tip: null, menu: null, settingsOpen: false }),
+  closeGallery: () => set((s) => ({ galleryOpen: false, galleryClosing: s.galleryOpen })),
+  set: (patch) => set(patch),
+}));

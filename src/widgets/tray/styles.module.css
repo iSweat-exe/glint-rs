@@ -1,0 +1,35 @@
+.root {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--c-text-secondary);
+  transition: color var(--dur-fast) var(--ease);
+}
+
+.root:hover,
+.root[aria-expanded="true"] {
+  color: var(--c-text);
+}
+
+.icon {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+}
+
+.icon img,
+.fallback {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.chevron {
+  flex: none;
+}

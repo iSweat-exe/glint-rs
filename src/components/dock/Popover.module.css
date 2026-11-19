@@ -1,0 +1,278 @@
+/* ---- name bubble ---- */
+.tip {
+  position: absolute;
+  transform: translateX(-50%);
+  height: 24px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  background: var(--c-tip);
+  color: var(--c-tip-text);
+  box-shadow:
+    inset 0 0 0 0.5px var(--c-tip-stroke),
+    0 2px 8px rgba(0, 0, 0, 0.16);
+  /* No backdrop-filter here: in the transparent WebView2 window it smears a
+     white band across the whole exposed strip. The bubble is near-opaque instead. */
+  font: var(--type-body);
+  letter-spacing: var(--track-body);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tip-in 0.12s var(--ease) both;
+}
+
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- popover (folder, tray) ---- */
+.popover {
+  position: absolute;
+  isolation: isolate;
+  border-radius: var(--r-card);
+  min-width: 120px;
+  max-width: min(420px, calc(100vw - 24px));
+}
+
+/* Calendar panel: much wider than a folder grid, larger corners. */
+.wide {
+  max-width: calc(100vw - 24px);
+  border-radius: var(--r-panel);
+}
+
+.body {
+  padding: 14px;
+}
+
+.title,
+.titleInput {
+  display: block;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 2px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--c-text);
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+
+.titleInput {
+  outline: 0;
+  background: var(--c-field);
+  user-select: text;
+}
+
+.titleInput:focus {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+
+.hint {
+  margin: 4px 6px;
+  max-width: 220px;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--c-text-secondary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, 72px);
+  gap: 6px 4px;
+}
+
+.trayGrid {
+  grid-template-columns: repeat(5, 46px);
+  gap: 8px;
+}
+
+.cell {
+  position: relative;
+  display: grid;
+  justify-items: center;
+}
+
+.cellButton {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 6px 2px;
+  border-radius: 12px;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.cellButton:hover {
+  background: var(--c-fill);
+}
+
+.icon {
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+  border-radius: 11px;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.2));
+}
+
+.cellLabel {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--c-text);
+}
+
+.trayButton {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+}
+
+.trayIcon {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.skeleton {
+  background: var(--c-fill);
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.5;
+  }
+}
+
+/* Grey "−" badge: takes the app out of the folder, back into the dock. */
+.takeOut {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--c-badge-neutral);
+  box-shadow: var(--shadow-badge);
+  display: grid;
+  place-items: center;
+}
+
+.takeOut span {
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+}
+
+/* ---- folder tile in the dock ---- */
+.folderRoot {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.folderTile {
+  width: var(--app-icon);
+  height: var(--app-icon);
+  margin-bottom: 4px;
+  padding: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1fr;
+  gap: 4px;
+  border-radius: 22.5%;
+  background: var(--c-fill);
+  box-shadow: inset 0 0 0 0.5px var(--c-surface-stroke);
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.folderOpen {
+  background: var(--c-fill-strong);
+}
+
+.folderMini {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 4px;
+  font-size: 9px;
+}
+
+.folderEmpty {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  width: 60%;
+  height: 60%;
+  place-self: center;
+  color: var(--c-text-secondary);
+}
+
+/* ---- widget settings ---- */
+.settings {
+  width: 280px;
+  display: grid;
+  gap: 10px;
+}
+
+.settings .title {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+}
+
+.fieldLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-text-secondary);
+}
+
+.input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: 0;
+  background: var(--c-field);
+  color: var(--c-text);
+  font-size: 13px;
+  user-select: text;
+}
+
+.input:focus {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 45%, transparent);
+}
+
+/* Apple's continuous ("squircle") corners where the engine can draw them. */
+@supports (corner-shape: squircle) {
+  .folderTile,
+  .icon {
+    corner-shape: superellipse(1.6);
+    border-radius: 30%;
+  }
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+}

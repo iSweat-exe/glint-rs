@@ -1,0 +1,181 @@
+/** Every data source a widget may consume. */
+export type DataSourceId = "system" | "apps" | "media" | "ai-usage" | "weather" | "github" | "stripe" | "screen-time";
+
+export type DataStatus = "idle" | "loading" | "ready" | "error" | "offline" | "unconfigured";
+
+export interface DataState<T> {
+  data: T | undefined;
+  status: DataStatus;
+  error?: string;
+  /** Unix ms of the last successful update. */
+  updatedAt?: number;
+}
+
+// ---- payload shapes ---------------------------------------------------------
+
+export interface SystemData {
+  cpu: number;
+  memory: { total: number; used: number; percent: number } | null;
+  battery: {
+    present: boolean;
+    percent: number | null;
+    charging: boolean;
+    acOnline: boolean;
+    saver: boolean;
+    secondsLeft: number | null;
+  } | null;
+  /** Windows drive (usually C:). */
+  disk?: { drive: string; free: number; total: number } | null;
+  /** Bytes per second on physical adapters. */
+  net?: { down: number; up: number } | null;
+  /** Hottest ACPI thermal zone, °C; null where the firmware exposes none. */
+  temp?: number | null;
+}
+
+export interface ScreenTimeData {
+  /** Active seconds today. */
+  total: number;
+  /** Active seconds per local hour, 24 entries. */
+  hours: number[];
+  apps: { key: string; name: string; seconds: number }[];
+  /** Last 7 days with data, oldest first. */
+  week: { date: string; seconds: number }[];
+}
+
+export interface OpenApp {
+  /** Lower-cased exe file name. */
+  key: string;
+  path: string;
+  name: string;
+}
+
+export interface AppsData {
+  /** Lower-cased exe names with at least one visible window. */
+  running: string[];
+  /** One entry per open app, front-most window first. */
+  open?: OpenApp[];
+}
+
+export type WeatherCondition =
+  | "clear"
+  | "mostly-clear"
+  | "partly-cloudy"
+  | "cloudy"
+  | "fog"
+  | "drizzle"
+  | "rain"
+  | "heavy-rain"
+  | "snow"
+  | "storm";
+
+export interface WeatherHour {
+  /** Local time at the location, "HH:MM". */
+  time: string;
+  temp: number;
+  condition: WeatherCondition;
+  isDay: boolean;
+  /** Precipitation probability, %. */
+  pop: number;
+}
+
+export interface WeatherDay {
+  /** Local date, "YYYY-MM-DD". */
+  date: string;
+  condition: WeatherCondition;
+  high: number;
+  low: number;
+  pop: number;
+}
+
+export interface WeatherData {
+  location: string;
+  temperature: number;
+  apparent: number;
+  humidity: number;
+  /** km/h */
+  wind: number;
+  uv: number;
+  condition: WeatherCondition;
+  isDay: boolean;
+  high: number;
+  low: number;
+  /** Local "HH:MM". */
+  now: string;
+  sunrise: string;
+  sunset: string;
+  hourly: WeatherHour[];
+  daily: WeatherDay[];
+}
+
+export interface MediaSession {
+  title: string;
+  artist: string;
+  album: string;
+  /** Friendly name of the source app (Spotify, Brave…). */
+  app: string;
+  playing: boolean;
+  positionMs: number;
+  durationMs: number;
+  /** Unix ms when `positionMs` was measured by Windows. */
+  updatedAt: number;
+  /** Changes with the track; used to fetch the cover once. */
+  artKey: string;
+  canPlayPause: boolean;
+  canNext: boolean;
+  canPrevious: boolean;
+  canSeek: boolean;
+}
+
+export interface MediaData {
+  session: MediaSession | null;
+}
+
+export interface ClaudeUsage {
+  session: { tokens: number; startedAt: number | null; resetsAt: number | null };
+  /** Biggest 5-hour session of the last 14 days. */
+  sessionPeak: number;
+  week: { tokens: number; previous: number };
+  topModel: { name: string; tokens: number } | null;
+  lastActivity: number | null;
+  /**
+   * Real plan percentages: live from Anthropic (opt-in setting), else Claude
+   * Code's cache in ~/.claude.json or the status-line bridge, the newer one.
+   */
+  limits: {
+    fiveHour: { usedPercent: number; resetsAt: number | null } | null;
+    sevenDay: { usedPercent: number; resetsAt: number | null } | null;
+    updatedAt: number | null;
+    source?: "anthropic" | "claude-code" | "status-line";
+  } | null;
+  /** Why the live reading failed (option on), for Settings. */
+  liveError?: string | null;
+}
+
+export interface CodexLimit {
+  usedPercent: number;
+  windowMinutes: number;
+  resetsAt: number | null;
+}
+
+export interface CodexUsage {
+  plan: string | null;
+  limits: CodexLimit[];
+  updatedAt: number | null;
+}
+
+export interface AiUsageData {
+  claude: ClaudeUsage | null;
+  codex: CodexUsage | null;
+  now: number;
+}
+
+export interface SourceDataMap {
+  system: SystemData;
+  apps: AppsData;
+  "screen-time": ScreenTimeData;
+  media: MediaData;
+  "ai-usage": AiUsageData;
+  weather: WeatherData;
+  github: unknown;
+  stripe: unknown;
+}
