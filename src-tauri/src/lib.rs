@@ -8,6 +8,7 @@ mod diagnostics;
 mod geo;
 mod glass;
 mod online;
+mod ping;
 mod launcher;
 mod migrate;
 mod mixer;
@@ -103,6 +104,7 @@ pub fn run() {
             controls::wallpaper_gallery,
             controls::wallpaper_apply,
             online::online_fetch,
+            ping::ping_send,
             stats::app_stats,
             previews::app_windows,
             previews::preview_show,
