@@ -339,6 +339,8 @@ function block(theme: Theme): string {
   for (const [name, v] of Object.entries(colors)) lines.push(`--c-${name}: ${v[theme]};`);
   for (const [name, v] of Object.entries(system)) lines.push(`--sys-${name}: ${v[theme]};`);
   for (const [name, v] of Object.entries(accents)) lines.push(`--accent-${name}: ${v[theme]};`);
+  // Accent from wallpaper: App sets both variants on :root (lib/wallpaperAccent.ts), the theme picks one.
+  lines.push(`--accent-wallpaper: var(--accent-wallpaper-${theme}, var(--accent-blue));`);
   lines.push(`color-scheme: ${theme};`);
   return lines.join("\n");
 }
@@ -358,6 +360,7 @@ const vars = (o: Record<string, string>) =>
 function looks(): string {
   const out: string[] = [];
   for (const name of Object.keys(accents)) out.push(`:root[data-accent="${name}"] { --c-accent: var(--accent-${name}); }`);
+  out.push(`:root[data-accent="wallpaper"] { --c-accent: var(--accent-wallpaper); }`);
   // The fixed styles always force a theme, so [data-theme] beats the solid blocks.
   for (const [name, o] of Object.entries(styleColors)) out.push(`:root[data-dock-style="${name}"][data-theme] { ${vars(o)} }`);
   out.push(

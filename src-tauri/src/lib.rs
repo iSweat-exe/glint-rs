@@ -1,6 +1,7 @@
 #[cfg(not(windows))]
 compile_error!("Glint targets Windows only.");
 
+mod accent;
 mod apps;
 mod autostart;
 mod controls;
@@ -103,6 +104,7 @@ pub fn run() {
             controls::wallpaper_current,
             controls::wallpaper_gallery,
             controls::wallpaper_apply,
+            accent::wallpaper_accent,
             online::online_fetch,
             ping::ping_send,
             stats::app_stats,

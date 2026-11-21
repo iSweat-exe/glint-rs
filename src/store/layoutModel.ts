@@ -80,8 +80,10 @@ export interface DockSettings {
   material: Material;
   /** Missing: derived from `material` (solid = white, liquid = liquid). */
   dockStyle?: DockStyle;
-  /** Missing: blue. */
+  /** Missing: blue. Also the fallback when `accentFromWallpaper` finds no colour. */
   accent?: Accent;
+  /** The accent follows the main colour of the desktop picture (lib/wallpaperAccent.ts). Missing: off. */
+  accentFromWallpaper?: boolean;
   /**
    * Claude widgets: ask Anthropic for the live plan usage with Claude Code's
    * sign-in (off by default; the token only goes to api.anthropic.com).

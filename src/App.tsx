@@ -38,6 +38,7 @@ import { startUpdateChecks } from "./lib/updates";
 import { useLayout } from "./store/layout";
 import { dockStyleOf, inAppsBlock, isAppsMarker, claudeLiveAllowed } from "./store/layoutModel";
 import { fadeOnSystemThemeChange, fadeTheme } from "./lib/themeFade";
+import { applyAccent, useWallpaperAccent } from "./lib/wallpaperAccent";
 import { dockStyles } from "./styles/tokens";
 import { useUi } from "./store/ui";
 import { getWidget } from "./widgets/registry";
@@ -92,9 +93,13 @@ function useAppEffects() {
     document.documentElement.style.setProperty("--glass-tint", String(glassTint));
   }, [glassTint]);
 
+  // Accent: the picked one, or the wallpaper's colour when that option is on.
+  // Applied once the saved settings are in, so launch never fades from blue.
+  const fromWallpaper = useLayout((l) => !!l.settings.accentFromWallpaper);
+  const wallpaperAccent = useWallpaperAccent(fromWallpaper);
   useEffect(() => {
-    document.documentElement.dataset.accent = accent;
-  }, [accent]);
+    if (hydrated) applyAccent(accent, wallpaperAccent);
+  }, [hydrated, accent, wallpaperAccent]);
 
   useEffect(() => fadeOnSystemThemeChange(), []);
 

@@ -336,6 +336,11 @@
   outline-offset: 2px;
 }
 
+/* The wallpaper's colour, set apart from the fixed choices. */
+.swatchWall {
+  margin-right: 6px;
+}
+
 .swatchDot {
   width: 7px;
   height: 7px;

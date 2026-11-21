@@ -33,6 +33,7 @@ import g from "./Gallery.module.css";
 import s from "./SettingsPanel.module.css";
 import { getLastCrash, log, logged, openLogsFolder } from "../../lib/log";
 import { useIsDark } from "../../lib/useIsDark";
+import { useActiveWallpaperAccent } from "../../lib/wallpaperAccent";
 
 type PageId = "appearance" | "dock" | "general";
 
@@ -172,6 +173,8 @@ function AppearancePage() {
   const set = useLayout((l) => l.setSettings);
   const style = dockStyleOf(settings);
   const accent = settings.accent ?? "blue";
+  const fromWallpaper = !!settings.accentFromWallpaper;
+  const wallpaperAccent = useActiveWallpaperAccent();
 
   return (
     <>
@@ -214,24 +217,57 @@ function AppearancePage() {
         </Section>
       )}
 
-      <Section title="Color" hint="Switches, sliders, progress and every selection wear it.">
+      <Section title="Color" hint="Switches, sliders, progress and every selection wear it. Picking a color turns Accent from wallpaper off.">
         <div className={s.card}>
+          <Toggle
+            label="Accent from wallpaper"
+            hint={
+              !isTauri
+                ? "Works in the Glint app"
+                : !fromWallpaper
+                  ? "Takes the main color of your desktop picture and follows it"
+                  : wallpaperAccent
+                    ? "Follows your desktop picture, adjusted to stay readable"
+                    : "This picture has no clear color: the accent below is used"
+            }
+            on={fromWallpaper}
+            onChange={(v) => set({ accentFromWallpaper: v })}
+          />
           <div className={s.row}>
             <span>Accent color</span>
             <div className={s.swatches} role="radiogroup" aria-label="Accent color">
+              <AnimatePresence initial={false}>
+                {wallpaperAccent && (
+                  <motion.button
+                    key="wallpaper"
+                    role="radio"
+                    aria-checked
+                    aria-label="From wallpaper"
+                    title="From wallpaper"
+                    className={`${s.swatch} ${s.swatchWall}`}
+                    style={{ background: "var(--accent-wallpaper)" }}
+                    initial={{ scale: 0, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0, opacity: 0 }}
+                    transition={m.springBouncy}
+                  >
+                    <span className={s.swatchDot} />
+                  </motion.button>
+                )}
+              </AnimatePresence>
               {ACCENT_ORDER.map((id) => (
                 <button
                   key={id}
                   role="radio"
-                  aria-checked={accent === id}
+                  aria-checked={!wallpaperAccent && accent === id}
                   aria-label={id}
                   title={id.charAt(0).toUpperCase() + id.slice(1)}
                   className={s.swatch}
                   style={{ background: `var(--accent-${id})` }}
-                  onClick={() => set({ accent: id })}
+                  onClick={() => set({ accent: id, accentFromWallpaper: false })}
                 >
                   <AnimatePresence>
-                    {accent === id && (
+                    {!wallpaperAccent && accent === id && (
                       <motion.span key="dot" className={s.swatchDot} initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={m.springBouncy} />
                     )}
                   </AnimatePresence>
