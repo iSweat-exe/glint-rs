@@ -16,12 +16,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, GA_ROOTOWNER, GWL_STYLE, WS_CAPTION,
 };
 
-use super::{dock, set_hidden, state, DockGeometry, Edge};
+use super::{dock, events, set_hidden, state, DockGeometry, Edge};
 
+/// Without the event hooks (they failed to start): ask this often, as before.
 const POLL: Duration = Duration::from_millis(100);
-/// Consecutive identical readings before acting, so a window dragged across
-/// the dock's edge does not make it flicker.
-const SETTLE: u32 = 2;
+/// With the hooks: a slow safety tick, for anything no event reports.
+const SAFETY: Duration = Duration::from_millis(1000);
+/// While a peeked dock is up: how often to check the cursor is still on it.
+const PEEK_CHECK: Duration = Duration::from_millis(50);
+/// "Covered" must hold this long before acting, so a window dragged across
+/// the dock's edge, or a maximize animation, does not make it flicker.
+const SETTLE: Duration = Duration::from_millis(80);
 /// Distance from the bottom edge (physical px) that counts as "pushing" it.
 const EDGE: i32 = 2;
 /// Extra room around the dock (CSS px) the cursor may use without dismissing it.
@@ -46,15 +51,32 @@ const IGNORED_CLASSES: &[&str] = &[
 pub fn spawn() {
     std::thread::spawn(|| {
         let mut last = false;
-        let mut streak = 0u32;
+        let mut changed_at = Instant::now();
         let mut peeking = false;
         let mut away_since: Option<Instant> = None;
+        // First event since the dock last matched what is on screen: how long
+        // it took to react is measured from here.
+        let mut trigger: Option<Instant> = None;
+        let mut timeout = POLL;
         loop {
-            std::thread::sleep(POLL);
-            let (geometry, hold, hidden) = {
+            let woke = events::DODGE.wait(timeout);
+            if trigger.is_none() {
+                trigger = woke;
+            }
+            let base = if events::running() { SAFETY } else { POLL };
+            timeout = base;
+            // Hides or shows, recording the reaction time when an event caused it.
+            let act = |hide: bool, trigger: &mut Option<Instant>| {
+                if let Some(t) = trigger.take() {
+                    crate::stats::record_reaction(t.elapsed());
+                }
+                set_hidden(hide);
+            };
+
+            let (geometry, hold, hidden, reserve) = {
                 let s = state().lock();
                 let expanded = s.shape.as_ref().is_some_and(|x| x.expanded);
-                (s.geometry, expanded || s.interactive || s.moving || !s.shown, s.hidden)
+                (s.geometry, expanded || s.interactive || s.moving || !s.shown, s.hidden, s.reserve)
             };
             let Some(g) = geometry else { continue };
             // Gallery, edit mode, screen switch: the dock must stay put.
@@ -62,7 +84,21 @@ pub fn spawn() {
                 if hidden {
                     set_hidden(false);
                 }
-                streak = 0;
+                peeking = false;
+                away_since = None;
+                trigger = None;
+                continue;
+            }
+
+            // Space reserved: windows stop above the dock, so it stays shown,
+            // except under a full-screen app (a game, a video, F11).
+            if reserve {
+                let fullscreen = foreground_fullscreen(g.monitor);
+                if fullscreen != hidden {
+                    act(fullscreen, &mut trigger);
+                } else {
+                    trigger = None;
+                }
                 peeking = false;
                 away_since = None;
                 continue;
@@ -70,13 +106,17 @@ pub fn spawn() {
 
             let covered = covered(g.dock);
             let fullscreen = covered && foreground_fullscreen(g.monitor);
-            if covered == last {
-                streak = streak.saturating_add(1);
-            } else {
+            let now = Instant::now();
+            if covered != last {
                 last = covered;
-                streak = 1;
+                changed_at = now;
             }
-            let settled = streak >= SETTLE;
+            let steady = now.duration_since(changed_at);
+            let settled = steady >= SETTLE;
+            if !settled {
+                // No event will come when it settles: look again then.
+                timeout = timeout.min(SETTLE - steady);
+            }
 
             let mut pt = POINT::default();
             let cursor = unsafe { GetCursorPos(&mut pt) }.is_ok().then_some(pt);
@@ -86,10 +126,12 @@ pub fn spawn() {
                 away_since = None;
                 if !fullscreen && cursor.is_some_and(|p| at_edge(p, &g, margin)) {
                     peeking = covered;
-                    set_hidden(false);
+                    act(false, &mut trigger);
                 } else if settled && !covered {
                     peeking = false;
-                    set_hidden(false);
+                    act(false, &mut trigger);
+                } else if settled {
+                    trigger = None; // hidden and covered: nothing to do
                 }
                 continue;
             }
@@ -98,20 +140,32 @@ pub fn spawn() {
                 if !covered {
                     peeking = false;
                     away_since = None;
+                    if settled {
+                        trigger = None; // shown and uncovered: nothing to do
+                    }
                 }
                 continue;
             }
             // Covered and visible: just covered, or peeked by the user.
             if !fullscreen && cursor.is_some_and(|p| near_dock(p, &g, margin)) {
                 away_since = None;
+                if peeking {
+                    timeout = timeout.min(PEEK_CHECK);
+                }
                 continue;
             }
             let linger = if peeking && !fullscreen { PEEK_LINGER } else { Duration::ZERO };
-            let since = *away_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= linger {
+            let since = *away_since.get_or_insert(now);
+            let away = now.duration_since(since);
+            if away >= linger {
                 peeking = false;
                 away_since = None;
-                set_hidden(true);
+                if linger > Duration::ZERO {
+                    trigger = None; // the user's own linger, not a reaction delay
+                }
+                act(true, &mut trigger);
+            } else {
+                timeout = timeout.min(linger - away);
             }
         }
     });

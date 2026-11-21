@@ -163,6 +163,7 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
     <div
       ref={setNodeRef}
       className={s.sortable}
+      data-item-id={item.instanceId}
       style={style}
       {...attributes}
       onPointerDown={onPointerDown}

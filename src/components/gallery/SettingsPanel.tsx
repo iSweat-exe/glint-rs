@@ -28,10 +28,11 @@ import { useUi } from "../../store/ui";
 import { ACCENT_ORDER as MAC_ACCENTS, dockStyles, motion as m, radii, type BarSize } from "../../styles/tokens";
 import { GlassLayer } from "../dock/GlassLayer";
 import { gpuFailure, gpuStatus, subscribeGpu } from "../../glass/gpu";
-import { GLASS_DEFAULTS, GLASS_RANGES, glassTuningOf, type GlassTuning } from "../../glass/settings";
+import { GLASS_DEFAULTS, GLASS_RANGES, glassTuningOf, type GlassTuning, TINTED } from "../../glass/settings";
 import g from "./Gallery.module.css";
 import s from "./SettingsPanel.module.css";
 import { getLastCrash, log, logged, openLogsFolder } from "../../lib/log";
+import { useIsDark } from "../../lib/useIsDark";
 
 type PageId = "appearance" | "dock" | "general";
 
@@ -254,6 +255,7 @@ function GlassSection() {
   const gpu = useSyncExternalStore(subscribeGpu, gpuStatus) === "ready";
   const changed = (Object.keys(GLASS_DEFAULTS) as (keyof GlassTuning)[]).some((k) => t[k] !== GLASS_DEFAULTS[k]);
   const put = (k: keyof GlassTuning, v: number) => set({ glass: { ...raw, [k]: v } });
+  const isDark = useIsDark();
   const reset = (k: keyof GlassTuning) => put(k, GLASS_DEFAULTS[k]);
   const slider = (k: keyof GlassTuning, label: string, display: string, hint?: string, disabled?: boolean) => (
     <Slider
@@ -280,6 +282,22 @@ function GlassSection() {
       }
     >
       <div className={s.card}>
+        <Segmented<"clear" | "tinted">
+          id="glass-look"
+          label="Look"
+          value={t.tint > 0 ? "tinted" : "clear"}
+          options={[
+            ["clear", "Clear"],
+            ["tinted", "Tinted"],
+          ]}
+          onChange={(v) => put("tint", v === "clear" ? 0 : t.tint > 0 ? t.tint : TINTED)}
+        />
+        {slider(
+          "tint",
+          "Tint",
+          t.tint === 0 ? "Clear" : `${Math.round(t.tint * 100)}%`,
+          isDark ? "Darkens the glass, for contrast over busy wallpapers" : "Lightens the glass, for contrast over busy wallpapers",
+        )}
         {slider("refraction", "Refraction", `${Math.round(t.refraction * 100)}%`, "How strongly the rim bends what is behind")}
         {slider("frost", "Frost", t.frost === 0 ? "Clear" : `${t.frost} px`, "Blurs the desktop under the glass")}
         {slider(
@@ -737,7 +755,13 @@ function PerformanceSection() {
         <div className={s.row}>
           <span className="tnum">
             {stats?.startupMs != null ? `On screen ${stats.startupMs} ms after launch` : "Startup time"}
-            <small>{stats ? `${mb} MB memory · ${stats.cpuPercent.toFixed(1)}% CPU · ${stats.processes} processes` : busy ? "Measuring…" : "Couldn't measure"}</small>
+            <small>
+              {stats
+                ? `${mb} MB memory · ${stats.cpuPercent.toFixed(1)}% CPU · ${stats.processes} processes${stats.reactionMs != null ? ` · hides in ${stats.reactionMs} ms` : ""}`
+                : busy
+                  ? "Measuring…"
+                  : "Couldn't measure"}
+            </small>
           </span>
           <button className={s.secondary} disabled={busy} onClick={measure}>
             {busy ? "Measuring…" : "Measure"}
@@ -798,6 +822,12 @@ function GeneralPage() {
         <div className={s.card}>
           {isTauri && <StartupRow />}
           <Toggle label="Replace Windows taskbar" hint="Hidden while the dock runs, restored on exit" on={settings.hideNativeTaskbar} onChange={(v) => set({ hideNativeTaskbar: v })} />
+          <Toggle
+            label="Reserve space for the dock"
+            hint={settings.reserveSpace ? "Maximized windows stop above the dock, which stays shown" : "The dock slides away over maximized windows"}
+            on={!!settings.reserveSpace}
+            onChange={(v) => set({ reserveSpace: v })}
+          />
           <Toggle label="Follow the active screen" hint="Push the cursor against a screen's edge" on={settings.followScreen} onChange={(v) => set({ followScreen: v })} />
           {isTauri && <LauncherRow />}
         </div>

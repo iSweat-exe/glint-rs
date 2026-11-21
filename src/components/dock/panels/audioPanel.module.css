@@ -1,0 +1,259 @@
+/* Volume Mixer: the output, then one row per app playing sound. */
+.panel {
+  width: 380px;
+  max-height: min(560px, calc(100vh - 140px));
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 14px;
+  color: var(--c-text);
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+.link {
+  flex: none;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-accent);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.link:hover:not(:disabled) {
+  background: var(--c-fill);
+}
+
+.link:disabled {
+  color: var(--c-text-tertiary);
+  cursor: default;
+}
+
+.divider {
+  height: 1px;
+  margin: 10px 0 6px;
+  background: var(--c-surface-stroke);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  /* Room for the thumbs' shadow at the edges of the scroll area. */
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
+
+.empty {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--c-text-secondary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+/* An app that opened audio earlier but plays nothing now. */
+.quiet {
+  opacity: 0.6;
+}
+
+.main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.strong .label {
+  font-weight: 600;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value {
+  flex: none;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+/* The icon is the mute button, as in the Windows mixer. */
+.mute {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: var(--c-fill);
+  color: var(--c-text);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.mute:hover:not(:disabled) {
+  background: var(--c-fill-strong);
+}
+
+.mute:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.mute:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.mute:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+.muteApp {
+  background: none;
+}
+
+.appIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  object-fit: contain;
+  transition: filter var(--dur-fast) var(--ease);
+}
+
+.isMuted .appIcon {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.isMuted:not(.muteApp) {
+  color: var(--sys-red);
+}
+
+/* Slash over a muted app's icon. */
+.muteBadge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--sys-red);
+  box-shadow: 0 0 0 2px var(--c-surface);
+}
+
+.muteBadge::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  top: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+}
+
+.range {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin: 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--c-accent) var(--p), var(--c-fill-strong) var(--p));
+  outline: 0;
+  cursor: pointer;
+}
+
+.range:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 2px 5px rgba(0, 0, 0, 0.25);
+}
+
+.range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--c-accent) 40%, transparent),
+    0 2px 5px rgba(0, 0, 0, 0.25);
+}
+
+/* Live level: what is heard from the app right now. */
+.meter {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--c-fill);
+  overflow: hidden;
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--sys-green);
+  transform-origin: left center;
+  transition: transform 120ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meter span {
+    transition: none;
+  }
+}

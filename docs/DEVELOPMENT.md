@@ -50,6 +50,11 @@ bun tauri build     # NSIS installer in src-tauri/target/release/bundle
 - The layout is saved to `%APPDATA%\app.glint.dock\layout.json`.
 
 
+## Shell integration
+
+- **Events, not polling** (`src-tauri/src/shell/events.rs`): out-of-context WinEvent hooks (foreground, move/size, minimize, show/hide, cloak) and raw mouse input (only edge arrivals and departures wake anyone) drive the dodge logic, the screen follower and the taskbar watchdog. If the hooks fail to start, everything falls back to the old 40/100 ms polling. Settings > Performance shows the median reaction time ("hides in N ms").
+- **App bar** (`src-tauri/src/shell/appbar.rs`): the dock registers with `SHAppBarMessage(ABM_NEW)` and handles `ABN_FULLSCREENAPP`, `ABN_POSCHANGED`, `ABN_STATECHANGE`, `ABM_ACTIVATE` and `ABM_WINDOWPOSCHANGED`. `TaskbarCreated` (Explorer restarted) registers again and re-hides the taskbar. "Reserve space for the dock" reserves the strip from the screen edge to the pill (`ABM_QUERYPOS`/`ABM_SETPOS`); the dock then stays shown except over a full-screen app. `ABM_REMOVE` runs in `shell::cleanup`.
+
 ## Logs and crash reports
 
 - Rust (`log::` macros) and the UI (`src/lib/log.ts`: `log.warn(...)`, `.catch(logged("context", fallback))`, uncaught errors and rejections) write to `%LOCALAPPDATA%\app.glint.dock\logs\glint.log`, rotated at 2 MB, 5 files kept (`src-tauri/src/diagnostics.rs`).

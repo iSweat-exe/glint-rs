@@ -70,9 +70,14 @@ impl Network {
     }
 }
 
-/// Hottest ACPI thermal zone, °C (the "Thermal Zone Information" counters,
-/// readable without admin rights). `None` where the firmware exposes none.
-pub fn temperature() -> Option<f64> {
+/// Every ACPI thermal zone, °C (the "Thermal Zone Information" counters,
+/// readable without admin rights). Many are fixed placeholders: `sensors`
+/// decides which readings can be a CPU's.
+pub fn thermal_zones() -> Vec<f64> {
+    temperature_list().unwrap_or_default()
+}
+
+fn temperature_list() -> Option<Vec<f64>> {
     use windows::Win32::System::Performance::{
         PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PDH_FMT_COUNTERVALUE_ITEM_W,
         PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
@@ -98,10 +103,7 @@ pub fn temperature() -> Option<f64> {
                 return None;
             }
             let list = std::slice::from_raw_parts(items, count as usize);
-            list.iter()
-                .map(|i| i.FmtValue.Anonymous.doubleValue - 273.15) // Kelvin
-                .filter(|t| (5.0..130.0).contains(t))
-                .fold(None, |m: Option<f64>, t| Some(m.map_or(t, |m| m.max(t))))
+            Some(list.iter().map(|i| i.FmtValue.Anonymous.doubleValue - 273.15).collect()) // Kelvin
         })();
         let _ = PdhCloseQuery(q);
         result

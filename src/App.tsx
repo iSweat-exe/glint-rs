@@ -42,6 +42,7 @@ import { dockStyles } from "./styles/tokens";
 import { useUi } from "./store/ui";
 import { getWidget } from "./widgets/registry";
 import { logged } from "./lib/log";
+import { glassTuningOf } from "./glass/settings";
 
 /** Pins used when running in a plain browser (no shell to ask). */
 const BROWSER_PINS = [
@@ -58,6 +59,7 @@ function useAppEffects() {
   const dockStyle = useLayout((l) => dockStyleOf(l.settings));
   const accent = useLayout((l) => l.settings.accent ?? "blue");
   const hideTaskbar = useLayout((l) => l.settings.hideNativeTaskbar);
+  const reserveSpace = useLayout((l) => !!l.settings.reserveSpace);
   const followScreen = useLayout((l) => l.settings.followScreen);
   const weatherLocation = useLayout((l) => l.settings.weatherLocation);
   const claudeLive = useLayout((l) => claudeLiveAllowed(l.settings));
@@ -84,6 +86,12 @@ function useAppEffects() {
     root.dataset.dockStyle = dockStyle;
   }, [theme, dockStyle]);
 
+  // Clear Glass tint (Clear … Tinted), read by the clear style's tokens.
+  const glassTint = useLayout((l) => glassTuningOf(l.settings).tint);
+  useEffect(() => {
+    document.documentElement.style.setProperty("--glass-tint", String(glassTint));
+  }, [glassTint]);
+
   useEffect(() => {
     document.documentElement.dataset.accent = accent;
   }, [accent]);
@@ -107,6 +115,10 @@ function useAppEffects() {
   useEffect(() => {
     if (hydrated) void shell.setFollow(followScreen);
   }, [hydrated, followScreen]);
+
+  useEffect(() => {
+    if (hydrated) void shell.setReserve(reserveSpace);
+  }, [hydrated, reserveSpace]);
 
   // Opt-in live Claude plan usage: tell Rust, then read again right away.
   useEffect(() => {

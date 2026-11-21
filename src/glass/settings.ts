@@ -20,13 +20,23 @@ export interface GlassTuning {
   dispersion: number;
   /** Rim light opacity. */
   rim: number;
+  /**
+   * How tinted the glass is, 0..1 (Apple's Clear / Tinted): 0 = barely
+   * tinted, the desktop reads through; up to an opaque-looking pane, dark in
+   * the dark theme and light in the light one, so text stays legible.
+   */
+  tint: number;
 }
+
+/** Tint of the "Tinted" preset. */
+export const TINTED = 0.55;
 
 export const GLASS_DEFAULTS: GlassTuning = {
   refraction: 1,
   frost: 0,
   dispersion: 0.06,
   rim: clearGlass.specularOpacity,
+  tint: 0,
 };
 
 /** Slider ranges. */
@@ -35,6 +45,7 @@ export const GLASS_RANGES: Record<keyof GlassTuning, { min: number; max: number;
   frost: { min: 0, max: 8, step: 0.5 },
   dispersion: { min: 0, max: 0.2, step: 0.01 },
   rim: { min: 0, max: 1, step: 0.05 },
+  tint: { min: 0, max: 1, step: 0.05 },
 };
 
 const clamp = (v: number | undefined, k: keyof GlassTuning) => {
@@ -44,10 +55,16 @@ const clamp = (v: number | undefined, k: keyof GlassTuning) => {
 
 export function glassTuningOf(s: Pick<DockSettings, "glass">): GlassTuning {
   const g = s.glass ?? {};
-  return { refraction: clamp(g.refraction, "refraction"), frost: clamp(g.frost, "frost"), dispersion: clamp(g.dispersion, "dispersion"), rim: clamp(g.rim, "rim") };
+  return {
+    refraction: clamp(g.refraction, "refraction"),
+    frost: clamp(g.frost, "frost"),
+    dispersion: clamp(g.dispersion, "dispersion"),
+    rim: clamp(g.rim, "rim"),
+    tint: clamp(g.tint, "tint"),
+  };
 }
 
-export function glassLookOf(t: GlassTuning): GpuLook {
+export function glassLookOf(t: Omit<GlassTuning, "tint">): GpuLook {
   return { ...clearGlass, refraction: clearGlass.refraction * t.refraction, blur: t.frost, dispersion: t.dispersion, specularOpacity: t.rim };
 }
 

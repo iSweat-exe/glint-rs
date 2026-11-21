@@ -35,7 +35,7 @@ interface UiState {
   /** Name bubble shown while hovering an app. */
   tip: Tip | null;
   /** Right-click menu on the dock, opened at this x (CSS px). */
-  menu: { x: number } | null;
+  menu: { x: number; /** Edit mode: where "Insert Separator" puts it (index in the layout). */ insertAt?: number } | null;
   /** Settings panel (from the right-click menu). */
   settingsOpen: boolean;
   /** A widget's text field has the caret (Search, Commands): the dock takes keyboard focus. */

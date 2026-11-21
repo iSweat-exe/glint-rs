@@ -88,6 +88,11 @@ export interface DockSettings {
    */
   claudeLive?: boolean;
   /**
+   * Reserve the dock's strip of screen, like the Windows taskbar: maximized
+   * windows stop above it and it stays shown. Missing: off (it slides away).
+   */
+  reserveSpace?: boolean;
+  /**
    * The user read and accepted what "Connect" does with Claude Code's sign-in
    * (`CLAUDE_CONSENT_VERSION`). Missing or older: live usage stays off, even
    * if `claudeLive` is set, and Glint never opens the credentials file.
@@ -106,7 +111,7 @@ export interface DockSettings {
   /** Cap on how often the desktop under the Clear Glass refreshes (GLASS_FPS_OPTIONS, 0 = the screen's refresh rate); missing: auto (see glassFpsFor). */
   glassFps?: number;
   /** Clear Glass tuning (Settings › Appearance); missing fields: as designed. See glass/settings.ts. */
-  glass?: { refraction?: number; frost?: number; dispersion?: number; rim?: number };
+  glass?: { refraction?: number; frost?: number; dispersion?: number; rim?: number; tint?: number };
 }
 
 const systemIsDark = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
@@ -197,6 +202,22 @@ export function ensureAppsMarker(items: DockItem[]): DockItem[] {
   if (items.some(isAppsMarker)) return items;
   const at = items.findIndex(inAppsBlock);
   return addItem(items, makeWidget(APPS_WIDGET, "large"), at < 0 ? items.length : at);
+}
+
+/**
+ * Where a separator goes for a right-click at `x`: before the first item
+ * whose centre is right of the cursor. `centers` is in layout order, with
+ * `undefined` for items that draw nothing (they keep their index).
+ */
+export function insertIndexAt(x: number, centers: Array<number | undefined>): number {
+  let after = 0;
+  for (let i = 0; i < centers.length; i++) {
+    const c = centers[i];
+    if (c === undefined) continue;
+    if (c > x) return i;
+    after = i + 1;
+  }
+  return after;
 }
 
 export function addItem(items: DockItem[], item: DockItem, index = items.length): DockItem[] {

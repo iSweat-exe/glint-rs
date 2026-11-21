@@ -1,6 +1,7 @@
 import { memo, type MouseEvent, type ReactNode } from "react";
 import type { MediaSession } from "../../../data/types";
 import type { SizeKey } from "../../../widgets/types";
+import { editing } from "../tiles/Press";
 import type { MediaAction } from "./useNowPlaying";
 import s from "./media.module.css";
 
@@ -56,7 +57,11 @@ function Btn({
   children: ReactNode;
   label: string;
 }) {
+  // One rule for every control: outside edit mode a click on it is its own,
+  // always (even when the app can't do it right now), and never opens the
+  // panel. In edit mode it falls through to the dock item (resize, drag).
   const click = (e: MouseEvent) => {
+    if (editing()) return;
     e.stopPropagation();
     if (enabled) onControl?.(action);
   };
@@ -70,10 +75,13 @@ function Btn({
   }
   return (
     <button
-      className={`${s.btn} ${s[kind]}`}
+      type="button"
+      className={`${s.btn} ${s[kind]} ${enabled ? "" : s.off}`}
       onClick={click}
-      onPointerDown={(e) => e.stopPropagation()}
-      disabled={!enabled}
+      onPointerDown={(e) => !editing() && e.stopPropagation()}
+      // Not `disabled`: a disabled button lets the click reach the widget,
+      // which then opened the panel instead of doing nothing.
+      aria-disabled={!enabled}
       aria-label={label}
     >
       {children}
@@ -118,17 +126,19 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
         tabIndex={size === "small" && onControl ? 0 : undefined}
         aria-label={size === "small" && onControl ? (playing ? "Pause" : "Play") : undefined}
         onKeyDown={(e) => {
-          if (size === "small" && onControl && (e.key === "Enter" || e.key === " ")) {
+          if (size === "small" && onControl && !editing() && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
             e.stopPropagation();
-            onControl("play-pause");
+            if (can("canPlayPause")) onControl("play-pause");
           }
         }}
+        // Small mini is one big play/pause button: a click is always that
+        // (nothing at all when the app can't), never the panel some of the time.
+        onPointerDown={(e) => size === "small" && onControl && !editing() && e.stopPropagation()}
         onClick={(e) => {
-          if (size === "small" && can("canPlayPause")) {
-            e.stopPropagation();
-            onControl?.("play-pause");
-          }
+          if (size !== "small" || !onControl || editing()) return;
+          e.stopPropagation();
+          if (can("canPlayPause")) onControl("play-pause");
         }}
       >
         <div className={s.ringBox}>

@@ -25,8 +25,21 @@ function close() {
  * rest live in Settings. Title-case labels, an ellipsis when a window
  * follows, nothing in red (macOS menus never colour destructive items).
  */
-function buildEntries(update: string | null): Entry[] {
+function buildEntries(update: string | null, insertAt: number | undefined): Entry[] {
   return [
+    ...(insertAt !== undefined
+      ? ([
+          {
+            id: "insert-separator",
+            label: "Insert Separator",
+            run: () => {
+              close();
+              useLayout.getState().addSeparator(insertAt);
+            },
+          },
+          { id: "sep-insert", separator: true },
+        ] satisfies Entry[])
+      : []),
     ...(update
       ? ([
           {
@@ -79,7 +92,8 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
   const [left, setLeft] = useState<number | null>(null);
   const [active, setActive] = useState(-1);
   const update = useUpdates((u) => (u.status === "available" ? (u.info?.version ?? null) : null));
-  const entries = buildEntries(update);
+  const insertAt = useUi((u) => u.menu?.insertAt);
+  const entries = buildEntries(update, insertAt);
   const actionable = entries.filter(isAction);
 
   useLayoutEffect(() => {

@@ -11,6 +11,7 @@
 pub mod ai_usage;
 mod apps;
 mod hardware;
+mod sensors;
 mod processes;
 mod screen_time;
 pub mod media;

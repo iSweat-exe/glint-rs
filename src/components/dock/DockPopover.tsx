@@ -11,6 +11,7 @@ import { CalendarPanel } from "./CalendarPanel";
 import { ScreenTimePanel } from "./ScreenTimePanel";
 import { ClockPanel, MediaPanel, SystemPanel, WallpaperPanel, WeatherPanel } from "./panels";
 import { AiPanel } from "./panels/AiPanel";
+import { AudioPanel } from "./panels/AudioPanel";
 import { OsuPanel } from "../widget-kit/osu/OsuPanel";
 import { PANEL_KINDS, type PanelKind } from "../../widgets/types";
 import { GlassLayer } from "./GlassLayer";
@@ -104,14 +105,20 @@ function PopoverCard({ popover, track }: { popover: Popover; track: (n: HTMLElem
 
   const offset = bar.bottom + bar.height + 10;
   const nudge = top ? -10 : 10;
+  // Panels follow the bar's size: a small bar (zoomed to 75 %) gets panels
+  // at the same scale. The content is zoomed inside an unzoomed card, so the
+  // card's box (placement, window region) is the size it is drawn.
+  const k = bar.scale;
+  const radius = Math.round((isPanel ? radii.panel : radii.card) * k);
 
   return (
     <motion.div
       ref={setRef}
       className={`${s.popover} ${isPanel ? s.wide : ""}`}
-      data-shape-radius={isPanel ? radii.panel : radii.card}
+      data-shape-radius={radius}
       data-shape-live
       style={{
+        borderRadius: radius,
         left: place?.left ?? -9999,
         ...(top ? { top: offset } : { bottom: offset }),
         transformOrigin: `${place ? `${place.originX}px` : "50%"} ${top ? "0%" : "100%"}`,
@@ -126,12 +133,14 @@ function PopoverCard({ popover, track }: { popover: Popover; track: (n: HTMLElem
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <GlassLayer radius={isPanel ? radii.panel : radii.card} />
-      {popover.kind === "folder" && folder && <FolderGrid folder={folder} />}
-      {popover.kind === "tray" && <TrayGrid />}
-      {popover.kind === "settings" && widget && <WidgetSettings item={widget} />}
-      {popover.kind === "calendar" && widget && <CalendarPanel item={widget} />}
-      {isPanel && widget && popover.kind !== "calendar" && <PanelBody kind={popover.kind as PanelKind} item={widget} />}
+      <GlassLayer radius={radius} />
+      <div style={k === 1 ? undefined : { zoom: k }}>
+        {popover.kind === "folder" && folder && <FolderGrid folder={folder} />}
+        {popover.kind === "tray" && <TrayGrid />}
+        {popover.kind === "settings" && widget && <WidgetSettings item={widget} />}
+        {popover.kind === "calendar" && widget && <CalendarPanel item={widget} />}
+        {isPanel && widget && popover.kind !== "calendar" && <PanelBody kind={popover.kind as PanelKind} item={widget} />}
+      </div>
     </motion.div>
   );
 }
@@ -155,6 +164,8 @@ function PanelBody({ kind, item }: { kind: PanelKind; item: WidgetItem }) {
       return <OsuPanel item={item} />;
     case "wallpaper":
       return <WallpaperPanel />;
+    case "audio":
+      return <AudioPanel />;
     default:
       return null;
   }

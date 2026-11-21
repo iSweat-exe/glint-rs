@@ -180,3 +180,16 @@ describe("folders and separators", () => {
     expect(migrateLayout(data, LAYOUT_VERSION).items.map((i) => i.kind)).toEqual(["separator", "folder"]);
   });
 });
+
+describe("insert separator at the cursor", async () => {
+  const { insertIndexAt } = await import("./layoutModel");
+  it("goes before the first item right of the cursor", () => {
+    expect(insertIndexAt(150, [100, 200, 300])).toBe(1);
+    expect(insertIndexAt(50, [100, 200, 300])).toBe(0);
+    expect(insertIndexAt(350, [100, 200, 300])).toBe(3);
+  });
+  it("keeps layout indices when some items draw nothing", () => {
+    expect(insertIndexAt(150, [undefined, 100, undefined, 200])).toBe(3);
+    expect(insertIndexAt(250, [100, 200, undefined])).toBe(2);
+  });
+});

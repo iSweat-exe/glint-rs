@@ -13,7 +13,7 @@ import { DockItemView, isRunning, itemWidth } from "./DockItemView";
 import { GlassLayer } from "./GlassLayer";
 import { runningWidth, visibleOpen } from "./RunningApps";
 import { APPS_GRIP, AppsCluster } from "./AppsCluster";
-import { inAppsBlock, isAppsMarker, type AppItem, type DockItem, type FolderItem } from "../../store/layoutModel";
+import { inAppsBlock, insertIndexAt, isAppsMarker, type AppItem, type DockItem, type FolderItem } from "../../store/layoutModel";
 import s from "./Dock.module.css";
 
 export const DOCK_DROP_ID = "dock";
@@ -197,7 +197,19 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
 
   const onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
-    useUi.getState().set({ menu: { x: e.clientX }, tip: null, popover: null, settingsOpen: false });
+    let insertAt: number | undefined;
+    if (useUi.getState().editMode) {
+      // Centres of the layout's items on screen, in layout order (running apps
+      // shown after the layout are not part of it).
+      const ids = useLayout.getState().items.map((i) => i.instanceId);
+      const nodes = new Map<string, number>();
+      el.current?.querySelectorAll<HTMLElement>("[data-item-id]").forEach((n) => {
+        const r = n.getBoundingClientRect();
+        nodes.set(n.dataset.itemId!, r.left + r.width / 2);
+      });
+      insertAt = insertIndexAt(e.clientX, ids.map((id) => nodes.get(id)));
+    }
+    useUi.getState().set({ menu: { x: e.clientX, insertAt }, tip: null, popover: null, settingsOpen: false });
   };
 
   return (

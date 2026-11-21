@@ -1,0 +1,77 @@
+/* Speaker, small: the volume as a ring around the speaker. */
+.small {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.ringIcon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c-text);
+}
+
+/* Speaker, medium: speaker disc, then the volume and a slim bar. */
+.medium {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+}
+
+.disc {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--sys-blue);
+  color: #fff;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.discMuted {
+  background: var(--c-fill-strong);
+  color: var(--c-text-secondary);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.text strong {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--c-fill-strong);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sys-blue);
+  transition: width 0.12s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar span,
+  .disc {
+    transition: none;
+  }
+}

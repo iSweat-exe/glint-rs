@@ -101,10 +101,15 @@ export const clearGlass = {
   lightAngle: Math.PI / 3,
 } as const satisfies GlassLook;
 
-/** Clear: barely tinted, so the refracted desktop reads through. */
+/**
+ * Clear: barely tinted, so the refracted desktop reads through. `--glass-tint`
+ * (0..1, Settings › Clear Glass › Tint, set on :root by App) mixes in a
+ * darker pane in the dark theme, a lighter one in the light theme.
+ */
+const tinted = (clear: string, full: string) => `color-mix(in srgb, ${full} calc(var(--glass-tint, 0) * 100%), ${clear})`;
 const clearColors: Record<Theme, Record<string, string>> = {
-  light: { "dock-tint": "rgba(255, 255, 255, 0.08)", "dock-stroke": "rgba(255, 255, 255, 0.5)", "dock-hairline": "rgba(0, 0, 0, 0.06)" },
-  dark: { "dock-tint": "rgba(0, 0, 0, 0.1)", "dock-stroke": "rgba(255, 255, 255, 0.18)", "dock-hairline": "rgba(0, 0, 0, 0.3)" },
+  light: { "dock-tint": tinted("rgba(255, 255, 255, 0.08)", "rgba(246, 246, 248, 0.82)"), "dock-stroke": "rgba(255, 255, 255, 0.5)", "dock-hairline": "rgba(0, 0, 0, 0.06)" },
+  dark: { "dock-tint": tinted("rgba(0, 0, 0, 0.1)", "rgba(12, 12, 14, 0.78)"), "dock-stroke": "rgba(255, 255, 255, 0.18)", "dock-hairline": "rgba(0, 0, 0, 0.3)" },
 };
 
 export type DockStyleId = keyof typeof dockStyles;

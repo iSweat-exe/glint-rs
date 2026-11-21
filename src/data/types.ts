@@ -28,8 +28,23 @@ export interface SystemData {
   disk?: { drive: string; free: number; total: number } | null;
   /** Bytes per second on physical adapters. */
   net?: { down: number; up: number } | null;
-  /** Hottest ACPI thermal zone, °C; null where the firmware exposes none. */
+  /**
+   * CPU temperature, °C: from a running hardware monitor (LibreHardwareMonitor,
+   * OpenHardwareMonitor) or a plausible ACPI zone; null when no trustworthy
+   * sensor exists (many desktops only expose a fixed placeholder).
+   */
   temp?: number | null;
+  tempSource?: "monitor" | "acpi" | null;
+  /** Main GPU; null without a hardware GPU. */
+  gpu?: {
+    name: string;
+    /** 0..100, busiest engine type (as Task Manager). */
+    load: number;
+    memoryUsed: number | null;
+    memoryTotal: number;
+    /** °C, only with a hardware monitor running. */
+    temp: number | null;
+  } | null;
 }
 
 export interface ScreenTimeData {

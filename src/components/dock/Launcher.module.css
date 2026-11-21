@@ -66,7 +66,9 @@
   gap: 10px;
   height: 40px;
   padding: 0 12px;
-  border-radius: 10px;
+  /* Concentric with the panel: its radius minus the 8 px inset (browsers cap
+     it at half the row's height, so the row is a pill). */
+  border-radius: calc(var(--r-panel) - 8px);
   /* Keeps the sliding highlight (z-index -1) inside the row, above the glass. */
   isolation: isolate;
 }
@@ -76,7 +78,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  border-radius: 10px;
+  border-radius: inherit;
   background: var(--c-accent);
 }
 

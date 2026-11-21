@@ -10,15 +10,18 @@ use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
 
-use super::hardware;
+use super::{hardware, sensors};
 use super::Provider;
 
 pub struct SystemProvider {
     /// (idle, kernel, user) at the previous sample.
     prev: Mutex<Option<(u64, u64, u64)>>,
     net: hardware::Network,
-    /// Temperature is slow to query: refreshed every few samples.
-    temp: Mutex<(Option<f64>, u32)>,
+    /// Temperatures are slow to query: refreshed every few samples.
+    /// (CPU °C and its source, hardware-monitor sensors, sample count.)
+    temp: Mutex<(Option<(f64, sensors::Source)>, Vec<sensors::Sensor>, u32)>,
+    /// GPU counters, opened on first use (`None` inside: no hardware GPU).
+    gpu: Mutex<Option<Option<sensors::GpuCounters>>>,
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -27,7 +30,7 @@ fn ft(t: FILETIME) -> u64 {
 
 impl SystemProvider {
     pub fn new() -> Self {
-        Self { prev: Mutex::new(None), net: hardware::Network::new(), temp: Mutex::new((None, 0)) }
+        Self { prev: Mutex::new(None), net: hardware::Network::new(), temp: Mutex::new((None, Vec::new(), 0)), gpu: Mutex::new(None) }
     }
 
     fn times() -> Option<(u64, u64, u64)> {
@@ -96,13 +99,18 @@ impl Provider for SystemProvider {
     }
 
     fn snapshot(&self) -> Result<Value, String> {
-        let temp = {
+        let (temp, sensors) = {
             let mut t = self.temp.lock();
-            if t.1 % 5 == 0 {
-                t.0 = hardware::temperature();
+            if t.2 % 5 == 0 {
+                t.1 = sensors::monitor_temperatures();
+                t.0 = sensors::cpu_temperature(&t.1);
             }
-            t.1 = t.1.wrapping_add(1);
-            t.0
+            t.2 = t.2.wrapping_add(1);
+            (t.0, t.1.clone())
+        };
+        let gpu = {
+            let mut g = self.gpu.lock();
+            g.get_or_insert_with(sensors::GpuCounters::new).as_ref().map(|c| c.read(&sensors))
         };
         Ok(json!({
             "cpu": self.cpu(),
@@ -110,7 +118,13 @@ impl Provider for SystemProvider {
             "battery": battery(),
             "disk": hardware::disk(),
             "net": self.net.rates(),
-            "temp": temp,
+            "temp": temp.map(|t| (t.0 * 10.0).round() / 10.0),
+            // "monitor" (LibreHardwareMonitor…), "acpi", or null: no trustworthy sensor.
+            "tempSource": temp.map(|t| match t.1 {
+                sensors::Source::Monitor => "monitor",
+                sensors::Source::Acpi => "acpi",
+            }),
+            "gpu": gpu,
         }))
     }
 }

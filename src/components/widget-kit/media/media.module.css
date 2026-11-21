@@ -139,16 +139,33 @@
     background var(--dur-fast) var(--ease);
 }
 
+.btn {
+  position: relative;
+}
+
+/* A little more room to hit than the glyph's circle: a near miss used to
+   land on the widget and open the panel. */
+.btn::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: inherit;
+}
+
+.off {
+  cursor: default;
+}
+
 .btn svg {
   width: 15px;
   height: 15px;
 }
 
-.btn:not(:disabled):active {
+.btn:not(.off):active {
   transform: scale(0.9);
 }
 
-.btn:disabled {
+.btn.off {
   opacity: 0.35;
 }
 
@@ -158,7 +175,7 @@
   background: var(--c-fill);
 }
 
-.plain:not(:disabled):hover {
+.plain:not(.off):hover {
   background: var(--c-fill-strong);
 }
 
@@ -168,7 +185,7 @@
   background: var(--c-fill);
 }
 
-.soft:not(:disabled):hover {
+.soft:not(.off):hover {
   background: var(--c-fill-strong);
 }
 
@@ -184,7 +201,7 @@
   opacity: 1;
 }
 
-.hover:not(:disabled):hover {
+.hover:not(.off):hover {
   background: var(--c-fill);
 }
 

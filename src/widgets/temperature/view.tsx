@@ -31,11 +31,14 @@ function Bar({ label, value }: { label: string; value: number | null }) {
   );
 }
 
+/** Why there is no temperature, for the tooltip. */
+export const NO_SENSOR = "This PC exposes no CPU temperature sensor to apps. Run LibreHardwareMonitor and Glint reads its sensors.";
+
 export function TemperatureView({ temp, cpu, ram }: { temp: number | null; cpu: number | null; ram: number | null }) {
   const a = arc(temp === null ? 0 : (temp - 20) / 80);
   const rot = 90 + (360 - SWEEP) / 2;
   return (
-    <div className={`surface ${s.root}`}>
+    <div className={`surface ${s.root}`} title={temp === null ? NO_SENSOR : undefined}>
       <div className={s.gauge}>
         <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} style={{ transform: `rotate(${rot}deg)` }} aria-hidden>
           <circle cx={SIZE / 2} cy={SIZE / 2} r={a.r} fill="none" stroke="var(--c-fill-strong)" strokeWidth={STROKE} strokeLinecap="round" strokeDasharray={`${a.len} ${a.c}`} />
@@ -54,7 +57,7 @@ export function TemperatureView({ temp, cpu, ram }: { temp: number | null; cpu: 
           )}
         </svg>
         <span className={`${s.temp} tnum`}>{temp === null ? "—" : `${Math.round(temp)}°`}</span>
-        <span className={s.cpuLabel}>CPU</span>
+        <span className={s.cpuLabel}>{temp === null ? "No sensor" : "CPU"}</span>
       </div>
       <div className={s.bars}>
         <Bar label="CPU" value={cpu} />

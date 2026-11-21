@@ -48,6 +48,7 @@ export const shell = {
   setHideTaskbar: (hide: boolean) => invoke<void>("shell_set_hide_taskbar", { hide }).catch(() => {}),
   quit: () => invoke<void>("app_quit").catch(() => {}),
   setFollow: (follow: boolean) => invoke<void>("shell_set_follow", { follow }).catch(() => {}),
+  setReserve: (reserve: boolean) => invoke<void>("shell_set_reserve", { reserve }).catch(() => {}),
 };
 
 export const media = {
@@ -125,6 +126,8 @@ export interface AppStats {
   /** Share of the whole machine, averaged over one second. */
   cpuPercent: number;
   processes: number;
+  /** Median time for the dock to hide or show after a window covered or uncovered it; null until it happened. */
+  reactionMs: number | null;
 }
 
 export const appStats = () => invoke<AppStats>("app_stats");
@@ -199,6 +202,27 @@ export interface CalendarEvent {
 export const web = {
   github: (user: string) => invoke<ContributionDay[]>("github_contributions", { user }),
   calendar: (urls: string[]) => invoke<CalendarEvent[]>("calendar_events", { urls }),
+};
+
+/** One app in the volume mixer (all its audio sessions on the default output). */
+export interface AppVolume {
+  /** Exe key ("spotify.exe"), or "system-sounds". */
+  key: string;
+  name: string;
+  /** Exe path, for the icon; empty for system sounds. */
+  path: string;
+  /** 0..100. */
+  volume: number;
+  muted: boolean;
+  /** Current output level, 0..1. */
+  peak: number;
+  /** A stream is open right now. */
+  active: boolean;
+}
+
+export const mixer = {
+  apps: () => invoke<AppVolume[]>("audio_apps"),
+  set: (key: string, change: { volume?: number; muted?: boolean }) => invoke<void>("audio_app_set", { key, ...change }),
 };
 
 export const radios = {

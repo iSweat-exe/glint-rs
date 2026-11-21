@@ -89,3 +89,13 @@ describe("Claude live usage needs consent", () => {
     expect(claudeLiveAllowed({ claudeLive: true, claudeConsent: CLAUDE_CONSENT_VERSION })).toBe(true);
   });
 });
+
+describe("volume mixer", () => {
+  it("keeps what the user just set until a reading catches up", async () => {
+    const { withHeld } = await import("../components/dock/panels/AudioPanel");
+    const rows = [{ key: "spotify.exe", name: "Spotify", path: "", volume: 40, muted: false, peak: 0, active: true }];
+    expect(withHeld(rows, { "spotify.exe": { volume: 80, at: 1000 } }, 1500)[0]?.volume).toBe(80);
+    expect(withHeld(rows, { "spotify.exe": { muted: true, at: 1000 } }, 1500)[0]).toMatchObject({ volume: 40, muted: true });
+    expect(withHeld(rows, { "spotify.exe": { volume: 80, at: 1000 } }, 3000)[0]?.volume).toBe(40);
+  });
+});

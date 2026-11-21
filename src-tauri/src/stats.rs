@@ -24,6 +24,27 @@ pub fn mark_boot() {
     let _ = BOOT.set(Instant::now());
 }
 
+/// Recent dock reaction times (window covered or uncovered → dock hides or
+/// shows), newest last.
+static REACTIONS: parking_lot::Mutex<Vec<u32>> = parking_lot::Mutex::new(Vec::new());
+
+pub fn record_reaction(took: Duration) {
+    let ms = took.as_millis().min(u32::MAX as u128) as u32;
+    log::debug!("dock reacted in {ms} ms");
+    let mut r = REACTIONS.lock();
+    if r.len() >= 32 {
+        r.remove(0);
+    }
+    r.push(ms);
+}
+
+/// Median of the recent reaction times.
+pub fn median(values: &[u32]) -> Option<u32> {
+    let mut v = values.to_vec();
+    v.sort_unstable();
+    v.get(v.len() / 2).copied()
+}
+
 /// Called when the dock window is shown for the first time.
 pub fn mark_visible() {
     if let Some(boot) = BOOT.get() {
@@ -100,6 +121,9 @@ pub struct AppStats {
     /// Share of the whole machine (all cores), averaged over the sample window.
     cpu_percent: f64,
     processes: usize,
+    /// Median time for the dock to hide or show after a window covered or
+    /// uncovered it (recent events), if any happened yet.
+    reaction_ms: Option<u32>,
 }
 
 const WINDOW: Duration = Duration::from_millis(1000);
@@ -122,8 +146,21 @@ pub async fn app_stats() -> Result<AppStats, String> {
             memory_bytes: bytes,
             cpu_percent: (cpu * 10.0).round() / 10.0,
             processes: pids.len(),
+            reaction_ms: median(&REACTIONS.lock()),
         }
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::median;
+
+    #[test]
+    fn median_of_reactions() {
+        assert_eq!(median(&[]), None);
+        assert_eq!(median(&[90]), Some(90));
+        assert_eq!(median(&[300, 85, 90]), Some(90), "one slow outlier does not move it");
+    }
 }

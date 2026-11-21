@@ -6,7 +6,9 @@
 //! send a message to the UI thread (SetWindowPos, SetWindowRgn, ShowWindow...),
 //! because the subclass procedure below runs on that thread and also reads it.
 
+mod appbar;
 mod dodge;
+mod events;
 pub mod taskbar;
 
 use std::path::PathBuf;
@@ -24,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, SetForegroundWindow,
     SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ENDSESSION, WM_MOUSEACTIVATE, WM_NCACTIVATE, WM_NCPAINT, WM_SETTINGCHANGE, WS_EX_NOACTIVATE,
+    WM_ACTIVATE, WM_DPICHANGED, WM_ENDSESSION, WM_MOUSEACTIVATE, WM_WINDOWPOSCHANGED, WM_NCACTIVATE, WM_NCPAINT, WM_SETTINGCHANGE, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW,
 };
 
@@ -88,6 +90,9 @@ struct State {
     follow: bool,
     /// The dock is sliding between screens: don't re-show or re-apply meanwhile.
     moving: bool,
+    /// Reserve a strip along the edge (maximized windows stop above the dock,
+    /// which then stays shown). Off: nothing is reserved, the dock slides away.
+    reserve: bool,
 }
 
 /// How long the cursor must rest on another screen's bottom edge to call the dock.
@@ -162,6 +167,7 @@ pub fn init(app: &AppHandle, window: &WebviewWindow) {
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize);
         let _ = SetWindowSubclass(hwnd, Some(subclass_proc), 0x0D0C, 0);
     }
+    appbar::register(hwnd);
 
     // DWM blur-behind (SetWindowCompositionAttribute) is opt-in: it paints the
     // whole window rectangle and ignores the window region, which shows as a
@@ -174,6 +180,7 @@ pub fn init(app: &AppHandle, window: &WebviewWindow) {
 
     crate::previews::init(app, hwnd);
     install_exit_guards();
+    events::spawn();
     dodge::spawn();
     spawn_follow();
 }
@@ -207,9 +214,10 @@ fn apply() {
     // presenting its last frame anchored to the top-left until it repaints at
     // the new size: for a few frames the dock was drawn outside the new region
     // (it flashed away) on every panel open and close.
+    let reserving = state().lock().reserve;
     let width = mon.rect.right - mon.rect.left;
-    let height = mon.work.bottom - mon.work.top;
-    let top = mon.work.top;
+    let (top, bottom) = appbar::window_span(shape.edge, reserving, mon.rect, mon.work);
+    let height = bottom - top;
 
     let screen_rect = |r: &ShapeRect| {
         let x1 = mon.rect.left + (r.x * scale).round() as i32;
@@ -227,6 +235,10 @@ fn apply() {
         DockGeometry { dock, bounds, edge: shape.edge, origin: (mon.rect.left, top), monitor: mon.rect, scale }
     });
     state().lock().geometry = geometry;
+    events::DODGE.notify();
+    // Outside the lock: the shell answers with messages to this thread.
+    let strip = geometry.filter(|_| reserving).map(|g| appbar::reserve_rect(shape.edge, mon.rect, g.dock));
+    appbar::reserve(hwnd, shape.edge, strip);
 
     unsafe {
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), mon.rect.left, top, width, height, SWP_NOACTIVATE);
@@ -235,6 +247,7 @@ fn apply() {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             state().lock().shown = true;
             crate::stats::mark_visible();
+            events::DODGE.notify();
         }
     }
     // The window moved or resized: send the page a backdrop for it right away.
@@ -323,14 +336,21 @@ fn spawn_follow() {
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     std::thread::spawn(|| {
         let mut dwell: Option<(isize, std::time::Instant)> = None;
-        let mut tick = 0u32;
+        let mut timeout = Duration::from_millis(40);
+        let mut last_watch = std::time::Instant::now();
         loop {
-            std::thread::sleep(Duration::from_millis(40));
-            tick = tick.wrapping_add(1);
+            // Woken when the cursor reaches or leaves a screen edge; otherwise
+            // only for the dwell timer and a slow safety tick.
+            events::EDGE_FOLLOW.wait(timeout);
+            let hooked = events::running();
+            timeout = if hooked { Duration::from_millis(1000) } else { Duration::from_millis(40) };
             // Explorer re-shows hidden taskbars when app bars move or the cursor
-            // reaches an edge: put them back quickly (~120 ms) so it is barely visible.
-            if tick % 3 == 0 && state().lock().hide_taskbar && !CLEANED.load(Ordering::SeqCst) {
-                taskbar::keep_hidden();
+            // reaches an edge. With the hooks this is caught at once
+            // (`taskbar_reshown`); this is the fallback and safety net.
+            let every = if hooked { Duration::from_millis(1000) } else { Duration::from_millis(120) };
+            if last_watch.elapsed() >= every {
+                last_watch = std::time::Instant::now();
+                taskbar_reshown();
             }
             let (follow, busy, current, top) = {
                 let s = state().lock();
@@ -349,8 +369,13 @@ fn spawn_follow() {
             let Some(m) = win::monitor_at(pt.x, pt.y) else { continue };
             let current = if current == 0 { win::primary_monitor().map(|p| p.handle).unwrap_or(0) } else { current };
             let pushing = pushing_edge(top, pt.y, m.rect.top, m.rect.bottom);
-            let (next, go) = summon_step(dwell, m.handle, current, pushing, std::time::Instant::now());
+            let now = std::time::Instant::now();
+            let (next, go) = summon_step(dwell, m.handle, current, pushing, now);
             dwell = next;
+            if let Some((_, since)) = dwell {
+                // Wake when the dwell is due, even if the cursor stays still.
+                timeout = timeout.min(SUMMON_DWELL.saturating_sub(now.duration_since(since)).max(Duration::from_millis(5)));
+            }
             if let Some(handle) = go {
                 log::info!("shell: moving the dock to monitor {handle:#x}");
                 move_to(handle);
@@ -385,6 +410,14 @@ pub(crate) fn summon_step(
     }
 }
 
+/// Explorer showed a taskbar again: hide it now (from the events thread, or
+/// the follow loop's safety tick).
+pub(crate) fn taskbar_reshown() {
+    if !CLEANED.load(Ordering::SeqCst) && state().lock().hide_taskbar {
+        taskbar::keep_hidden();
+    }
+}
+
 /// Moves the dock to another monitor with the slide-out / slide-in handshake.
 fn move_to(handle: isize) {
     state().lock().moving = true;
@@ -397,6 +430,7 @@ fn move_to(handle: isize) {
         s.monitor = handle;
         s.moving = false;
     }
+    events::DODGE.notify();
     // Called from under a window on the old screen: show up on the new one.
     set_hidden(false);
     on_ui(apply);
@@ -427,7 +461,31 @@ unsafe extern "system" fn subclass_proc(
     _data: usize,
 ) -> LRESULT {
     crate::previews::on_message(msg, wparam, lparam);
+    if appbar::is_taskbar_created(msg) {
+        // Explorer restarted: it forgot our app bar and shows its taskbar again.
+        log::warn!("shell: Explorer restarted, registering again");
+        appbar::register(hwnd);
+        let (hide, marker) = state().try_lock().map(|s| (s.hide_taskbar, s.marker.clone())).unwrap_or_default();
+        if hide && !CLEANED.load(Ordering::SeqCst) {
+            taskbar::hide(&marker);
+        }
+        reapply_later();
+        return DefSubclassProc(hwnd, msg, wparam, lparam);
+    }
     match msg {
+        appbar::CALLBACK => {
+            match appbar::notice(wparam.0, lparam.0) {
+                appbar::Notice::Reapply => reapply_later(),
+                appbar::Notice::FullScreen(on) => {
+                    log::debug!("appbar: full-screen app {}", if on { "opened" } else { "closed" });
+                    events::DODGE.notify();
+                }
+                appbar::Notice::Ignore => {}
+            }
+            return LRESULT(0);
+        }
+        WM_ACTIVATE => appbar::on_activate(hwnd),
+        WM_WINDOWPOSCHANGED => appbar::on_window_pos_changed(hwnd),
         WM_MOUSEACTIVATE => {
             let interactive = state().try_lock().map(|s| s.interactive).unwrap_or(false);
             if !interactive {
@@ -435,6 +493,7 @@ unsafe extern "system" fn subclass_proc(
             }
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
+            events::invalidate_monitors();
             let r = DefSubclassProc(hwnd, msg, wparam, lparam);
             reapply_later();
             return r;
@@ -465,6 +524,8 @@ pub fn cleanup() {
     if let Some(mut s) = STATE.get().and_then(|s| s.try_lock_for(Duration::from_millis(250))) {
         s.hide_taskbar = false;
     }
+    // Give the reserved space back and leave the shell's list of app bars.
+    appbar::remove(dock());
     if let Some(m) = MARKER.get() {
         taskbar::restore(m);
     }
@@ -491,12 +552,14 @@ fn install_exit_guards() {
 pub fn shell_set_shape(shape: ShapeRequest) {
     state().lock().shape = Some(shape);
     on_ui(apply);
+    events::DODGE.notify();
 }
 
 /// Interactive = the dock may take keyboard focus (edit mode, gallery search).
 #[tauri::command]
 pub fn shell_set_interactive(interactive: bool) {
     state().lock().interactive = interactive;
+    events::DODGE.notify();
     let hwnd = dock();
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -522,6 +585,14 @@ pub fn shell_set_hide_taskbar(hide: bool) {
     };
     if hide { taskbar::hide(&marker) } else { taskbar::restore(&marker) }
     reapply_later();
+}
+
+/// Reserve space along the edge (maximized windows stop above the dock) or not.
+#[tauri::command]
+pub fn shell_set_reserve(reserve: bool) {
+    state().lock().reserve = reserve;
+    on_ui(apply);
+    events::DODGE.notify();
 }
 
 /// Follow the cursor to other screens (macOS behaviour) or stay on the primary.

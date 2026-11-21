@@ -1,7 +1,6 @@
-import { Speaker } from "../../components/widget-kit/tiles/icons";
-import { SliderCard } from "../../components/widget-kit/tiles/Tiles";
 import type { WidgetProps } from "../types";
+import { SpeakerView } from "./view";
 
-export default function Preview(_: WidgetProps) {
-  return <SliderCard icon={<Speaker size={13} />} iconRound title="Speakers" value={62} color="var(--sys-blue)" still />;
+export default function Preview({ size }: WidgetProps) {
+  return <SpeakerView size={size} name="Speakers" value={62} muted={false} still />;
 }

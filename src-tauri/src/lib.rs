@@ -10,6 +10,7 @@ mod glass;
 mod online;
 mod launcher;
 mod migrate;
+mod mixer;
 mod previews;
 mod providers;
 mod radios;
@@ -58,6 +59,7 @@ pub fn run() {
             shell::shell_info,
             shell::app_quit,
             shell::shell_set_follow,
+            shell::shell_set_reserve,
             providers::provider_list,
             providers::provider_snapshot,
             providers::provider_subscribe,
@@ -94,6 +96,8 @@ pub fn run() {
             providers::media::media_control,
             providers::media::media_set_sources,
             controls::system_action,
+            mixer::audio_apps,
+            mixer::audio_app_set,
             controls::system_open,
             controls::wallpaper_current,
             controls::wallpaper_gallery,

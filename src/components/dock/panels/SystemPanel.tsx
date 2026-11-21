@@ -22,6 +22,8 @@ export function SystemPanel() {
   const cpuHist = useHistory(data?.cpu, 60);
   const ramHist = useHistory(data?.memory?.percent, 60);
   const netHist = useHistory(data?.net ? data.net.down + data.net.up : null, 60);
+  const gpuHist = useHistory(data?.gpu?.load, 60);
+  const gpu = data?.gpu ?? null;
 
   const bat = data?.battery?.present ? data.battery : null;
   const disk = data?.disk ?? null;
@@ -30,6 +32,18 @@ export function SystemPanel() {
     <div className={`${s.panel} ${s.system}`}>
       <section className={s.meters}>
         <MeterCard label="CPU" value={data ? `${Math.round(data.cpu)}%` : "—"} sub={data?.temp ? `${Math.round(data.temp)}°C` : "Processor load"} hist={cpuHist} max={100} color="var(--sys-blue)" fmt={(v) => `${Math.round(v)}%`} />
+        {gpu && (
+          <MeterCard
+            label="GPU"
+            value={`${Math.round(gpu.load)}%`}
+            sub={[gpu.memoryUsed != null ? `${size(gpu.memoryUsed)} of ${size(gpu.memoryTotal)}` : gpu.name, gpu.temp != null ? `${Math.round(gpu.temp)}°C` : null].filter(Boolean).join(" · ")}
+            hist={gpuHist}
+            max={100}
+            color="var(--sys-orange)"
+            fmt={(v) => `${Math.round(v)}%`}
+            title={gpu.name}
+          />
+        )}
         <MeterCard
           label="Memory"
           value={data?.memory ? `${Math.round(data.memory.percent)}%` : "—"}
@@ -85,9 +99,9 @@ export function SystemPanel() {
   );
 }
 
-function MeterCard({ label, value, sub, hist, max, color, fmt }: { label: string; value: string; sub: string; hist: number[]; max: number; color: string; fmt: (v: number) => string }) {
+function MeterCard({ label, value, sub, hist, max, color, fmt, title }: { label: string; value: string; sub: string; hist: number[]; max: number; color: string; fmt: (v: number) => string; title?: string }) {
   return (
-    <div className={s.meterCard}>
+    <div className={s.meterCard} title={title}>
       <span className={s.meterLabel}>{label}</span>
       <strong className="tnum">{value}</strong>
       <span className={s.meterSpark}>

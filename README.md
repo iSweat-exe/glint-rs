@@ -27,6 +27,7 @@ Requires Windows 11 (64-bit). Glint updates itself: when a new version is out, t
 | Pin an app | Settings > **Apps & Dock**, or keep an open app with the blue **+** in edit mode |
 | Group apps | In edit mode, drag one app onto another to make a folder |
 | Put the dock at the top | Settings > **Position** |
+| Keep maximized windows above the dock | Settings > General > turn on **Reserve space for the dock** |
 | Bring back the Windows taskbar | Settings > General > turn off **Replace Windows taskbar**, or **Quit Glint** |
 
 **Magnification** (icons swell under the pointer) is off by default: right-click > **Turn Magnification On**.

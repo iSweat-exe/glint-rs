@@ -185,6 +185,8 @@ function startDevFallback(id: DataSourceId, interval: number): () => void {
           disk: { drive: "C:", free: 24e9, total: 476e9 },
           net: { down: 40_000 + Math.random() * 180_000, up: 8_000 + Math.random() * 70_000 },
           temp: 52 + Math.random() * 8,
+          tempSource: "monitor",
+          gpu: { name: "AMD Radeon RX 6650 XT", load: 12 + Math.random() * 30, memoryUsed: 1.9e9, memoryTotal: 8.5e9, temp: 46 },
         },
       });
     } else if (id === "ai-usage") {
