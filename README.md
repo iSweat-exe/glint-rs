@@ -45,6 +45,7 @@ Most widgets work entirely on your PC. The ones below fetch data from a service,
 | GitHub, GitHub Activity | GitHub | The user name you set |
 | osu!, YouTube, X and other account widgets | That service | Your user name, and your key when one is needed |
 | Wallpaper of the day | Bing | Nothing personal |
+| Ping | The target you chose (your router, 1.1.1.1 or a host you typed) | ICMP echo requests (pings), one per second while the widget is visible; a DNS lookup of the host name, at most once a minute |
 | Claude Usage (live plan usage) | Anthropic | Off by default, see below |
 
 When a service can't be reached, the widget keeps showing the last value it got, with a small orange dot (hover it to see how old the value is). A widget with nothing to show says what went wrong, in plain words, with a **Retry** button. Glint waits longer between tries while a service is down, and tries again right away when your PC is back online.
