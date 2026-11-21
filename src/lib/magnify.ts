@@ -30,6 +30,19 @@ export function magnifyMax(s: Pick<DockSettings, "magnification">): number {
   return m.enabled ? Math.min(MAGNIFY_MAX, Math.max(MAGNIFY_MIN, m.size)) : 1;
 }
 
+/** Below this, magnifying is not worth it: the row is too full to grow. */
+export const MAGNIFY_USEFUL = 1.08;
+
+/**
+ * The largest magnification whose wider bar still fits in `room` base px of
+ * free width. The bell's weights add up to 3 slots, so the row grows by
+ * 3 x slot x (max - 1).
+ */
+export function magnifyFitMax(max: number, room: number): number {
+  if (max <= 1) return 1;
+  return Math.min(max, 1 + Math.max(0, room) / (3 * dock.appSlot));
+}
+
 /** Scale of an icon whose centre is `distance` px from the cursor (raised-cosine bell). */
 export function magnifyScale(distance: number, max: number, span = MAGNIFY_SPAN): number {
   if (max <= 1 || !Number.isFinite(distance)) return 1;
@@ -62,9 +75,24 @@ interface MagnifyState {
   /** Width (CSS px) the zone must cover, or null when not magnifying. */
   zone: number | null;
   set: (zone: number | null) => void;
+  /** The magnification the screen has room for, when less than the setting (null: no limit). */
+  fit: number | null;
+  setFit: (fit: number | null) => void;
 }
 
-export const useMagnifyZone = create<MagnifyState>()((set) => ({ zone: null, set: (zone) => set({ zone }) }));
+export const useMagnifyZone = create<MagnifyState>()((set) => ({
+  zone: null,
+  set: (zone) => set({ zone }),
+  fit: null,
+  setFit: (fit) => set({ fit }),
+}));
+
+/** The magnification icons really reach: the setting, lowered when the dock is too full for it. */
+export function useMagnifyMax(): number {
+  const max = useLayout((l) => magnifyMax(l.settings));
+  const fit = useMagnifyZone((z) => z.fit);
+  return fit === null ? max : Math.min(max, fit);
+}
 
 /** Follows the cursor closely, settles without bounce (like the Dock). */
 const SPRING = { stiffness: 520, damping: 40, mass: 0.6 };
@@ -74,7 +102,7 @@ const SPRING = { stiffness: 520, damping: 40, mass: 0.6 };
  * of its slot that widens the bar. `center` undefined: never magnifies.
  */
 export function useMagnification(center: number | undefined, slot: number = dock.appSlot) {
-  const max = useLayout((l) => magnifyMax(l.settings));
+  const max = useMagnifyMax();
   const live = useRef({ center, max });
   live.current = { center, max };
   const target = useTransform(dockPointer, (x) =>

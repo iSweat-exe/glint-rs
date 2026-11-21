@@ -81,7 +81,7 @@ export const SunView = memo(function SunView({ size, data }: ViewProps) {
 });
 
 export default function Live({ size }: WidgetProps) {
-  const { data, status } = useWeather();
-  if (!data) return <WeatherEmpty status={status} compact={false} />;
+  const { data, status, error } = useWeather();
+  if (!data) return <WeatherEmpty status={status} error={error} compact={false} />;
   return <SunView size={size} data={data} />;
 }

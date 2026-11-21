@@ -1,6 +1,6 @@
 import { useMotionValueEvent } from "motion/react";
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { dockPointer, magnifyLift, magnifyMax, useMagnifyZone } from "../../lib/magnify";
+import { dockPointer, magnifyLift, useMagnifyMax, useMagnifyZone } from "../../lib/magnify";
 import { useBarMetrics } from "../../lib/useBarMetrics";
 import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
@@ -14,12 +14,13 @@ export const TIP_ROOM = 44;
  * on screen (`data-shape-bbox`) because it is centred with a transform.
  */
 export const DockTip = forwardRef<HTMLDivElement>(function DockTip(_, ref) {
-  const tip = useUi((u) => u.tip);
+  // Window previews took over this item: they carry the name themselves.
+  const tip = useUi((u) => (u.tip && u.previewFor === u.tip.anchorId ? null : u.tip));
   const top = useLayout((l) => l.settings.position === "top");
   const bar = useBarMetrics();
   const [x, setX] = useState<number | null>(null);
   const magnifying = useMagnifyZone((z) => z.zone !== null);
-  const lift = useLayout((l) => magnifyLift(magnifyMax(l.settings)));
+  const lift = magnifyLift(useMagnifyMax());
   const frame = useRef(0);
 
   const measure = () => {

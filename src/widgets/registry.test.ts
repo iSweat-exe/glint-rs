@@ -77,6 +77,7 @@ describe("catalog + discovered widgets", () => {
       "battery-ring",
       "brightness",
       "calendar",
+      "claude-cost",
       "claude-usage",
       "clock-weather",
       "codex-usage",
@@ -111,6 +112,8 @@ describe("catalog + discovered widgets", () => {
       "osu-recent",
       "plausible",
       "pomodoro",
+      "posthog",
+      "posthog-chart",
       "quick-toggles",
       "ram",
       "recycle-bin",
@@ -119,6 +122,7 @@ describe("catalog + discovered widgets", () => {
       "search",
       "search-console",
       "show-desktop",
+      "smart-stack",
       "stopwatch",
       "storage",
       "sunrise-sunset",
@@ -141,8 +145,8 @@ describe("catalog + discovered widgets", () => {
       "year-progress",
       "youtube",
     ]);
-    // 102 catalog entries + AI Limits and the four osu! widgets, which have no placeholder.
-    expect(allWidgets).toHaveLength(107);
+    // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack and Claude API Cost, which have no placeholder.
+    expect(allWidgets).toHaveLength(111);
   });
 
   it("gives every implemented widget at least two sizes", () => {

@@ -7,6 +7,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { create } from "zustand";
 import { invoke, isTauri } from "./tauri";
+import { logged } from "./log";
 
 export interface UpdateInfo {
   version: string;
@@ -46,7 +47,7 @@ export const useUpdates = create<UpdateState>()((set, get) => ({
     if (!isTauri) return;
     const s = get().status;
     if (s === "checking" || s === "downloading" || s === "installing") return;
-    if (!get().current) set({ current: await getVersion().catch(() => null) });
+    if (!get().current) set({ current: await getVersion().catch(logged("app version", null)) });
     set({ status: "checking", error: null });
     try {
       const info = await invoke<UpdateInfo | null>("update_check");
@@ -60,6 +61,9 @@ export const useUpdates = create<UpdateState>()((set, get) => ({
 
   async install() {
     if (!isTauri || get().status !== "available") return;
+    // The new version shows these notes once, right after it starts.
+    const info = get().info;
+    if (info) rememberWhatsNew(info.version, info.notes);
     set({ status: "downloading", progress: 0, error: null });
     const channel = new Channel<Progress>();
     channel.onmessage = (p) => {
@@ -73,6 +77,47 @@ export const useUpdates = create<UpdateState>()((set, get) => ({
     }
   },
 }));
+
+// ---- What's new ---------------------------------------------------------------
+
+const WHATS_NEW_KEY = "glint:whats-new";
+
+export interface WhatsNew {
+  version: string;
+  notes: string | null;
+  shown: boolean;
+}
+
+function rememberWhatsNew(version: string, notes: string | null) {
+  try {
+    localStorage.setItem(WHATS_NEW_KEY, JSON.stringify({ version, notes, shown: false } satisfies WhatsNew));
+  } catch {
+    /* no storage: the update still installs, the card just won't show */
+  }
+}
+
+/** Notes for the version now running, if it was just installed and not shown yet. */
+export async function pendingWhatsNew(): Promise<WhatsNew | null> {
+  if (!isTauri) return null;
+  try {
+    const raw = localStorage.getItem(WHATS_NEW_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as WhatsNew;
+    const current = await getVersion().catch(logged("app version", null));
+    return saved && !saved.shown && saved.version === current ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+export function markWhatsNewShown() {
+  try {
+    const raw = localStorage.getItem(WHATS_NEW_KEY);
+    if (raw) localStorage.setItem(WHATS_NEW_KEY, JSON.stringify({ ...(JSON.parse(raw) as WhatsNew), shown: true }));
+  } catch {
+    /* nothing to mark */
+  }
+}
 
 const EVERY = 6 * 60 * 60_000;
 

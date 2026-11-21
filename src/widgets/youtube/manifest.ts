@@ -10,7 +10,7 @@ export const manifest: WidgetManifest = {
   sizes: { medium: { w: 2, h: 1 }, large: { w: 3, h: 1 } },
   defaultSize: "large",
   settingsSchema: [
-    { type: "string", key: "channel", label: "Channel handle", default: "", placeholder: "@yourchannel" },
+    { type: "string", key: "channel", shared: "youtube.channel", label: "Channel handle", default: "", placeholder: "@yourchannel" },
     { type: "secret", key: "key", label: "YouTube Data API key", default: "", secret: "youtube.key", help: "Google Cloud console > APIs > YouTube Data API v3 > Credentials." },
   ],
 };

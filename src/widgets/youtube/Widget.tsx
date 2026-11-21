@@ -3,17 +3,21 @@ import { OnlineState, useOnline } from "../../components/widget-kit/online/useOn
 import { fmtCount, StatCard } from "../../components/widget-kit/tiles/Tiles";
 import type { WidgetProps } from "../types";
 
-// The services answer in their own shapes; read defensively below.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Answer = any;
-const num = (v: unknown) => (v === undefined || v === null ? undefined : Number(v));
+/** YouTube Data API `channels?part=statistics,snippet` (the parts read; any may be missing). Counts come as strings. */
+interface Answer {
+  items?: {
+    statistics?: { subscriberCount?: string };
+    snippet?: { customUrl?: string };
+  }[];
+}
+const num = (v: string | number | undefined | null) => (v === undefined || v === null ? undefined : Number(v));
 
 export default function Widget({ instanceId, settings }: WidgetProps) {
   const channel = String(settings.channel ?? "").trim();
-  const { data, error } = useOnline<Answer>("youtube", channel ? { channel } : null);
-  const value = num(data?.items?.[0]?.statistics?.subscriberCount) as number | undefined;
+  const { data, error, updatedAt, retry } = useOnline<Answer>("youtube", channel ? { channel } : null);
+  const value = num(data?.items?.[0]?.statistics?.subscriberCount);
   if (value === undefined || value === null || Number.isNaN(value)) {
-    return <OnlineState instanceId={instanceId} logo={<YouTubeLogo />} title="YouTube" error={error} missing={channel ? null : "Add your channel in settings"} />;
+    return <OnlineState instanceId={instanceId} logo={<YouTubeLogo />} title="YouTube" error={error} retry={retry} missing={channel ? null : "Add your channel in settings"} />;
   }
-  return <StatCard big logo={<YouTubeLogo />} value={fmtCount(value)} sub={`@${(data?.items?.[0]?.snippet?.customUrl ?? channel).replace(/^@/, "")}`} />;
+  return <StatCard big logo={<YouTubeLogo />} value={fmtCount(value)} sub={`@${(data?.items?.[0]?.snippet?.customUrl ?? channel).replace(/^@/, "")}`} updatedAt={updatedAt} error={error} />;
 }

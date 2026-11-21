@@ -1,9 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import type { ScreenTimeData, ScreenTimeDay } from "../../data/types";
 import { useWidgetData } from "../../data/useWidgetData";
 import { motion as m } from "../../styles/tokens";
 import { activeSpan, change, dailyAverage, dayLabel, hourLabel, isOther, peak, stackBars, sumApps, type Bar } from "../../widgets/screen-time/detail";
+import { useChartTip } from "../widget-kit/ChartTip";
 import { hm } from "../widget-kit/format";
 import { AppImage } from "./AppIcon";
 import s from "./ScreenTimePanel.module.css";
@@ -31,13 +32,14 @@ function daysOf(data: ScreenTimeData | undefined): ScreenTimeDay[] {
 }
 
 /**
- * Screen Time in detail, opened by clicking the widget: the day hour by hour
+ * App usage in detail, opened by clicking the widget: the day hour by hour
  * or the week day by day, stacked by app, and every app with its time.
  * Clicking an app shows only its time in the chart.
  */
 export function ScreenTimePanel() {
   const { data } = useWidgetData("screen-time");
   const reduce = useReducedMotion();
+  const tip = useChartTip();
   const days = useMemo(() => daysOf(data), [data]);
   const todayIso = days[days.length - 1]!.date;
   const [mode, setMode] = useState<"day" | "week">("day");
@@ -99,7 +101,7 @@ export function ScreenTimePanel() {
     <div className={s.panel}>
       <header className={s.head}>
         <div className={s.heading}>
-          <h2>Screen Time</h2>
+          <h2>App Usage</h2>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.span
               key={title}
@@ -168,6 +170,30 @@ export function ScreenTimePanel() {
           )}
           {bars.map((b, i) => {
             const label = mode === "day" ? hourLabel(i) : `${WEEKDAY(days[i]!.date)} ${hm(days[i]!.seconds)}`;
+            const hover = (e: MouseEvent) =>
+              tip.show(
+                e,
+                <span style={{ display: "grid", gap: 8, minWidth: 150 }}>
+                  <span style={{ display: "grid", gap: 1 }}>
+                    <span style={{ fontSize: 11, fontWeight: 500, color: "var(--c-text-secondary)" }}>{mode === "day" ? hourLabel(i) : dayLabel(days[i]!.date, todayIso)}</span>
+                    <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{b.total ? hm(b.total) : "No activity"}</span>
+                  </span>
+                  {b.segments.some((g) => g.seconds >= 30) && (
+                    <span style={{ display: "grid", gap: 5, paddingTop: 8, borderTop: "0.5px solid color-mix(in srgb, var(--c-text) 14%, transparent)" }}>
+                      {b.segments
+                        .filter((g) => g.seconds >= 30)
+                        .slice(0, 4)
+                        .map((g) => (
+                          <span key={g.key} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 400 }}>
+                            <i style={{ width: 8, height: 8, borderRadius: "50%", flex: "none", background: only ? "var(--sys-blue)" : colorOf(g.key) }} />
+                            <span>{isOther(g.key) ? "Other" : info(g.key).name}</span>
+                            <span style={{ marginLeft: "auto", paddingLeft: 14, color: "var(--c-text-secondary)" }}>{hm(g.seconds)}</span>
+                          </span>
+                        ))}
+                    </span>
+                  )}
+                </span>,
+              );
             const col = (
               <span className={s.stack} style={{ height: `${(b.total / chartMax) * 100}%` }}>
                 {b.segments.map((g) => (
@@ -184,8 +210,9 @@ export function ScreenTimePanel() {
               <button
                 key={i}
                 className={`${s.col} ${s.colButton} ${i === at ? s.colSelected : ""}`}
-                title={`${label} – show this day`}
                 aria-label={`${label}, show this day`}
+                onMouseMove={hover}
+                onMouseLeave={tip.hide}
                 onClick={() => {
                   setIndex(i);
                   setMode("day");
@@ -194,12 +221,13 @@ export function ScreenTimePanel() {
                 {col}
               </button>
             ) : (
-              <span key={i} className={s.col} title={b.total ? `${label}: ${hm(b.total)}` : label}>
+              <span key={i} className={s.col} onMouseMove={hover} onMouseLeave={tip.hide}>
                 {col}
               </span>
             );
           })}
         </div>
+        {tip.node}
         <div className={`${s.axis} ${mode === "week" ? s.axisWeek : ""}`} aria-hidden>
           {mode === "day"
             ? ["12 AM", "6 AM", "12 PM", "6 PM"].map((t) => <span key={t}>{t}</span>)
@@ -249,7 +277,7 @@ export function ScreenTimePanel() {
           )}
         </div>
         {apps.length === 0 ? (
-          <p className={s.empty}>{data ? "Nothing recorded for this period yet." : "Screen Time runs in the Open Dock app."}</p>
+          <p className={s.empty}>{data ? "Nothing recorded for this period yet." : "App usage is recorded by the Glint app."}</p>
         ) : (
           <ul className={s.list}>
             {apps.map((a) => {

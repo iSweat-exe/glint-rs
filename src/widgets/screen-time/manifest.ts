@@ -2,7 +2,7 @@ import type { WidgetManifest } from "../types";
 
 export const manifest: WidgetManifest = {
   id: "screen-time",
-  name: "Screen Time",
+  name: "App Usage",
   category: "productivity",
   icon: "⌚",
   description: "Today's time in front of the PC, hour by hour, and every app's, by day and by week.",

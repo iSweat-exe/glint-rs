@@ -4,8 +4,33 @@
     {
       "name": "vite",
       "runtimeExecutable": "bun",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 1420
+    },
+    {
+      "name": "site",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "site:dev"
+      ],
+      "port": 1430
+    },
+    {
+      "name": "site-preview",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "site:preview",
+        "--",
+        "--port",
+        "4173",
+        "--strictPort"
+      ],
+      "port": 4173
     }
   ]
 }

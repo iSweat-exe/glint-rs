@@ -11,4 +11,5 @@ export const manifest: WidgetManifest = {
   defaultSize: "large",
   dataSources: ["ai-usage"],
   refreshInterval: 60_000,
+  panel: "ai",
 };

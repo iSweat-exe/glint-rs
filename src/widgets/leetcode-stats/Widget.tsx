@@ -46,7 +46,7 @@ export function LeetView({ size, solved, streak, levels }: { size: SizeKey; solv
 
 export default function Widget({ instanceId, size, settings }: WidgetProps) {
   const user = String(settings.user ?? "").trim();
-  const { data, error } = useOnline<LeetAnswer>("leetcode", user ? { user } : null, 30 * 60_000);
+  const { data, error, retry } = useOnline<LeetAnswer>("leetcode", user ? { user } : null, 30 * 60_000);
   const u = data?.data?.matchedUser;
   const days = useMemo(() => {
     try {
@@ -57,7 +57,7 @@ export default function Widget({ instanceId, size, settings }: WidgetProps) {
   }, [u]);
   if (!u) {
     const logo = <LeetLogo />;
-    return <OnlineState instanceId={instanceId} logo={logo} title="LeetCode" error={data && !u ? "user not found" : error} missing={user ? null : "Add your user name in settings"} />;
+    return <OnlineState instanceId={instanceId} logo={logo} title="LeetCode" error={data && !u ? "user not found" : error} retry={retry} missing={user ? null : "Add your user name in settings"} />;
   }
   const solved = u.submitStatsGlobal.acSubmissionNum.find((d) => d.difficulty === "All")?.count ?? 0;
   // Columns are days: three rows, newest at the bottom right.

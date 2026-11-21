@@ -26,18 +26,30 @@ export interface GridSize {
   h: number;
 }
 
+/**
+ * `shared`: the field describes an account, not this one widget (an osu! user,
+ * a GitHub user, a Plausible site). Its value is kept once under that name in
+ * the dock settings, so every widget of the service shows the same account
+ * and a new one starts already set up.
+ */
+interface Shareable {
+  shared?: string;
+}
+
 export type SettingField =
   | { type: "boolean"; key: string; label: string; default: boolean }
   | { type: "number"; key: string; label: string; default: number; min?: number; max?: number; step?: number }
-  | { type: "string"; key: string; label: string; default: string; placeholder?: string }
+  | ({ type: "string"; key: string; label: string; default: string; placeholder?: string } & Shareable)
   /** Several lines of text (a note, a list with one item per line). */
-  | { type: "text"; key: string; label: string; default: string; placeholder?: string; rows?: number }
+  | ({ type: "text"; key: string; label: string; default: string; placeholder?: string; rows?: number } & Shareable)
   /**
    * An API key or token, kept in the Windows Credential Manager under
    * `secret` (shared by every widget that names it), never in the layout.
    */
   | { type: "secret"; key: string; label: string; default: ""; secret: string; placeholder?: string; help?: string }
-  | { type: "select"; key: string; label: string; default: string; options: { value: string; label: string }[] };
+  | ({ type: "select"; key: string; label: string; default: string; options: { value: string; label: string }[] } & Shareable)
+  /** An ordered list of widget ids (the pages of a widget stack). */
+  | { type: "widgets"; key: string; label: string; default: string[] };
 
 export interface WidgetVariant {
   id: string;
@@ -66,7 +78,7 @@ export interface WidgetManifest {
 }
 
 /** Detail panels a widget can open above the dock when clicked. */
-export const PANEL_KINDS = ["calendar", "screen-time", "media", "clock", "weather", "system"] as const;
+export const PANEL_KINDS = ["calendar", "screen-time", "media", "clock", "weather", "system", "osu", "ai", "wallpaper"] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 
 export type WidgetSettings = Record<string, unknown>;
@@ -98,9 +110,20 @@ export function defineWidget(mod: WidgetModule): WidgetModule {
   return mod;
 }
 
-/** Resolves a settings object against the schema's defaults. */
-export function resolveSettings(manifest: WidgetManifest, settings: WidgetSettings | undefined): WidgetSettings {
+/** The shared name of a field, if it has one. */
+export const sharedKey = (f: SettingField): string | undefined => ("shared" in f ? f.shared : undefined);
+
+/**
+ * Resolves a settings object against the schema's defaults, then the values
+ * shared by the service's widgets (`shared`, from the dock settings).
+ */
+export function resolveSettings(manifest: WidgetManifest, settings: WidgetSettings | undefined, shared?: Record<string, unknown>): WidgetSettings {
   const out: WidgetSettings = {};
   for (const f of manifest.settingsSchema ?? []) out[f.key] = f.default;
-  return { ...out, ...settings };
+  Object.assign(out, settings);
+  for (const f of manifest.settingsSchema ?? []) {
+    const name = sharedKey(f);
+    if (name && shared?.[name] !== undefined) out[f.key] = shared[name];
+  }
+  return out;
 }

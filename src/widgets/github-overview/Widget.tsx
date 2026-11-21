@@ -24,7 +24,7 @@ export function OverviewView({ unread, prs, stars }: { unread: number | null; pr
 
 export default function Widget({ instanceId, settings }: WidgetProps) {
   const user = String(settings.user ?? "").trim().replace(/^@/, "");
-  const { data, error } = useOnline<GitHubAnswer>("github", user ? { user } : null, 5 * 60_000);
-  if (!data) return <OnlineState instanceId={instanceId} logo={<GitHubSquare />} title="GitHub" error={error} missing={user ? null : "Add your user name in settings"} />;
+  const { data, error, retry } = useOnline<GitHubAnswer>("github", user ? { user } : null, 5 * 60_000);
+  if (!data) return <OnlineState instanceId={instanceId} logo={<GitHubSquare />} title="GitHub" error={error} retry={retry} missing={user ? null : "Add your user name in settings"} />;
   return <OverviewView unread={data.unread} prs={data.prs} stars={data.stars} />;
 }

@@ -14,7 +14,6 @@ import { shell, type ShapeRect } from "./tauri";
 export function useShapeSync(
   elements: (HTMLElement | null)[],
   expanded: boolean,
-  stripHeight: number,
   edge: "bottom" | "top",
   /**
    * Measure once (when the effect runs), then ignore resizes and moves. Set
@@ -22,8 +21,15 @@ export function useShapeSync(
    * reach, so the region needn't follow the bar's width every frame.
    */
   frozen = false,
+  /**
+   * Hold the first shape back until the page is in its final state (saved
+   * layout loaded, fonts ready). Rust shows the window on the first shape, so
+   * this is what keeps the default layout or a fallback font from flashing.
+   */
+  ready = true,
 ) {
   useEffect(() => {
+    if (!ready) return;
     const els = elements.filter((e): e is HTMLElement => !!e);
     let frame = 0;
     let last = "";
@@ -57,21 +63,28 @@ export function useShapeSync(
       const key = JSON.stringify(rects);
       if (key === last) return;
       last = key;
-      void shell.setShape({ expanded, stripHeight, edge, rects });
+      void shell.setShape({ expanded, edge, rects });
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
-    const follow = () => {
-      if (!frozen) schedule();
+    // Frozen only spares the per-frame churn of the magnifying bar and its
+    // name bubble. Surfaces marked `data-shape-live` (panels, previews, the
+    // launcher) are still followed: one that opens over a magnified dock is
+    // first measured before it has been placed, and freezing that first
+    // measure left it outside the region (invisible but for the strip it
+    // shares with the magnify zone).
+    const live = (t: Node) => t instanceof HTMLElement && t.dataset.shapeLive !== undefined;
+    const follow = (targets: Node[]) => {
+      if (!frozen || targets.some(live)) schedule();
     };
 
-    const ro = new ResizeObserver(follow);
+    const ro = new ResizeObserver((entries) => follow(entries.map((e) => e.target)));
     els.forEach((e) => ro.observe(e));
     // An element that moves without resizing (the menu reopened elsewhere, a
     // popover re-anchored) changes only its style: re-measure then too, or the
     // window region would stay where it was and clip it.
-    const mo = new MutationObserver(follow);
+    const mo = new MutationObserver((records) => follow(records.map((r) => r.target)));
     els.forEach((e) => mo.observe(e, { attributes: true, attributeFilter: ["style", "class"] }));
     window.addEventListener("resize", schedule);
     schedule();
@@ -82,5 +95,5 @@ export function useShapeSync(
       if (frame) cancelAnimationFrame(frame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expanded, stripHeight, edge, frozen, ...elements]);
+  }, [expanded, edge, frozen, ready, ...elements]);
 }

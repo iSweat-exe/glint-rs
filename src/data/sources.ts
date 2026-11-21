@@ -10,6 +10,7 @@
 import { secrets } from "../lib/tauri";
 import type { DataSourceId } from "./types";
 import { fetchWeather } from "./weather";
+import { logged } from "../lib/log";
 
 export type SourceDef =
   | { kind: "rust"; defaultInterval: number }
@@ -31,7 +32,7 @@ export const SOURCES: Record<DataSourceId, SourceDef> = {
 
 /** Remote stub: tells the widget whether it is configured. */
 export async function remoteStub(def: Extract<SourceDef, { kind: "remote" }>): Promise<never> {
-  const configured = await secrets.has(def.secretKey).catch(() => false);
+  const configured = await secrets.has(def.secretKey).catch(logged(`secret ${def.secretKey}`, false));
   throw Object.assign(new Error(configured ? "Provider not implemented yet" : "Not configured"), {
     unconfigured: !configured,
   });

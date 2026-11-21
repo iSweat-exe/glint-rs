@@ -3,11 +3,10 @@
  * No React, no Tauri — everything here is unit-tested.
  */
 import type { WeatherLocation } from "../data/weather";
-import type { GlassTuning } from "../glass/tuning";
 import type { BarSize } from "../styles/tokens";
 import type { SizeKey, WidgetSettings } from "../widgets/types";
 
-export const LAYOUT_VERSION = 4;
+export const LAYOUT_VERSION = 5;
 
 /**
  * The "Apps" widget: Start, the pinned apps and folders, then every open app,
@@ -60,25 +59,11 @@ export interface FolderItem {
 export type DockItem = AppItem | WidgetItem | SeparatorItem | FolderItem;
 
 export type DockEdge = "bottom" | "top";
-/** liquid: refractive Liquid Glass; solid: opaque Apple-style white (or graphite in dark mode). */
+/** solid: opaque surfaces. "liquid" is kept for the Clear Glass to come back. */
 export type Material = "liquid" | "solid";
 /** Look of the dock picked in Settings > Appearance (drives material and, for the fixed looks, the theme). */
-export type DockStyle = "black" | "white" | "liquid" | "ios" | "midnight";
+export type DockStyle = "black" | "white" | "clear";
 export type Accent = "blue" | "purple" | "pink" | "red" | "orange" | "yellow" | "green" | "graphite" | "indigo" | "teal";
-
-export interface SoundSettings {
-  enabled: boolean;
-  /** 0..1 */
-  volume: number;
-  /** Popovers, menus, settings, gallery. */
-  panels: boolean;
-  /** Entering and leaving edit mode. */
-  editMode: boolean;
-  /** Items added to or removed from the dock. */
-  items: boolean;
-}
-
-export const DEFAULT_SOUNDS: SoundSettings = { enabled: false, volume: 0.5, panels: true, editMode: true, items: true };
 
 export interface DockSettings {
   theme: "system" | "light" | "dark";
@@ -93,40 +78,72 @@ export interface DockSettings {
   /** Screen edge the dock sits on. */
   position: DockEdge;
   material: Material;
-  /** Liquid Glass adjustments from Settings; missing values use the defaults. */
-  glass?: Partial<GlassTuning>;
   /** Missing: derived from `material` (solid = white, liquid = liquid). */
   dockStyle?: DockStyle;
   /** Missing: blue. */
   accent?: Accent;
-  /** Interface sounds; missing values use DEFAULT_SOUNDS. */
-  sounds?: Partial<SoundSettings>;
   /**
    * Claude widgets: ask Anthropic for the live plan usage with Claude Code's
    * sign-in (off by default; the token only goes to api.anthropic.com).
    */
   claudeLive?: boolean;
+  /**
+   * The user read and accepted what "Connect" does with Claude Code's sign-in
+   * (`CLAUDE_CONSENT_VERSION`). Missing or older: live usage stays off, even
+   * if `claudeLive` is set, and Glint never opens the credentials file.
+   */
+  claudeConsent?: number;
   /** Dock magnification (off by default, as on macOS); size is the largest scale, 1.2–2. */
   magnification?: { enabled: boolean; size: number };
-  /** Refresh rate of the live backdrop behind Liquid Glass (GLASS_VSYNC: the screen's); missing: GLASS_FPS_DEFAULT. */
-  glassFps?: number;
   /** Now Playing shows only these apps (keys like "spotify"); missing or empty: any app. */
   mediaSources?: string[];
+  /** The first-launch welcome was seen (or skipped). */
+  onboarded?: boolean;
+  /** Account settings shared by every widget of a service (see `SettingField.shared`). */
+  shared?: Record<string, unknown>;
   /** Clock panel: IANA time zones shown as world clocks; missing: a default set. */
   worldClocks?: string[];
+  /** Cap on how often the desktop under the Clear Glass refreshes (GLASS_FPS_OPTIONS, 0 = the screen's refresh rate); missing: auto (see glassFpsFor). */
+  glassFps?: number;
+  /** Clear Glass tuning (Settings › Appearance); missing fields: as designed. See glass/settings.ts. */
+  glass?: { refraction?: number; frost?: number; dispersion?: number; rim?: number };
 }
 
-/** Frame rates offered for the Liquid Glass backdrop capture. */
-/** VSync: one capture per screen refresh (follows a 60, 144 or 240 Hz monitor). */
-export const GLASS_VSYNC = 0;
-export const GLASS_FPS_OPTIONS = [10, 30, 60, GLASS_VSYNC] as const;
+const systemIsDark = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+
+/**
+ * Dark, White or Clear. Settings saved with a style that no longer exists (or
+ * never chosen) get Dark or White, from the theme they asked for, else the system's.
+ */
+/** Frame rates offered for the desktop behind the Clear Glass. */
+/** 0 = the screen's refresh rate (one capture per DWM composition, see src-tauri/src/glass). */
+export const GLASS_FPS_OPTIONS = [10, 30, 60, 0] as const;
+export const GLASS_FPS_DISPLAY = 0;
+/** Auto without the GPU renderer: the SVG filter re-runs on every frame, so keep it light. */
 export const GLASS_FPS_DEFAULT = 30;
 
 /** The stored rate if it is one of the offered ones, else the default. */
-export const glassFpsOf = (s: Pick<DockSettings, "glassFps">): number =>
-  (GLASS_FPS_OPTIONS as readonly number[]).includes(s.glassFps ?? -1) ? s.glassFps! : GLASS_FPS_DEFAULT;
+/** The chosen cap, or "auto" (nothing chosen, or a value no longer offered). */
+export const glassFpsOf = (s: Pick<DockSettings, "glassFps">): number | "auto" =>
+  (GLASS_FPS_OPTIONS as readonly number[]).includes(s.glassFps ?? -1) ? s.glassFps! : "auto";
 
-export const dockStyleOf = (s: Pick<DockSettings, "dockStyle" | "material">): DockStyle => s.dockStyle ?? (s.material === "solid" ? "white" : "liquid");
+/**
+ * The cap actually used. Auto follows the screen when the GPU draws the glass
+ * (a frame costs it next to nothing), and stays at 30 fps for the SVG filter.
+ */
+export const glassFpsFor = (s: Pick<DockSettings, "glassFps">, gpu: boolean): number => {
+  const c = glassFpsOf(s);
+  return c === "auto" ? (gpu ? GLASS_FPS_DISPLAY : GLASS_FPS_DEFAULT) : c;
+};
+
+export const dockStyleOf = (s: Pick<DockSettings, "dockStyle" | "theme">): DockStyle => {
+  const v = s.dockStyle as string | undefined;
+  if (v === "black" || v === "white" || v === "clear") return v;
+  if (v === "midnight") return "black";
+  if (s.theme === "dark") return "black";
+  if (s.theme === "light") return "white";
+  return systemIsDark() ? "black" : "white";
+};
 
 export interface LayoutData {
   items: DockItem[];
@@ -136,7 +153,7 @@ export interface LayoutData {
 }
 
 /** The dock replaces the Windows taskbar by default (restored on exit). */
-export const DEFAULT_SETTINGS: DockSettings = { theme: "system", hideNativeTaskbar: true, wiggle: true, followScreen: true, weatherLocation: null, barSize: "normal", position: "bottom", material: "liquid" };
+export const DEFAULT_SETTINGS: DockSettings = { theme: "system", hideNativeTaskbar: true, wiggle: true, followScreen: true, weatherLocation: null, barSize: "normal", position: "bottom", material: "solid" };
 
 export const newId = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -276,6 +293,11 @@ const MIGRATIONS: Record<number, Migration> = {
   },
   2: (d) => ({ ...d, settings: { ...(d.settings as object | undefined), hideNativeTaskbar: true } }),
   3: (d) => ({ ...d, items: ensureAppsMarker((Array.isArray(d.items) ? d.items : []).filter(isItem)) }),
+  // Only Dark and White remain: Liquid, iOS and Midnight become one of them, once.
+  4: (d) => {
+    const settings = { ...(d.settings as Partial<DockSettings> | undefined) };
+    return { ...d, settings: { ...settings, dockStyle: dockStyleOf(settings as DockSettings), material: "solid" } };
+  },
 };
 
 function isItem(v: unknown): v is DockItem {
@@ -334,7 +356,7 @@ export const DOCK_PRESETS: readonly DockPreset[] = [
   {
     id: "classic",
     name: "Classic",
-    description: "Apps only, like the macOS Dock.",
+    description: "Apps only, nothing else.",
     leading: [],
     trailing: [],
   },
@@ -351,7 +373,7 @@ export const DOCK_PRESETS: readonly DockPreset[] = [
   {
     id: "focus",
     name: "Focus",
-    description: "Your next event, a Pomodoro and the day's progress.",
+    description: "Your next event, a focus timer and the day's progress.",
     leading: [["calendar", "large"]],
     trailing: [
       ["pomodoro", "medium"],
@@ -427,4 +449,12 @@ export function matchingPreset(items: DockItem[], available: (widgetId: string) 
     if (want === widgets) return p.id;
   }
   return null;
+}
+
+/** Bump when what Glint does with the Claude sign-in changes: everyone is asked again. */
+export const CLAUDE_CONSENT_VERSION = 1;
+
+/** Live Claude usage runs only with both the switch and a current consent. */
+export function claudeLiveAllowed(settings: { claudeLive?: boolean; claudeConsent?: number }): boolean {
+  return !!settings.claudeLive && (settings.claudeConsent ?? 0) >= CLAUDE_CONSENT_VERSION;
 }

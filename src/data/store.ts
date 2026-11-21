@@ -4,6 +4,9 @@
  * *active* widget holds it, at the fastest interval requested.
  */
 import { invoke, isTauri, listen } from "../lib/tauri";
+import { log } from "../lib/log";
+import { nextDelay } from "../components/widget-kit/usePoll";
+import { forgetLast, loadLast, saveLast } from "./persist";
 import { remoteStub, SOURCES, type SourceDef } from "./sources";
 import type { DataSourceId, DataState } from "./types";
 
@@ -32,9 +35,22 @@ function entry(id: DataSourceId): Entry {
   return e;
 }
 
+/**
+ * Sources whose first answer can take seconds (network, or a slow API behind
+ * Rust): their last value is kept between launches and shown until the first
+ * fresh one arrives. Local sources answer in milliseconds and change every
+ * second, so saving them would only cost writes.
+ */
+const KEEP_BETWEEN_LAUNCHES = new Set<DataSourceId>(["weather", "github", "stripe", "ai-usage"]);
+const persistKey = (id: DataSourceId) => `source:${id}`;
+
 function set(id: DataSourceId, patch: Partial<DataState<unknown>>) {
   const e = entry(id);
   e.state = { ...e.state, ...patch };
+  if (KEEP_BETWEEN_LAUNCHES.has(id) && "data" in patch) {
+    if (patch.data === undefined) forgetLast(persistKey(id));
+    else if (patch.status === "ready") saveLast(persistKey(id), patch.data, patch.updatedAt ?? Date.now());
+  }
   for (const l of e.listeners) l();
 }
 
@@ -57,7 +73,10 @@ function startRust(id: DataSourceId, interval: number): () => void {
   const snapshot = () =>
     invoke<{ data: unknown; ts: number }>("provider_snapshot", { source: id })
       .then((p) => set(id, { data: p.data, status: "ready", updatedAt: p.ts }))
-      .catch((err) => set(id, { status: "error", error: String(err) }));
+      .catch((err) => {
+        log.warn(`source ${id} snapshot failed`, err);
+        set(id, { status: "error", error: String(err) });
+      });
   currentRefresh?.(() => void snapshot());
   void ready.then(async () => {
     if (disposed) return;
@@ -65,30 +84,47 @@ function startRust(id: DataSourceId, interval: number): () => void {
       await listen<{ data: unknown; ts: number }>(`provider://${id}`, (p) =>
         set(id, { data: p.data, status: "ready", updatedAt: p.ts, error: undefined }),
       ),
-      await listen<string>(`provider://${id}/error`, (error) => set(id, { status: "error", error })),
+      await listen<string>(`provider://${id}/error`, (error) => {
+        log.warn(`source ${id} failed`, error);
+        set(id, { status: "error", error });
+      }),
     );
     if (disposed) return unlisteners.forEach((u) => u());
     void snapshot();
-    await invoke("provider_subscribe", { source: id, intervalMs: interval }).catch(() => {});
+    await invoke("provider_subscribe", { source: id, intervalMs: interval }).catch((e) => log.error(`source ${id} subscribe failed`, e));
   });
   return () => {
     disposed = true;
     unlisteners.forEach((u) => u());
-    void invoke("provider_unsubscribe", { source: id }).catch(() => {});
+    void invoke("provider_unsubscribe", { source: id }).catch((e) => log.warn(`source ${id} unsubscribe failed`, e));
   };
 }
 
 let currentRefresh: ((run: () => void) => void) | null = null;
 
-function startPolling(interval: number, run: () => Promise<void>): () => void {
-  currentRefresh?.(() => void run());
-  void run();
-  const timer = setInterval(() => void run(), interval);
-  const wake = () => void run();
+/**
+ * Runs `run` now, then again after `interval`, or later after failures
+ * (`nextDelay`: doubling, capped, jittered) so a service that is down is not
+ * hammered. Coming back online asks again at once.
+ */
+function startPolling(interval: number, run: () => Promise<boolean | void>): () => void {
+  let failures = 0;
+  let disposed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tick = async () => {
+    clearTimeout(timer);
+    const ok = await run();
+    failures = ok === false ? failures + 1 : 0;
+    if (!disposed) timer = setTimeout(() => void tick(), nextDelay(interval, failures));
+  };
+  currentRefresh?.(() => void tick());
+  void tick();
+  const wake = () => void tick();
   window.addEventListener("online", wake);
   window.addEventListener("offline", wake);
   return () => {
-    clearInterval(timer);
+    disposed = true;
+    clearTimeout(timer);
     window.removeEventListener("online", wake);
     window.removeEventListener("offline", wake);
   };
@@ -96,25 +132,39 @@ function startPolling(interval: number, run: () => Promise<void>): () => void {
 
 function startJs(id: DataSourceId, def: Extract<SourceDef, { kind: "js" }>, interval: number) {
   return startPolling(interval, async () => {
-    if (def.network && !online()) return set(id, { status: "offline" });
+    if (def.network && !online()) {
+      set(id, { status: "offline" });
+      return true; // not a failure of the service: no backoff
+    }
     try {
       set(id, { data: await def.fetch(), status: "ready", updatedAt: Date.now(), error: undefined });
+      return true;
     } catch (err) {
       const e = err as Error & { unconfigured?: boolean };
-      if (e.unconfigured) set(id, { status: "unconfigured", data: undefined, error: e.message });
-      else set(id, { status: online() ? "error" : "offline", error: String(err) });
+      if (e.unconfigured) {
+        set(id, { status: "unconfigured", data: undefined, error: e.message });
+        return true;
+      }
+      log.warn(`source ${id} failed`, err);
+      set(id, { status: online() ? "error" : "offline", error: String(err) });
+      return false;
     }
   });
 }
 
 function startRemote(id: DataSourceId, def: Extract<SourceDef, { kind: "remote" }>, interval: number) {
   return startPolling(interval, async () => {
-    if (!online()) return set(id, { status: "offline" });
+    if (!online()) {
+      set(id, { status: "offline" });
+      return true;
+    }
     try {
       await remoteStub(def);
+      return true;
     } catch (err) {
       const e = err as Error & { unconfigured?: boolean };
       set(id, { status: e.unconfigured ? "unconfigured" : "error", error: e.message });
+      return !!e.unconfigured;
     }
   });
 }
@@ -187,7 +237,7 @@ function startDevFallback(id: DataSourceId, interval: number): () => void {
         },
       });
     } else if (id === "screen-time") {
-      // A week of invented use, so the Screen Time panel has something to show.
+      // A week of invented use, so the App Usage panel has something to show.
       const names: Record<string, string> = { "code.exe": "Visual Studio Code", "chrome.exe": "Google Chrome", "discord.exe": "Discord", "windowsterminal.exe": "Terminal", "spotify.exe": "Spotify", "explorer.exe": "File Explorer" };
       const keys = Object.keys(names);
       const days = Array.from({ length: 7 }, (_, back) => {
@@ -249,7 +299,15 @@ function startDevFallback(id: DataSourceId, interval: number): () => void {
 
 function start(id: DataSourceId, interval: number): () => void {
   const def = SOURCES[id];
-  if (getState(id).data === undefined) set(id, { status: "loading" });
+  if (getState(id).data === undefined) {
+    // Last launch's value, marked with its real age, until the first fetch.
+    const last = KEEP_BETWEEN_LAUNCHES.has(id) ? loadLast(persistKey(id)) : undefined;
+    if (last) {
+      const e = entry(id);
+      e.state = { ...e.state, data: last.data, status: "ready", updatedAt: last.at };
+      for (const l of e.listeners) l();
+    } else set(id, { status: "loading" });
+  }
   currentRefresh = (run) => {
     entry(id).refresh = run;
   };
@@ -304,4 +362,5 @@ export function acquire(id: DataSourceId, interval?: number): () => void {
 export function __resetDataStore() {
   for (const e of entries.values()) e.stop?.();
   entries.clear();
+  forgetLast();
 }

@@ -42,7 +42,7 @@ export const WeatherDetailsView = memo(function WeatherDetailsView({ size, data 
 });
 
 export default function Live({ size }: WidgetProps) {
-  const { data, status } = useWeather();
-  if (!data) return <WeatherEmpty status={status} compact={false} />;
+  const { data, status, error } = useWeather();
+  if (!data) return <WeatherEmpty status={status} error={error} compact={false} />;
   return <WeatherDetailsView size={size} data={data} />;
 }

@@ -10,6 +10,6 @@ export const manifest: WidgetManifest = {
   sizes: { large: { w: 3, h: 1 }, xlarge: { w: 5, h: 1 } },
   defaultSize: "large",
   settingsSchema: [
-    { type: "string", key: "user", label: "LeetCode user name", default: "", placeholder: "yourname" },
+    { type: "string", key: "user", shared: "leetcode.user", label: "LeetCode user name", default: "", placeholder: "yourname" },
   ],
 };

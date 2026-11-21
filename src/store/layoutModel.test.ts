@@ -124,12 +124,12 @@ describe("schema migration", () => {
 
   it("fills in settings added later", () => {
     const out = migrateLayout({ items: [], seeded: true, settings: { theme: "light" } }, LAYOUT_VERSION);
-    expect(out.settings).toEqual({ theme: "light", hideNativeTaskbar: true, wiggle: true, followScreen: true, weatherLocation: null, barSize: "normal", position: "bottom", material: "liquid" });
+    expect(out.settings).toEqual({ theme: "light", hideNativeTaskbar: true, wiggle: true, followScreen: true, weatherLocation: null, barSize: "normal", position: "bottom", material: "solid" });
   });
 
   it("v2 -> v3 turns on taskbar replacement, keeping other settings", () => {
     const v2 = { items: sample(), seeded: true, settings: { theme: "dark", hideNativeTaskbar: false, wiggle: false } };
-    expect(migrateLayout(v2, 2).settings).toEqual({ theme: "dark", hideNativeTaskbar: true, wiggle: false, followScreen: true, weatherLocation: null, barSize: "normal", position: "bottom", material: "liquid" });
+    expect(migrateLayout(v2, 2).settings).toEqual({ theme: "dark", hideNativeTaskbar: true, wiggle: false, followScreen: true, weatherLocation: null, barSize: "normal", position: "bottom", material: "solid", dockStyle: "black" });
     expect(ids(migrateLayout(v2, 2).items).filter((id) => !id.startsWith("apps-"))).toEqual(["a", "b", "c"]);
   });
 
@@ -138,6 +138,14 @@ describe("schema migration", () => {
     expect(out.map((i) => (i.kind === "widget" ? i.widgetId : i.kind))).toEqual(["cpu", "apps", "app", "ram"]);
     // Already there: not added twice.
     expect(ensureAppsMarker(out)).toBe(out);
+  });
+
+  it("v4 -> v5 keeps only the Dark and White styles", () => {
+    const style = (settings: Record<string, unknown>) => migrateLayout({ items: [], seeded: true, settings }, 4).settings.dockStyle;
+    expect(style({ dockStyle: "white" })).toBe("white");
+    expect(style({ dockStyle: "midnight" })).toBe("black");
+    expect(style({ dockStyle: "liquid", theme: "dark" })).toBe("black");
+    expect(style({ dockStyle: "ios", theme: "light" })).toBe("white");
   });
 
   it("never stores secrets: the persisted shape has only items, seeded, settings", () => {

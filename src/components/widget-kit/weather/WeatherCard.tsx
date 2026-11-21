@@ -1,6 +1,9 @@
+import { useSyncExternalStore } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { DataStatus, WeatherCondition } from "../../../data/types";
 import s from "./weather.module.css";
+import { getState, onChange, refreshSource } from "../../../data/store";
+import { FailureLine, RetryButton, StaleMark } from "../Freshness";
 
 /** Sky gradients per condition, day and night (Apple Weather widget feel). */
 const SKY: Record<WeatherCondition, [string, string, string, string]> = {
@@ -32,15 +35,31 @@ interface CardProps {
 
 /** Rounded sky card all weather widgets sit on. White text. */
 export function WeatherCard({ condition = "partly-cloudy", isDay = true, className, style, children }: CardProps) {
+  // Reads the shared source without subscribing to it: gallery previews
+  // (which never start the source) see "idle" and show no mark.
+  const live = useSyncExternalStore(
+    (l) => onChange("weather", l),
+    () => getState("weather"),
+  );
+  const failing = live.data !== undefined && (live.status === "error" || live.status === "offline");
   return (
     <div className={`${s.card} ${className ?? ""}`} style={{ background: skyGradient(condition, isDay), ...style }}>
+      {failing && <StaleMark updatedAt={live.updatedAt} error={live.error ?? live.status} />}
       {children}
     </div>
   );
 }
 
 /** Shown while there is no data: loading, offline or no location yet. */
-export function WeatherEmpty({ status, compact }: { status: DataStatus; compact?: boolean }) {
+export function WeatherEmpty({ status, compact, error }: { status: DataStatus; compact?: boolean; error?: string }) {
+  const retry = () => refreshSource("weather");
+  if (status === "error" && !compact) {
+    return (
+      <WeatherCard className={s.empty}>
+        <FailureLine className={s.emptyText} service="the weather service" error={error ?? "error"} onRetry={retry} />
+      </WeatherCard>
+    );
+  }
   const text =
     status === "unconfigured"
       ? compact
@@ -49,11 +68,17 @@ export function WeatherEmpty({ status, compact }: { status: DataStatus; compact?
       : status === "offline"
         ? "Offline"
         : status === "error"
-          ? "Unavailable"
+          ? "Retry"
           : "";
   return (
     <WeatherCard className={s.empty}>
-      {text ? <span className={s.emptyText}>{text}</span> : <span className={s.loading} />}
+      {status === "error" ? (
+        <RetryButton onRetry={retry} />
+      ) : text ? (
+        <span className={s.emptyText}>{text}</span>
+      ) : (
+        <span className={s.loading} />
+      )}
     </WeatherCard>
   );
 }

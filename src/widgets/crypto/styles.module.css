@@ -48,6 +48,14 @@
   font-weight: 700;
 }
 
+/* No quote yet and the request failed: a quiet line instead of a dash. */
+.unavailable {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--c-text-secondary);
+  white-space: nowrap;
+}
+
 .change {
   font-size: 11.5px;
   font-weight: 600;

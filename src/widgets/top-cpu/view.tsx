@@ -3,6 +3,7 @@ import { apps, isTauri } from "../../lib/tauri";
 import type { ProcessRow } from "../../data/types";
 import { Press } from "../../components/widget-kit/tiles/Press";
 import s from "../top-cpu/styles.module.css";
+import { logged } from "../../lib/log";
 
 export interface TopRow extends Pick<ProcessRow, "name" | "path" | "value"> {
   /** Sample colour shown instead of the app's icon (gallery). */
@@ -11,7 +12,7 @@ export interface TopRow extends Pick<ProcessRow, "name" | "path" | "value"> {
 
 export function TopView({ rows, format, still, empty }: { rows: TopRow[]; format: (v: number) => string; still?: boolean; empty: string }) {
   const open = () => {
-    if (isTauri) void apps.activate({ name: "Task Manager", path: "taskmgr.exe" }).catch((e) => console.warn(e));
+    if (isTauri) void apps.activate({ name: "Task Manager", path: "taskmgr.exe" }).catch(logged("open Task Manager"));
   };
   return (
     <Press still={still} className={`surface ${s.root}`} label="Open Task Manager" onClick={open}>

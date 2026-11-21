@@ -31,6 +31,8 @@
 .popover {
   position: absolute;
   isolation: isolate;
+  /* Panels are full of live figures: tabular digits keep them from jittering. */
+  font-feature-settings: var(--font-tabular);
   border-radius: var(--r-card);
   min-width: 120px;
   max-width: min(420px, calc(100vw - 24px));
@@ -254,6 +256,59 @@
   color: var(--c-text);
   font-size: 13px;
   user-select: text;
+}
+
+/* Smart Stack pages: one row each, with reorder and remove. */
+.stackList {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stackRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: 8px;
+  background: var(--c-field);
+}
+
+.stackName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stackBtn {
+  width: 24px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--c-text-secondary);
+  font-size: 12px;
+}
+
+.stackBtn:hover:not(:disabled) {
+  background: var(--c-fill);
+  color: var(--c-text);
+}
+
+.stackBtn:disabled {
+  opacity: 0.35;
+}
+
+/* Under a form with account fields: they are the service's, not this widget's. */
+.sharedNote {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--c-text-secondary);
 }
 
 .secretRow {

@@ -1,0 +1,9 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "Glint",
+    "documentationUrl": "/llms.txt",
+    "logoUrl": "/apple-touch-icon.png"
+  },
+  "entries": []
+}

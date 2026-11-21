@@ -1,17 +1,15 @@
 import { AnimatePresence, motion } from "motion/react";
-import { forwardRef, useEffect, useState, type ReactNode } from "react";
-import { resolveTuning, TUNING_DEFAULTS, TUNING_FIELDS, type TuningField } from "../../glass/tuning";
+import { forwardRef, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MAGNIFY_DEFAULT, MAGNIFY_MAX, MAGNIFY_MIN } from "../../lib/magnify";
-import { playSound, soundSettings } from "../../lib/sounds";
-import { isTauri, shell } from "../../lib/tauri";
+import { aiUsage, appStats, autostart, claude, glassStats, invoke, isTauri, shell, type AppStats, type ClaudeAccount, type GlassStats } from "../../lib/tauri";
+import { refreshSource } from "../../data/store";
 import { useUpdates } from "../../lib/updates";
 import { useBarMetrics } from "../../lib/useBarMetrics";
 import {
-  DEFAULT_SOUNDS,
   DOCK_PRESETS,
   dockStyleOf,
+  GLASS_FPS_DISPLAY,
   GLASS_FPS_OPTIONS,
-  GLASS_VSYNC,
   glassFpsOf,
   matchingPreset,
   type Accent,
@@ -19,19 +17,23 @@ import {
   type DockItem,
   type DockPreset,
   type DockStyle,
-  type SoundSettings,
+  CLAUDE_CONSENT_VERSION,
+  claudeLiveAllowed,
 } from "../../store/layoutModel";
 import { getWidget } from "../../widgets/registry";
 import { useWidgetData } from "../../data/useWidgetData";
 import type { SizeKey } from "../../widgets/types";
 import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
-import { ACCENT_ORDER as MAC_ACCENTS, dockStyles, motion as m, radii, readingGlass, type BarSize } from "../../styles/tokens";
+import { ACCENT_ORDER as MAC_ACCENTS, dockStyles, motion as m, radii, type BarSize } from "../../styles/tokens";
 import { GlassLayer } from "../dock/GlassLayer";
+import { gpuFailure, gpuStatus, subscribeGpu } from "../../glass/gpu";
+import { GLASS_DEFAULTS, GLASS_RANGES, glassTuningOf, type GlassTuning } from "../../glass/settings";
 import g from "./Gallery.module.css";
 import s from "./SettingsPanel.module.css";
+import { getLastCrash, log, logged, openLogsFolder } from "../../lib/log";
 
-type PageId = "appearance" | "dock" | "sounds" | "general";
+type PageId = "appearance" | "dock" | "general";
 
 /* ---- sidebar icons: white glyph on a coloured squircle, System Settings style ---- */
 
@@ -61,16 +63,6 @@ const PAGES: { id: PageId; label: string; icon: ReactNode }[] = [
       <Glyph bg="linear-gradient(180deg,#5b8cff,#3554e0)">
         <rect x="3" y="11" width="14" height="5" rx="1.8" />
         <path d="M6.5 8.2v.01M10 8.2v.01M13.5 8.2v.01" strokeWidth="2.4" />
-      </Glyph>
-    ),
-  },
-  {
-    id: "sounds",
-    label: "Sounds",
-    icon: (
-      <Glyph bg="linear-gradient(180deg,#ff5f7a,#e8264a)">
-        <path d="M4 8v4h2.6L10 15V5L6.6 8Z" fill="#fff" />
-        <path d="M13 7.5a3.4 3.4 0 0 1 0 5M15.2 5.6a6 6 0 0 1 0 8.8" />
       </Glyph>
     ),
   },
@@ -134,25 +126,56 @@ function Section({ title, action, children, hint }: { title: string; action?: Re
   );
 }
 
+/**
+ * The capture's real numbers, so a frame rate can be checked: captures per
+ * second (capped by the setting, lowered when idle), and frames the page
+ * received (only when something behind the glass changed).
+ */
+function GlassMeter() {
+  const [st, setSt] = useState<GlassStats | null>(null);
+  const gpu = useSyncExternalStore(subscribeGpu, gpuStatus);
+  const renderer = gpu === "ready" ? "GPU (WebGPU)" : gpu === "failed" ? `SVG filter (GPU renderer stopped: ${gpuFailure()})` : gpu === "starting" ? "GPU starting…" : "SVG filter";
+  useEffect(() => {
+    let alive = true;
+    const read = () => void glassStats().then((v) => alive && setSt(v)).catch(() => {});
+    read();
+    const t = setInterval(read, 1000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  return (
+    <div className={s.row}>
+      <span className="tnum">
+        Measured
+        <small>
+          {st && st.grabs > 0
+            ? `${Math.round(st.grabs)} captures/s · ${Math.round(st.frames)} frames/s sent · ${st.grabMs.toFixed(1)} ms per capture · ${Math.round(st.frameKb)} KB per frame · ${st.width}×${st.height} (${st.backend})`
+            : `No captures yet: ${st?.phase ?? "starting"}`}
+          {st?.error ? ` · Last error: ${st.error}` : ""}
+          {` · Renderer: ${renderer}`}
+        </small>
+      </span>
+    </div>
+  );
+}
+
 /* ---- Appearance ---- */
 
-const STYLE_ORDER: DockStyle[] = ["black", "white", "liquid", "ios", "midnight"];
+const STYLE_ORDER: DockStyle[] = ["white", "black", "clear"];
 const ACCENT_ORDER: readonly Accent[] = MAC_ACCENTS;
 
 function AppearancePage() {
   const settings = useLayout((l) => l.settings);
   const set = useLayout((l) => l.setSettings);
   const style = dockStyleOf(settings);
-  const fixed = dockStyles[style].theme;
   const accent = settings.accent ?? "blue";
 
   return (
     <>
-      <Section
-        title="Dock style"
-        hint={fixed ? `${dockStyles[style].label} always uses ${fixed} mode.` : "Glass refracts whatever is behind the dock. iOS is the clear variant."}
-      >
-        <div className={s.styles} role="radiogroup" aria-label="Dock style">
+      <Section title="Theme" hint={style === "clear" ? "Clear uses Clear Glass: the desktop refracts through the dock and its panels, which follow the system theme." : "The dock, its panels and Settings all follow it."}>
+        <div className={s.styles} role="radiogroup" aria-label="Theme">
           {STYLE_ORDER.map((id) => (
             <button
               key={id}
@@ -173,20 +196,19 @@ function AppearancePage() {
         </div>
       </Section>
 
-      {!fixed && (
-        <Section title="Mode">
+      {style === "clear" && <GlassSection />}
+
+      {style === "clear" && (
+        <Section title="Refresh" hint="The most the desktop behind the glass refreshes per second. It only updates when something behind it changes, so a still desktop costs nothing. Auto follows your screen's refresh rate when the GPU draws the glass; Display always does.">
           <div className={s.card}>
-            <Segmented<"system" | "light" | "dark">
-              id="theme"
-              label="Appearance"
-              value={settings.theme}
-              options={[
-                ["system", "Auto"],
-                ["light", "Light"],
-                ["dark", "Dark"],
-              ]}
-              onChange={(v) => set({ theme: v })}
+            <Segmented<string>
+              id="glass-fps"
+              label="Frame rate"
+              value={String(glassFpsOf(settings))}
+              options={[["auto", "Auto"], ...GLASS_FPS_OPTIONS.map((v): [string, string] => [String(v), v === GLASS_FPS_DISPLAY ? "Display" : `${v} fps`])]}
+              onChange={(v) => set({ glassFps: v === "auto" ? undefined : Number(v) })}
             />
+            {isTauri && <GlassMeter />}
           </div>
         </Section>
       )}
@@ -222,12 +244,58 @@ function AppearancePage() {
   );
 }
 
-/* ---- Dock ---- */
+/* ---- Clear Glass ---- */
 
-function fmt(f: TuningField, v: number) {
-  const digits = f.step >= 1 ? 0 : f.step >= 0.1 ? 1 : f.step >= 0.01 ? 2 : 3;
-  return `${v.toFixed(digits)}${f.unit ?? ""}`;
+/** The glass, as a person tunes it: only the four choices that read as choices. */
+function GlassSection() {
+  const raw = useLayout((l) => l.settings.glass);
+  const set = useLayout((l) => l.setSettings);
+  const t = glassTuningOf({ glass: raw });
+  const gpu = useSyncExternalStore(subscribeGpu, gpuStatus) === "ready";
+  const changed = (Object.keys(GLASS_DEFAULTS) as (keyof GlassTuning)[]).some((k) => t[k] !== GLASS_DEFAULTS[k]);
+  const put = (k: keyof GlassTuning, v: number) => set({ glass: { ...raw, [k]: v } });
+  const reset = (k: keyof GlassTuning) => put(k, GLASS_DEFAULTS[k]);
+  const slider = (k: keyof GlassTuning, label: string, display: string, hint?: string, disabled?: boolean) => (
+    <Slider
+      label={label}
+      hint={hint}
+      {...GLASS_RANGES[k]}
+      value={t[k]}
+      display={display}
+      disabled={disabled}
+      onChange={(v) => put(k, v)}
+      onDoubleClick={() => reset(k)}
+    />
+  );
+  return (
+    <Section
+      title="Clear Glass"
+      hint="How the glass bends and lights the desktop behind it. Double-click a slider to reset it."
+      action={
+        changed && (
+          <button className={s.reset} onClick={() => set({ glass: undefined })}>
+            Reset
+          </button>
+        )
+      }
+    >
+      <div className={s.card}>
+        {slider("refraction", "Refraction", `${Math.round(t.refraction * 100)}%`, "How strongly the rim bends what is behind")}
+        {slider("frost", "Frost", t.frost === 0 ? "Clear" : `${t.frost} px`, "Blurs the desktop under the glass")}
+        {slider(
+          "dispersion",
+          "Color fringe",
+          t.dispersion === 0 ? "Off" : `${Math.round((t.dispersion / GLASS_RANGES.dispersion.max) * 100)}%`,
+          gpu ? "Splits light into color at the rim" : "Needs the GPU renderer (WebGPU)",
+          !gpu,
+        )}
+        {slider("rim", "Rim light", `${Math.round(t.rim * 100)}%`, "The bright line along the edge")}
+      </div>
+    </Section>
+  );
 }
+
+/* ---- Dock ---- */
 
 function Slider({ label, hint, min, max, step, value, onChange, onDoubleClick, display, disabled }: {
   label: string;
@@ -261,52 +329,6 @@ function Slider({ label, hint, min, max, step, value, onChange, onDoubleClick, d
       />
       <span className={`${s.sliderValue} tnum`}>{display}</span>
     </label>
-  );
-}
-
-/** One slider per Liquid Glass parameter, applied live; Reset restores the defaults. */
-function GlassTuningSection() {
-  const raw = useLayout((l) => l.settings.glass);
-  const set = useLayout((l) => l.setSettings);
-  const fps = useLayout((l) => glassFpsOf(l.settings));
-  const t = resolveTuning(raw);
-  const changed = TUNING_FIELDS.some((f) => t[f.key] !== TUNING_DEFAULTS[f.key]);
-  return (
-    <Section
-      title="Liquid Glass"
-      action={
-        <button className={s.reset} disabled={!changed} onClick={() => set({ glass: undefined })}>
-          Reset
-        </button>
-      }
-    >
-      <div className={s.card}>
-        <Segmented<string>
-          id="glass-fps"
-          label="Frame rate"
-          value={String(fps)}
-          options={GLASS_FPS_OPTIONS.map((v) => [String(v), v === GLASS_VSYNC ? "VSync" : `${v} fps`])}
-          onChange={(v) => set({ glassFps: Number(v) })}
-        />
-      </div>
-      <p className={s.hint}>How often the live backdrop refreshes. VSync follows your screen's refresh rate for the smoothest result; lower rates use less CPU and battery.</p>
-      <div className={s.card}>
-        {TUNING_FIELDS.map((f) => (
-          <Slider
-            key={f.key}
-            label={f.label}
-            hint={f.hint}
-            min={f.min}
-            max={f.max}
-            step={f.step}
-            value={t[f.key]}
-            display={fmt(f, t[f.key])}
-            onChange={(v) => set({ glass: { ...raw, [f.key]: v } })}
-            onDoubleClick={() => set({ glass: { ...raw, [f.key]: TUNING_DEFAULTS[f.key] } })}
-          />
-        ))}
-      </div>
-    </Section>
   );
 }
 
@@ -412,7 +434,6 @@ function DockPage() {
   const settings = useLayout((l) => l.settings);
   const set = useLayout((l) => l.setSettings);
   const bar = useBarMetrics();
-  const glassy = dockStyles[dockStyleOf(settings)].material === "liquid";
   return (
     <>
       <LayoutPresets />
@@ -447,99 +468,193 @@ function DockPage() {
           <Toggle label="Wiggle in edit mode" hint="Items jiggle while you rearrange them" on={settings.wiggle} onChange={(v) => set({ wiggle: v })} />
         </div>
       </Section>
-      {glassy && <GlassTuningSection />}
-    </>
-  );
-}
-
-/* ---- Sounds ---- */
-
-function SoundsPage() {
-  const raw = useLayout((l) => l.settings.sounds);
-  const set = useLayout((l) => l.setSettings);
-  const snd: SoundSettings = { ...DEFAULT_SOUNDS, ...raw };
-  const put = (patch: Partial<SoundSettings>) => set({ sounds: { ...raw, ...patch } });
-
-  return (
-    <>
-      <Section title="Interface" hint="Short, quiet sounds made on the fly. Nothing plays for notifications or apps.">
-        <div className={s.card}>
-          <Toggle
-            label="Play interface sounds"
-            hint="When panels open, items move, and so on"
-            on={snd.enabled}
-            onChange={(v) => {
-              put({ enabled: v });
-              if (v) playSound("open", snd.volume);
-            }}
-          />
-          <Slider
-            label="Volume"
-            min={0}
-            max={1}
-            step={0.05}
-            value={snd.volume}
-            display={`${Math.round(snd.volume * 100)}%`}
-            disabled={!snd.enabled}
-            onChange={(v) => {
-              put({ volume: v });
-              playSound("tick", v);
-            }}
-          />
-        </div>
-      </Section>
-      <Section title="Play a sound for">
-        <div className={s.card}>
-          {(
-            [
-              ["panels", "Panels opening and closing", "Folders, menus, Settings, the gallery", "open"],
-              ["editMode", "Edit mode", "Entering and leaving it", "edit"],
-              ["items", "Adding and removing items", "Apps and widgets in the dock", "add"],
-            ] as const
-          ).map(([key, label, hint, sample]) => (
-            <Toggle
-              key={key}
-              label={label}
-              hint={hint}
-              disabled={!snd.enabled}
-              on={snd[key]}
-              onChange={(v) => {
-                put({ [key]: v });
-                if (v) playSound(sample, soundSettings().volume);
-              }}
-            />
-          ))}
-        </div>
-      </Section>
     </>
   );
 }
 
 /* ---- General ---- */
 
-/** Opt-in live plan usage for the Claude widgets, with the reason when it fails. */
+/** Why the live usage failed, in plain words; `renew` when a fresh sign-in fixes it. */
+function explainLiveError(err: string): { text: string; renew?: boolean } {
+  if (/429|rate/i.test(err)) return { text: "Anthropic is limiting usage checks right now. Glint tries again in 10 minutes; the widgets show Claude Code's last reading meanwhile." };
+  if (/refused|expired|401|403/i.test(err)) return { text: "Anthropic refused the sign-in. Renew it in Claude Code.", renew: true };
+  if (/request failed/i.test(err)) return { text: "Couldn't reach Anthropic. Check your connection; Glint tries again every 2 minutes." };
+  return { text: err.charAt(0).toUpperCase() + err.slice(1) };
+}
+
+const PLAN_LABEL: Record<string, string> = { pro: "Claude Pro", max: "Claude Max", team: "Claude Team", enterprise: "Claude Enterprise", free: "Claude Free" };
+
+/**
+ * Claude, in one row: who is signed in and one button for the next step.
+ * Sign in opens Claude Code (its first run signs in, a later run renews an
+ * expired sign-in). Connecting asks for explicit consent first (what is read,
+ * where it goes); without it Glint never opens Claude Code's credentials.
+ */
 function ClaudeSection() {
-  const on = useLayout((l) => !!l.settings.claudeLive);
+  const consented = useLayout((l) => (l.settings.claudeConsent ?? 0) >= CLAUDE_CONSENT_VERSION);
+  const on = useLayout((l) => claudeLiveAllowed(l.settings));
   const set = useLayout((l) => l.setSettings);
   const { data } = useWidgetData("ai-usage");
+  const [account, setAccount] = useState<ClaudeAccount | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [asking, setAsking] = useState(false);
+
+  // Read while Settings shows it, so signing in in Claude Code shows up here.
+  useEffect(() => {
+    if (!isTauri) return;
+    let alive = true;
+    const read = () =>
+      void claude
+        .account(consented)
+        .then((a) => alive && setAccount(a))
+        .catch(logged("claude account"));
+    read();
+    const t = setInterval(read, waiting ? 2000 : 8000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [waiting, consented]);
+
+  // Back from Claude Code with a fresh sign-in: connect without another
+  // click if the user already agreed, otherwise ask now.
+  useEffect(() => {
+    if (waiting && account?.signedIn && !account.expired) {
+      setWaiting(false);
+      if (consented) {
+        set({ claudeLive: true });
+        void aiUsage.setLive(true).then(() => refreshSource("ai-usage"));
+      } else {
+        setAsking(true);
+      }
+    }
+  }, [waiting, account, set, consented]);
+
+  const signIn = () => {
+    setWaiting(true);
+    void claude.signIn().catch((e) => {
+      log.warn("claude sign-in", e);
+      setWaiting(false);
+    });
+  };
+  const allow = () => {
+    setAsking(false);
+    set({ claudeConsent: CLAUDE_CONSENT_VERSION, claudeLive: true });
+  };
+  // Disconnecting also withdraws consent: the next Connect asks again.
+  const disconnect = () => set({ claudeLive: false, claudeConsent: undefined });
   const lim = data?.claude?.limits;
-  const error = on ? data?.claude?.liveError : null;
-  const status = !on
-    ? null
-    : error
-      ? error
-      : lim?.source === "anthropic" && lim.updatedAt
-        ? `Updated ${new Date(lim.updatedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-        : "Waiting for the first reading…";
+  const err = on ? data?.claude?.liveError : undefined;
+  const pct = (v: { usedPercent: number } | null | undefined) => (v ? `${Math.round(v.usedPercent)}%` : "—");
+
+  let title: string;
+  let detail: string;
+  let action: ReactNode = null;
+  if (!isTauri) {
+    title = "Claude";
+    detail = "Works in the Glint app.";
+  } else if (!account) {
+    title = "Claude";
+    detail = "Looking for Claude Code…";
+  } else if (!account.installed) {
+    title = "Claude Code isn't installed";
+    detail = "Install Claude Code, then come back here.";
+  } else if (!account.signedIn || account.expired) {
+    title = account.expired ? "Sign-in expired" : "Not signed in";
+    detail = waiting ? "Finish signing in in the Claude Code window…" : account.expired ? "Open Claude Code once to renew it." : "Sign in once in Claude Code.";
+    action = (
+      <button className={s.primary} disabled={waiting} onClick={signIn}>
+        {waiting ? "Waiting…" : account.expired ? "Renew…" : "Sign In…"}
+      </button>
+    );
+  } else {
+    title = account.name || account.email || "Signed in";
+    const plan = PLAN_LABEL[account.plan ?? ""] ?? "Claude";
+    const why = err ? explainLiveError(err) : null;
+    detail = !on
+      ? "Signed in to Claude Code · connect to show your plan usage"
+      : why
+        ? why.text
+        : lim?.source === "anthropic"
+          ? `${plan} · 5-hour ${pct(lim.fiveHour)} · weekly ${pct(lim.sevenDay)}`
+          : `${plan} · connecting…`;
+    action = why?.renew ? (
+      <button className={s.primary} disabled={waiting} onClick={signIn}>
+        {waiting ? "Waiting…" : "Renew…"}
+      </button>
+    ) : on ? (
+      <button className={s.secondary} onClick={disconnect}>
+        Disconnect
+      </button>
+    ) : asking ? null : (
+      <button className={s.primary} onClick={() => setAsking(true)}>
+        Connect…
+      </button>
+    );
+  }
+
   return (
-    <Section
-      title="Claude"
-      hint="Uses your Claude Code sign-in to ask Anthropic for your 5-hour and weekly usage, like Claude Desktop does. The token stays on this PC and only goes to api.anthropic.com. Off: Open Dock reads Claude Code's local files only."
-    >
+    <Section title="Claude" hint="Without connecting, the Claude widgets use Claude Code's local logs only. Connecting adds your real 5-hour and weekly plan usage.">
       <div className={s.card}>
-        <Toggle label="Live plan usage" hint={status ?? "5-hour and weekly percentages, every 2 minutes"} on={on} onChange={(v) => set({ claudeLive: v })} />
+        <div className={s.row}>
+          <span className={s.account}>
+            <span className={s.avatar} aria-hidden>
+              {(account?.name || account?.email || "C").charAt(0).toUpperCase()}
+            </span>
+            <span>
+              {title}
+              <small className={err ? s.err : undefined}>{detail}</small>
+            </span>
+          </span>
+          {action}
+        </div>
+        {asking && (
+          <div className={s.consent} role="group" aria-labelledby="claude-consent-title">
+            <p id="claude-consent-title" className={s.consentTitle}>
+              Let Glint use your Claude Code sign-in?
+            </p>
+            <ul className={s.consentList}>
+              <li>
+                Glint reads the sign-in token Claude Code saved on this PC (<code>~/.claude/.credentials.json</code>).
+              </li>
+              <li>It sends it only to api.anthropic.com, at most every 2 minutes, to read your 5-hour and weekly usage.</li>
+              <li>The token is never saved, logged, renewed or sent anywhere else.</li>
+              <li>
+                This is the usage endpoint Claude Code itself calls. Anthropic doesn&apos;t document it publicly: it may stop working, and Anthropic&apos;s
+                terms apply to your account.
+              </li>
+            </ul>
+            <div className={s.consentActions}>
+              <button className={s.secondary} onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button className={s.primary} onClick={allow}>
+                Allow & Connect
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </Section>
+  );
+}
+
+/** Start with Windows: the per-user startup entry, as Task Manager lists it. */
+function StartupRow() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    void autostart.get().then(setOn).catch(() => setOn(false));
+  }, []);
+  return (
+    <Toggle
+      label="Launch at startup"
+      hint="Glint starts when you sign in to Windows"
+      on={!!on}
+      onChange={(v) => {
+        setOn(v);
+        void autostart.set(v).then(setOn).catch(() => setOn(!v));
+      }}
+    />
   );
 }
 
@@ -562,9 +677,9 @@ function UpdatesSection() {
             ? "Downloading…"
             : `Downloading… ${pct}%`
           : u.status === "installing"
-            ? "Installing, Open Dock will restart…"
+            ? "Installing, Glint will restart…"
             : u.status === "upToDate"
-              ? "Open Dock is up to date"
+              ? "Glint is up to date"
               : u.status === "error"
                 ? "Couldn't check for updates"
                 : "Checks automatically every 6 hours";
@@ -574,7 +689,7 @@ function UpdatesSection() {
       <div className={s.card}>
         <div className={s.row}>
           <span>
-            Open Dock {u.current ?? (isTauri ? "" : "(preview)")}
+            Glint {u.current ?? (isTauri ? "" : "(preview)")}
             <small className={u.status === "error" ? s.err : u.status === "available" ? s.accentText : undefined} title={u.error ?? undefined}>
               {line}
             </small>
@@ -600,6 +715,80 @@ function UpdatesSection() {
   );
 }
 
+/**
+ * What Glint costs on this machine, measured live (app + WebView2
+ * processes): numbers anyone can check before quoting them.
+ */
+function PerformanceSection() {
+  const [stats, setStats] = useState<AppStats | null>(null);
+  const [busy, setBusy] = useState(false);
+  const measure = () => {
+    setBusy(true);
+    void appStats()
+      .then(setStats)
+      .catch(() => setStats(null))
+      .finally(() => setBusy(false));
+  };
+  useEffect(measure, []);
+  const mb = stats ? Math.round(stats.memoryBytes / (1024 * 1024)) : null;
+  return (
+    <Section title="Performance" hint="Memory counts Glint and the WebView2 processes it runs. CPU is averaged over one second.">
+      <div className={s.card}>
+        <div className={s.row}>
+          <span className="tnum">
+            {stats?.startupMs != null ? `On screen ${stats.startupMs} ms after launch` : "Startup time"}
+            <small>{stats ? `${mb} MB memory · ${stats.cpuPercent.toFixed(1)}% CPU · ${stats.processes} processes` : busy ? "Measuring…" : "Couldn't measure"}</small>
+          </span>
+          <button className={s.secondary} disabled={busy} onClick={measure}>
+            {busy ? "Measuring…" : "Measure"}
+          </button>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+/** Where the log file is, and what happened if the last run crashed. */
+function DiagnosticsSection() {
+  const crash = getLastCrash();
+  return (
+    <Section title="Diagnostics" hint="Glint keeps a log of what it does and of any error, on this PC only. Private links and keys are removed before anything is written. Send the folder's files with a bug report.">
+      <div className={s.card}>
+        <div className={s.row}>
+          <span>
+            Logs
+            <small className={crash ? s.err : undefined}>{crash ? `Glint closed unexpectedly last time (${crash}). The details are in the logs.` : "Errors and crash reports"}</small>
+          </span>
+          <button className={s.secondary} onClick={() => void openLogsFolder()}>
+            Open Folder
+          </button>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+/** Whether Alt+Space reached us, or another app (PowerToys Run…) holds it. */
+function LauncherRow() {
+  const [state, setState] = useState<string>("pending");
+  useEffect(() => {
+    void invoke<string>("launcher_hotkey").then(setState).catch(() => setState("taken"));
+  }, []);
+  return (
+    <div className={s.row}>
+      <span>
+        Launcher
+        <small>{state === "taken" ? "Alt+Space is used by another app (PowerToys Run?). Free it to use the launcher." : "Press Alt+Space anywhere to find and open apps"}</small>
+      </span>
+      {state !== "taken" && (
+        <button className={s.secondary} onClick={() => useUi.getState().set({ settingsOpen: false, launcherOpen: true })}>
+          Open
+        </button>
+      )}
+    </div>
+  );
+}
+
 function GeneralPage() {
   const settings = useLayout((l) => l.settings);
   const set = useLayout((l) => l.setSettings);
@@ -607,15 +796,19 @@ function GeneralPage() {
     <>
       <Section title="Behavior">
         <div className={s.card}>
+          {isTauri && <StartupRow />}
           <Toggle label="Replace Windows taskbar" hint="Hidden while the dock runs, restored on exit" on={settings.hideNativeTaskbar} onChange={(v) => set({ hideNativeTaskbar: v })} />
           <Toggle label="Follow the active screen" hint="Push the cursor against a screen's edge" on={settings.followScreen} onChange={(v) => set({ followScreen: v })} />
+          {isTauri && <LauncherRow />}
         </div>
       </Section>
       <ClaudeSection />
       <UpdatesSection />
+      {isTauri && <PerformanceSection />}
+      {isTauri && <DiagnosticsSection />}
       {isTauri && (
         <button className={s.quit} onClick={() => void shell.quit()}>
-          Quit Open Dock
+          Quit Glint
         </button>
       )}
     </>
@@ -625,7 +818,6 @@ function GeneralPage() {
 const PAGE_VIEW: Record<PageId, () => ReactNode> = {
   appearance: AppearancePage,
   dock: DockPage,
-  sounds: SoundsPage,
   general: GeneralPage,
 };
 
@@ -648,6 +840,7 @@ export const SettingsPanel = forwardRef<HTMLDivElement>(function SettingsPanel(_
       ref={ref}
       className={s.panel}
       data-shape-radius={radii.dock}
+      data-shape-live
       style={{ ...(top ? { top: offset } : { bottom: offset }), maxHeight: `calc(100vh - ${offset + 16}px)`, transformOrigin: top ? "50% 0%" : "50% 100%" }}
       initial={{ opacity: 0, y: top ? -10 : 10, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -655,7 +848,7 @@ export const SettingsPanel = forwardRef<HTMLDivElement>(function SettingsPanel(_
       transition={m.springGentle}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <GlassLayer radius={radii.dock} look={readingGlass} />
+      <GlassLayer radius={radii.dock} />
 
       <aside className={s.sidebar}>
         <h1>Settings</h1>

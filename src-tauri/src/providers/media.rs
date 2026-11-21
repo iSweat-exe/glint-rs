@@ -12,6 +12,7 @@ use base64::Engine;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use windows::core::Interface;
+use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
     GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -39,8 +40,56 @@ fn manager() -> R<Manager> {
         let _ = RoInitialize(RO_INIT_MULTITHREADED);
     }
     let fresh = Manager::RequestAsync()?.get()?;
+    // Windows tells us when the current app or the set of apps changes;
+    // each session tells us about its track, play state and position.
+    let wake = || super::wake("media");
+    let _ = fresh.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+        wake();
+        Ok(())
+    }));
+    let _ = fresh.SessionsChanged(&TypedEventHandler::new(move |m: windows_core::Ref<Manager>, _| {
+        if let Some(m) = m.as_ref() {
+            hook_sessions(m);
+        }
+        wake();
+        Ok(())
+    }));
+    hook_sessions(&fresh);
     *m = Some(fresh.clone());
     Ok(fresh)
+}
+
+/// Sessions we listen to, with their handler tokens (dropped when they go).
+fn hooked() -> &'static Mutex<Vec<(Session, i64, i64, i64)>> {
+    static H: OnceLock<Mutex<Vec<(Session, i64, i64, i64)>>> = OnceLock::new();
+    H.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn hook_sessions(m: &Manager) {
+    let mut h = hooked().lock();
+    for (s, a, b, c) in h.drain(..) {
+        let _ = s.RemoveMediaPropertiesChanged(a);
+        let _ = s.RemovePlaybackInfoChanged(b);
+        let _ = s.RemoveTimelinePropertiesChanged(c);
+    }
+    for s in all_sessions(m) {
+        let w = || super::wake("media");
+        let a = s.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            w();
+            Ok(())
+        }));
+        let b = s.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+            w();
+            Ok(())
+        }));
+        let c = s.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            w();
+            Ok(())
+        }));
+        if let (Ok(a), Ok(b), Ok(c)) = (a, b, c) {
+            h.push((s, a, b, c));
+        }
+    }
 }
 
 /// Apps the user locked Now Playing to (lower-cased friendly names, as in
@@ -224,8 +273,9 @@ impl Provider for MediaProvider {
         "media"
     }
 
+    /// A slow safety net: changes arrive as Windows events (see `manager`).
     fn default_interval(&self) -> Duration {
-        Duration::from_millis(1000)
+        Duration::from_secs(5)
     }
 
     fn snapshot(&self) -> Result<Value, String> {

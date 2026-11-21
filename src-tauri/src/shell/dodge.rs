@@ -4,17 +4,19 @@
 //! window overlaps it, and comes back when that window moves away, when the
 //! desktop gets focus, or when the cursor is pushed against the bottom edge
 //! under the dock ("peek"). A peeked dock stays while the cursor is on it.
+//! While the focused window is full screen (a game, a video, F11), the dock
+//! never peeks: pushing the cursor against the edge must not pop it over the game.
 
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowRect, IsIconic, IsWindowVisible,
-    GA_ROOTOWNER,
+    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic,
+    IsWindowVisible, GA_ROOTOWNER, GWL_STYLE, WS_CAPTION,
 };
 
-use super::{dock, set_hidden, state, Edge, GlassTarget};
+use super::{dock, set_hidden, state, DockGeometry, Edge};
 
 const POLL: Duration = Duration::from_millis(100);
 /// Consecutive identical readings before acting, so a window dragged across
@@ -49,12 +51,12 @@ pub fn spawn() {
         let mut away_since: Option<Instant> = None;
         loop {
             std::thread::sleep(POLL);
-            let (glass, hold, hidden) = {
+            let (geometry, hold, hidden) = {
                 let s = state().lock();
                 let expanded = s.shape.as_ref().is_some_and(|x| x.expanded);
-                (s.glass, expanded || s.interactive || s.moving || !s.shown, s.hidden)
+                (s.geometry, expanded || s.interactive || s.moving || !s.shown, s.hidden)
             };
-            let Some(g) = glass else { continue };
+            let Some(g) = geometry else { continue };
             // Gallery, edit mode, screen switch: the dock must stay put.
             if hold {
                 if hidden {
@@ -67,6 +69,7 @@ pub fn spawn() {
             }
 
             let covered = covered(g.dock);
+            let fullscreen = covered && foreground_fullscreen(g.monitor);
             if covered == last {
                 streak = streak.saturating_add(1);
             } else {
@@ -81,7 +84,7 @@ pub fn spawn() {
 
             if hidden {
                 away_since = None;
-                if cursor.is_some_and(|p| at_edge(p, &g, margin)) {
+                if !fullscreen && cursor.is_some_and(|p| at_edge(p, &g, margin)) {
                     peeking = covered;
                     set_hidden(false);
                 } else if settled && !covered {
@@ -99,11 +102,11 @@ pub fn spawn() {
                 continue;
             }
             // Covered and visible: just covered, or peeked by the user.
-            if cursor.is_some_and(|p| near_dock(p, &g, margin)) {
+            if !fullscreen && cursor.is_some_and(|p| near_dock(p, &g, margin)) {
                 away_since = None;
                 continue;
             }
-            let linger = if peeking { PEEK_LINGER } else { Duration::ZERO };
+            let linger = if peeking && !fullscreen { PEEK_LINGER } else { Duration::ZERO };
             let since = *away_since.get_or_insert_with(Instant::now);
             if since.elapsed() >= linger {
                 peeking = false;
@@ -115,7 +118,7 @@ pub fn spawn() {
 }
 
 /// Cursor pushed against the dock's screen edge (bottom or top), under the dock.
-fn at_edge(p: POINT, g: &GlassTarget, margin: i32) -> bool {
+fn at_edge(p: POINT, g: &DockGeometry, margin: i32) -> bool {
     let m = g.monitor;
     let on_screen = p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.bottom;
     let in_span = p.x >= g.dock.left - margin && p.x < g.dock.right + margin;
@@ -127,7 +130,7 @@ fn at_edge(p: POINT, g: &GlassTarget, margin: i32) -> bool {
 }
 
 /// Cursor on the dock (or close to it, up to the screen edge it sits on).
-fn near_dock(p: POINT, g: &GlassTarget, margin: i32) -> bool {
+fn near_dock(p: POINT, g: &DockGeometry, margin: i32) -> bool {
     let in_span = p.x >= g.dock.left - margin && p.x < g.dock.right + margin;
     in_span
         && match g.edge {
@@ -144,6 +147,25 @@ fn covered(dock_rect: RECT) -> bool {
     }
     let owner = unsafe { GetAncestor(fg, GA_ROOTOWNER) };
     overlaps(fg, dock_rect) || (!owner.0.is_null() && owner != fg && overlaps(owner, dock_rect))
+}
+
+/// Is the focused window full screen on the dock's monitor? It covers the whole
+/// monitor and has no title bar (games, video players, F11 in a browser). A
+/// maximized window keeps its title bar, so it is not full screen: peeking works.
+fn foreground_fullscreen(monitor: RECT) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || fg == dock() {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(fg, &mut r).is_err() {
+            return false;
+        }
+        let covers = covers_monitor(&r, &monitor);
+        let style = GetWindowLongPtrW(fg, GWL_STYLE) as u32;
+        covers && style & WS_CAPTION.0 != WS_CAPTION.0 && overlaps(fg, monitor)
+    }
 }
 
 fn overlaps(w: HWND, d: RECT) -> bool {
@@ -170,6 +192,89 @@ fn overlaps(w: HWND, d: RECT) -> bool {
         {
             return false;
         }
-        r.left < d.right && r.right > d.left && r.top < d.bottom && r.bottom > d.top
+        rects_overlap(&r, &d)
+    }
+}
+
+/// Strict overlap: rectangles that only touch along an edge do not overlap
+/// (a window snapped right above the dock leaves it shown).
+pub(crate) fn rects_overlap(a: &RECT, b: &RECT) -> bool {
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+/// A window rect covering a whole monitor (with or without spill-over).
+pub(crate) fn covers_monitor(r: &RECT, monitor: &RECT) -> bool {
+    r.left <= monitor.left && r.top <= monitor.top && r.right >= monitor.right && r.bottom >= monitor.bottom
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT { left, top, right, bottom }
+    }
+
+    /// A dock centred at the bottom of `monitor`.
+    fn geometry(monitor: RECT, edge: Edge) -> DockGeometry {
+        let cx = (monitor.left + monitor.right) / 2;
+        let dock = match edge {
+            Edge::Bottom => rect(cx - 300, monitor.bottom - 80, cx + 300, monitor.bottom - 10),
+            Edge::Top => rect(cx - 300, monitor.top + 10, cx + 300, monitor.top + 80),
+        };
+        DockGeometry { dock, bounds: dock, edge, origin: (monitor.left, monitor.top), monitor, scale: 1.0 }
+    }
+
+    const PRIMARY: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+    /// A second screen to the right, taller and lower (mixed layouts are common).
+    const RIGHT: RECT = RECT { left: 1920, top: 200, right: 4480, bottom: 1640 };
+
+    #[test]
+    fn edge_peek_only_under_the_dock_on_its_screen() {
+        let g = geometry(PRIMARY, Edge::Bottom);
+        assert!(at_edge(POINT { x: 960, y: 1079 }, &g, 0));
+        assert!(!at_edge(POINT { x: 960, y: 1000 }, &g, 0), "above the edge");
+        assert!(!at_edge(POINT { x: 50, y: 1079 }, &g, 0), "edge but far from the dock");
+        assert!(!at_edge(POINT { x: 2500, y: 1639 }, &g, 0), "another screen's edge");
+    }
+
+    #[test]
+    fn edge_peek_on_a_secondary_screen_with_offsets() {
+        let g = geometry(RIGHT, Edge::Bottom);
+        assert!(at_edge(POINT { x: 3200, y: 1639 }, &g, 0));
+        assert!(!at_edge(POINT { x: 960, y: 1079 }, &g, 0), "the primary's edge does not count");
+    }
+
+    #[test]
+    fn edge_peek_when_the_dock_is_on_top() {
+        let g = geometry(RIGHT, Edge::Top);
+        assert!(at_edge(POINT { x: 3200, y: 200 }, &g, 0));
+        assert!(!at_edge(POINT { x: 3200, y: 1639 }, &g, 0));
+    }
+
+    #[test]
+    fn near_dock_includes_the_gap_to_the_edge() {
+        let g = geometry(PRIMARY, Edge::Bottom);
+        assert!(near_dock(POINT { x: 960, y: 1075 }, &g, 0), "between the dock and the edge");
+        assert!(near_dock(POINT { x: 960, y: 1000 }, &g, 0), "on the dock");
+        assert!(!near_dock(POINT { x: 960, y: 900 }, &g, 0));
+        assert!(near_dock(POINT { x: 960, y: 990 }, &g, 12), "the margin widens it");
+    }
+
+    #[test]
+    fn touching_is_not_overlapping() {
+        let dock = rect(660, 1000, 1260, 1070);
+        assert!(rects_overlap(&rect(0, 0, 1920, 1001), &dock));
+        assert!(!rects_overlap(&rect(0, 0, 1920, 1000), &dock), "snapped right above");
+        assert!(!rects_overlap(&rect(1920, 0, 3840, 1080), &dock), "on the next screen");
+    }
+
+    #[test]
+    fn fullscreen_means_the_whole_monitor() {
+        assert!(covers_monitor(&rect(0, 0, 1920, 1080), &PRIMARY));
+        assert!(covers_monitor(&rect(-8, -8, 1928, 1088), &PRIMARY), "maximized spill-over");
+        assert!(!covers_monitor(&rect(0, 0, 1920, 1040), &PRIMARY), "work area only");
+        assert!(covers_monitor(&RIGHT, &RIGHT));
+        assert!(!covers_monitor(&PRIMARY, &RIGHT));
     }
 }

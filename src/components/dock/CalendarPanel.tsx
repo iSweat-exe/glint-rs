@@ -64,7 +64,8 @@ const Chevron = ({ dir }: { dir: "left" | "right" }) => (
  */
 export function CalendarPanel({ item }: { item: WidgetItem }) {
   const man = getWidget(item.widgetId)?.manifest;
-  const settings = useMemo(() => (man ? resolveSettings(man, item.settings) : item.settings), [man, item.settings]);
+  const shared = useLayout((l) => l.settings.shared);
+  const settings = useMemo(() => (man ? resolveSettings(man, item.settings, shared) : item.settings), [man, item.settings, shared]);
   const { events, local } = useCalendarEvents(settings);
   const now = useNow("minute");
   const today = dayStart(now);

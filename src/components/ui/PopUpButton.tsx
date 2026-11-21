@@ -1,7 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { glass } from "../../styles/tokens";
 import { GlassLayer } from "../dock/GlassLayer";
 import { usePopupLayer } from "./popupLayer";
 import s from "./PopUpButton.module.css";
@@ -30,14 +29,6 @@ const EDGE = 8;
 const CHECK_COL = 22;
 /** Mouse-down, drag to an item, release: selects it (macOS). Quicker = a click that leaves the menu open. */
 const DRAG_SELECT_MS = 220;
-
-const MENU_LOOK = {
-  frost: glass.frost + 2.2,
-  tint: {
-    light: [0.98, 0.98, 0.99, 0.84] as [number, number, number, number],
-    dark: [0.14, 0.14, 0.16, 0.84] as [number, number, number, number],
-  },
-};
 
 const sectionsOf = (items: Items): MenuSection[] => (items.length && "options" in items[0]! ? (items as MenuSection[]) : [{ options: items as MenuOption[] }]);
 
@@ -249,7 +240,7 @@ function Menu({ anchor, sections, selected, pullDown, openedAt, onPick, onClose 
       onKeyDown={onKey}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <GlassLayer radius={RADIUS} look={MENU_LOOK} />
+      <GlassLayer radius={RADIUS} />
       {sections.map((sec, i) => (
         <div key={i} role="group" aria-label={sec.title}>
           {i > 0 && <div className={s.separator} role="separator" />}

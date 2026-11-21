@@ -827,3 +827,107 @@
     transition: none;
   }
 }
+
+/* ---- Wallpaper Gallery ---- */
+.wallpaper {
+  width: 520px;
+  display: grid;
+  gap: 14px;
+}
+
+.wallpaperNow {
+  position: relative;
+  height: 200px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--c-fill);
+}
+
+.wallpaperNow img,
+.wallpaperBlank {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.wallpaperCaption {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 2px;
+  padding: 28px 14px 12px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  color: #fff;
+}
+
+.wallpaperCaption strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wallpaperCaption small {
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+
+.wallpaperGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.wallpaperTile {
+  position: relative;
+  display: grid;
+  gap: 5px;
+  text-align: left;
+}
+
+.wallpaperTile img,
+.wallpaperTile span {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  border-radius: 8px;
+  object-fit: cover;
+  box-shadow: inset 0 0 0 1px var(--c-separator);
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.wallpaperTile:hover:not(:disabled) img,
+.wallpaperTile:hover:not(:disabled) span {
+  transform: scale(1.03);
+}
+
+.wallpaperTile small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--c-text-secondary);
+}
+
+.wallpaperOn img,
+.wallpaperOn span {
+  box-shadow: 0 0 0 2px var(--c-accent);
+}
+
+.wallpaperBusy {
+  position: absolute;
+  top: calc(50% - 21px);
+  left: calc(50% - 10px);
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: wallpaperSpin 0.8s linear infinite;
+}
+
+@keyframes wallpaperSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

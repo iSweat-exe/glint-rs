@@ -1,0 +1,43 @@
+/* Smart Stack: one widget at a time, flipped vertically, page dots on the side. */
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+}
+
+.dots {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  display: grid;
+  gap: 3px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--c-text-tertiary);
+  transition: background var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease);
+}
+
+.dots i.on {
+  height: 8px;
+  border-radius: 2px;
+  background: var(--c-text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dots i {
+    transition: none;
+  }
+}

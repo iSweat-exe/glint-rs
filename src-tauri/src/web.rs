@@ -6,17 +6,40 @@
 //! extra dependency is needed. Inputs are validated: a GitHub user name, and
 //! https/webcal URLs only.
 
+use std::sync::OnceLock;
+
 use serde::Serialize;
 use windows::core::HSTRING;
 use windows::Foundation::Uri;
+use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior};
 use windows::Web::Http::HttpClient;
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::Time::TzSpecificLocalTimeToSystemTime;
 
+/// The app's one HTTP client. Windows.Web.Http clients are meant to be reused:
+/// each new one opens its own session (connection pool, TLS state), and one
+/// per request piled them up as the widgets polled. Responses are not cached:
+/// every caller wants fresh data, and nothing needs keeping around.
+pub(crate) fn http() -> Result<HttpClient, String> {
+    static CLIENT: OnceLock<HttpClient> = OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let make = || -> windows::core::Result<HttpClient> {
+        let filter = HttpBaseProtocolFilter::new()?;
+        let cache = filter.CacheControl()?;
+        cache.SetReadBehavior(HttpCacheReadBehavior::NoCache)?;
+        cache.SetWriteBehavior(HttpCacheWriteBehavior::NoCache)?;
+        HttpClient::Create(&filter)
+    };
+    let client = make().map_err(|e| e.to_string())?;
+    Ok(CLIENT.get_or_init(|| client).clone())
+}
+
 pub(crate) fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     use windows::Storage::Streams::DataReader;
     let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| e.to_string())?;
-    let client = HttpClient::new().map_err(|e| e.to_string())?;
+    let client = http()?;
     let buf = client.GetBufferAsync(&uri).map_err(|e| e.to_string())?.get().map_err(|e| format!("request failed: {e}"))?;
     let len = buf.Length().map_err(|e| e.to_string())? as usize;
     let reader = DataReader::FromBuffer(&buf).map_err(|e| e.to_string())?;
@@ -27,7 +50,7 @@ pub(crate) fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
 
 pub(crate) fn get_text(url: &str) -> Result<String, String> {
     let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| e.to_string())?;
-    let client = HttpClient::new().map_err(|e| e.to_string())?;
+    let client = http()?;
     let op = client.GetStringAsync(&uri).map_err(|e| e.to_string())?;
     op.get().map(|s| s.to_string()).map_err(|e| format!("request failed: {e}"))
 }
@@ -297,7 +320,11 @@ pub async fn calendar_events(urls: Vec<String>) -> Result<Vec<CalendarEvent>, St
         for u in &urls {
             match get_text(u) {
                 Ok(text) => parse_ics(&text, source_of(u), now, horizon, &mut out),
-                Err(e) => errors.push(e),
+                Err(e) => {
+                    // The link itself is a secret (private iCal address): log its host only.
+                    log::warn!("calendar: {} failed: {}", crate::diagnostics::host_of(u), crate::diagnostics::redact(&e));
+                    errors.push(e)
+                }
             }
         }
         if out.is_empty() && !errors.is_empty() {

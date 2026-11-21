@@ -75,6 +75,18 @@ export const PlausibleLogo = ({ size = 44 }: P) => (
   </LogoSquare>
 );
 
+/** PostHog's mark: three slanted bars in its blue, yellow and red. */
+export const PostHogLogo = ({ size = 44 }: P) => (
+  <LogoSquare background="#eeefe9" size={size} radius={size / 4.4}>
+    <svg viewBox="0 0 24 24" width={size * 0.66} height={size * 0.66} aria-hidden>
+      <path d="M3 16.5 7.5 21H3z" fill="#1d4aff" />
+      <path d="M3 10.5 13.5 21H9z" fill="#f9bd2b" />
+      <path d="M3 4.5 19.5 21H15z" fill="#f54e00" />
+      <path d="M13 13.5 20.5 21H21v-3.5L13 9.5z" fill="#151515" />
+    </svg>
+  </LogoSquare>
+);
+
 export const DubLogo = ({ size = 44 }: P) => (
   <LogoSquare background="#000" size={size} radius={size / 4.4}>
     <svg viewBox="0 0 24 24" width={size * 0.66} height={size * 0.66} aria-hidden>

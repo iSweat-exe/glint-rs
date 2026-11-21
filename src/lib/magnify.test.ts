@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { magnifyExtra, magnifyLift, magnifyMax, magnifyScale, MAGNIFY_SPAN } from "./magnify";
+import { magnifyExtra, magnifyFitMax, magnifyLift, magnifyMax, magnifyScale, MAGNIFY_SPAN } from "./magnify";
 
 describe("magnification", () => {
   it("peaks under the cursor and falls to 1 at the span", () => {
@@ -28,5 +28,23 @@ describe("magnification", () => {
     expect(magnifyMax({ magnification: { enabled: true, size: 1 } })).toBe(1.2);
     expect(magnifyLift(2)).toBe(46);
     expect(magnifyExtra(2)).toBeGreaterThan(magnifyExtra(1.4));
+  });
+});
+
+describe("magnification on a full dock", () => {
+  it("keeps the setting when there is room", () => {
+    expect(magnifyFitMax(1.6, 1000)).toBe(1.6);
+  });
+
+  it("is lowered to what fits instead of switching off", () => {
+    const fit = magnifyFitMax(1.6, 60);
+    expect(fit).toBeGreaterThan(1);
+    expect(fit).toBeLessThan(1.6);
+    // The wider bar then fits in the room left.
+    expect(magnifyExtra(fit)).toBeLessThanOrEqual(61);
+  });
+
+  it("stays off with no room at all", () => {
+    expect(magnifyFitMax(1.6, -20)).toBe(1);
   });
 });

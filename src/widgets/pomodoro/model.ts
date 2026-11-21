@@ -49,7 +49,7 @@ export interface FocusRound {
   end: number;
 }
 
-const LOG_KEY = "open-dock:focus-rounds";
+const LOG_KEY = "glint:focus-rounds";
 const readLog = (): FocusRound[] => {
   try {
     const v = JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]");
@@ -72,26 +72,3 @@ export const useFocusLog = create<{ rounds: FocusRound[]; add: (r: FocusRound) =
     }
   },
 }));
-
-/** Two soft notes, so the end of a phase is noticed without being jarring. */
-export function chime() {
-  try {
-    const ctx = new AudioContext();
-    [880, 1318.5].forEach((f, i) => {
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = "sine";
-      o.frequency.value = f;
-      const t0 = ctx.currentTime + i * 0.18;
-      g.gain.setValueAtTime(0, t0);
-      g.gain.linearRampToValueAtTime(0.18, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.9);
-      o.connect(g).connect(ctx.destination);
-      o.start(t0);
-      o.stop(t0 + 1);
-    });
-    setTimeout(() => void ctx.close(), 1600);
-  } catch {
-    // No audio device: the visual change is enough.
-  }
-}

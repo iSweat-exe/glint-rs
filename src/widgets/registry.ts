@@ -5,6 +5,7 @@
  */
 import { CATALOG } from "./catalog";
 import { CATEGORY_IDS, type RegisteredWidget, type WidgetManifest, type WidgetModule } from "./types";
+import { log } from "../lib/log";
 
 export interface RegistryProblem {
   id: string;
@@ -67,7 +68,7 @@ const discovered = import.meta.glob<{ default: WidgetModule }>("./*/index.ts", {
 const built = buildRegistry(discovered, CATALOG);
 
 if (import.meta.env.DEV) {
-  for (const p of built.problems) console.warn(`[widgets] ${p.id}: ${p.message}`);
+  for (const p of built.problems) log.warn(`widgets: ${p.id}: ${p.message}`);
 }
 
 export const registry: ReadonlyMap<string, RegisteredWidget> = built.widgets;

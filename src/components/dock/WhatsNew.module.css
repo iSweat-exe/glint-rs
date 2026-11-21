@@ -1,0 +1,75 @@
+/* Release notes card, centred over the dock after an update. */
+.card {
+  position: absolute;
+  isolation: isolate;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: min(420px, calc(100vw - 32px));
+}
+
+.body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 22px 18px;
+}
+
+.eyebrow {
+  margin: 0;
+  font: var(--type-caption1);
+  letter-spacing: var(--track-caption1);
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--c-accent);
+}
+
+.title {
+  margin: 4px 0 10px;
+  font: var(--type-title2);
+  letter-spacing: var(--track-title2);
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+.notes {
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
+.heading {
+  margin: 12px 0 4px;
+  font: var(--type-headline);
+  letter-spacing: var(--track-headline);
+}
+
+.para {
+  margin: 0 0 8px;
+  font: var(--type-body);
+  letter-spacing: var(--track-body);
+  color: var(--c-text-secondary);
+  text-wrap: pretty;
+}
+
+.list {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font: var(--type-body);
+  letter-spacing: var(--track-body);
+  color: var(--c-text-secondary);
+}
+
+.list li + li {
+  margin-top: 3px;
+}
+
+.button {
+  align-self: flex-end;
+  margin-top: 12px;
+  height: 30px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--c-accent);
+  color: #fff;
+  font-weight: 600;
+}

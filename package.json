@@ -1,5 +1,5 @@
 {
-  "name": "open-dock",
+  "name": "glint",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,7 +9,11 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "tauri": "tauri",
-    "version": "bun scripts/version.ts"
+    "version": "bun scripts/version.ts",
+    "site:dev": "vite --config site/vite.config.ts",
+    "site:build": "tsc --noEmit -p site && vite build --config site/vite.config.ts && node site/scripts/prerender.mjs",
+    "site:preview": "vite preview --config site/vite.config.ts",
+    "site:og": "node site/scripts/render-og.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",
@@ -28,6 +32,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "@webgpu/types": "0.1.66",
     "jsdom": "31.0.1",
     "typescript": "~5.9.3",
     "vite": "8.3.8",

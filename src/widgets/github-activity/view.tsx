@@ -1,5 +1,6 @@
 import type { Activity } from "./model";
 import s from "./styles.module.css";
+import { FailureLine, StaleMark } from "../../components/widget-kit/Freshness";
 
 const Flame = () => (
   <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden>
@@ -18,11 +19,34 @@ const Flame = () => (
   </svg>
 );
 
-export function GithubView({ activity, hint, columns = 14 }: { activity: Activity | null; hint?: string; columns?: number }) {
+export function GithubView({
+  activity,
+  hint,
+  columns = 14,
+  error,
+  updatedAt,
+  onRetry,
+  missingUser,
+}: {
+  activity: Activity | null;
+  hint?: string;
+  columns?: number;
+  /** Last refresh failed: with no activity yet, says so instead of an empty grid. */
+  error?: string | null;
+  updatedAt?: number;
+  onRetry?: () => void;
+  missingUser?: boolean;
+}) {
   const a = activity ?? { today: 0, week: 0, streak: 0, levels: Array(columns * 3).fill(0) };
   return (
     <div className={`surface ${s.root}`} title={hint}>
-      <div className={s.head}>
+      <StaleMark updatedAt={updatedAt} error={activity ? error : null} />
+      {!activity && (error || missingUser) ? (
+        <div className={s.head}>
+          {missingUser ? <span>Set your GitHub user in settings</span> : <FailureLine service="GitHub" error={error!} onRetry={onRetry} />}
+        </div>
+      ) : null}
+      <div className={s.head} hidden={!activity && !!(error || missingUser)}>
         <span>
           <b className="tnum">{a.today}</b> today
         </span>

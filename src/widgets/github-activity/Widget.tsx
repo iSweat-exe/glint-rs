@@ -7,7 +7,17 @@ import { GithubView } from "./view";
 export default function GithubActivityWidget({ settings, size }: WidgetProps) {
   const columns = size === "xlarge" ? 24 : 14;
   const user = String(settings.user ?? "").trim();
-  const { data, error } = usePoll(user && isTauri ? `gh:${user}` : null, () => web.github(user), 30 * 60_000);
+  const { data, error, updatedAt, retry } = usePoll(user && isTauri ? `gh:${user}` : null, () => web.github(user), 30 * 60_000);
   const hint = !user ? "Set your GitHub user in the widget settings (edit mode, gear)" : error ?? undefined;
-  return <GithubView activity={data ? summarize(data, isoDay(), columns) : null} hint={hint} columns={columns} />;
+  return (
+    <GithubView
+      activity={data ? summarize(data, isoDay(), columns) : null}
+      hint={hint}
+      columns={columns}
+      error={user ? error : null}
+      updatedAt={updatedAt}
+      onRetry={retry}
+      missingUser={!user && isTauri}
+    />
+  );
 }

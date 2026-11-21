@@ -1,9 +1,11 @@
-import { Component, memo, useMemo, type ErrorInfo, type ReactNode } from "react";
+import { Component, memo, useEffect, useMemo, type ErrorInfo, type ReactNode } from "react";
 import { WidgetRuntimeContext } from "../../data/useWidgetData";
+import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
 import { getWidget } from "../../widgets/registry";
-import { resolveSettings, type SizeKey } from "../../widgets/types";
+import { resolveSettings, sharedKey, type SizeKey } from "../../widgets/types";
 import s from "./WidgetHost.module.css";
+import { describe, log } from "../../lib/log";
 
 interface BoundaryProps {
   name: string;
@@ -30,7 +32,8 @@ export class WidgetErrorBoundary extends Component<BoundaryProps, BoundaryState>
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error(`[widget ${this.props.name}]`, error, info.componentStack);
+    const stack = info.componentStack?.split("\n").slice(0, 6).join("\n") ?? "";
+    log.error(`widget ${this.props.name} crashed`, `${describe(error)}\n${stack}`);
   }
 
   render() {
@@ -63,7 +66,22 @@ export const WidgetHost = memo(function WidgetHost({ instanceId, widgetId, size,
     () => ({ active: !preview && !paused, refreshInterval: reg?.manifest.refreshInterval }),
     [preview, paused, reg],
   );
-  const resolved = useMemo(() => (reg ? resolveSettings(reg.manifest, settings) : settings), [reg, settings]);
+  const shared = useLayout((l) => l.settings.shared);
+  const resolved = useMemo(() => (reg ? resolveSettings(reg.manifest, settings, shared) : settings), [reg, settings, shared]);
+
+  // A widget set up before account details were shared: its values become
+  // the service's, so the other widgets of the service pick them up.
+  useEffect(() => {
+    if (!reg || preview) return;
+    const current = useLayout.getState().settings.shared ?? {};
+    const patch: Record<string, unknown> = {};
+    for (const f of reg.manifest.settingsSchema ?? []) {
+      const name = sharedKey(f);
+      const v = settings[f.key];
+      if (name && current[name] === undefined && v !== undefined && v !== f.default) patch[name] = v;
+    }
+    if (Object.keys(patch).length) useLayout.getState().setSettings({ shared: { ...current, ...patch } });
+  }, [reg, settings, preview]);
 
   if (!reg?.implemented || !reg.Widget || !reg.Preview) {
     return (

@@ -1,5 +1,6 @@
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
 import type { SizeKey } from "../../../widgets/types";
+import { StaleMark, useStaleLabel } from "../Freshness";
 import { Sparkline } from "../Sparkline";
 import { editing, Press } from "./Press";
 import s from "./tiles.module.css";
@@ -90,6 +91,8 @@ export function StatCard({
   sub,
   spark,
   big = false,
+  updatedAt,
+  error,
 }: {
   logo: ReactNode;
   value: string;
@@ -98,17 +101,23 @@ export function StatCard({
   spark?: number[];
   /** Larger number with the change on the second line (Search Console, social profiles). */
   big?: boolean;
+  /** When the value comes from (with `error`: the last refresh failed). */
+  updatedAt?: number;
+  error?: string | null;
 }) {
+  // Couldn't refresh: the number stays, and the line under it says how old it is.
+  const stale = useStaleLabel(updatedAt, error);
   return (
     <div className={`surface ${s.stat} ${big ? s.statBig : ""}`}>
       {logo}
+      <StaleMark updatedAt={updatedAt} error={error} />
       <span className={s.statText}>
         <span className={s.statValue}>
           <span className="tnum">{value}</span>
           {delta !== undefined && !big && <Delta value={delta} gap={false} />}
         </span>
         <span className={s.statSub}>
-          {sub}
+          {stale ?? sub}
           {delta !== undefined && big && (
             <>
               {"  "}
@@ -127,13 +136,16 @@ export function StatCard({
 }
 
 /** Setup state for widgets that need an account or key first. */
-export function SetupTile({ logo, title, hint }: { logo: ReactNode; title: string; hint: string }) {
+export function SetupTile({ logo, title, hint, detail, action }: { logo: ReactNode; title: string; hint: string; detail?: string; action?: ReactNode }) {
   return (
-    <div className={`surface ${s.stat}`} title={hint}>
+    <div className={`surface ${s.stat}`} title={detail ?? hint}>
       {logo}
       <span className={s.statText}>
         <span className={s.setupTitle}>{title}</span>
-        <span className={s.statSub}>{hint}</span>
+        <span className={s.statSub}>
+          {hint}
+          {action && <> {action}</>}
+        </span>
       </span>
     </div>
   );

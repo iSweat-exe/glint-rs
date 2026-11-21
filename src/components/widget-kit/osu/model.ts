@@ -91,13 +91,13 @@ export function rankClimb(history: number[] | null | undefined, days = 30): numb
 }
 
 /** History turned into heights for a sparkline: higher = better rank. */
-export function rankCurve(history: number[] | null | undefined, points = 30): { values: number[]; max: number } {
+export function rankCurve(history: number[] | null | undefined, points = 30): { values: number[]; ranks: number[]; max: number } {
   const h = (history ?? []).filter((r) => r > 0).slice(-points);
-  if (h.length < 2) return { values: [], max: 1 };
+  if (h.length < 2) return { values: [], ranks: [], max: 1 };
   const worst = Math.max(...h);
   const best = Math.min(...h);
   const span = Math.max(1, worst - best);
-  return { values: h.map((r) => worst - r + span * 0.15), max: span * 1.3 };
+  return { values: h.map((r) => worst - r + span * 0.15), ranks: h, max: span * 1.3 };
 }
 
 /** "2h ago", "3d ago". */

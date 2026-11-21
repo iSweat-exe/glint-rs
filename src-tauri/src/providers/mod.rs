@@ -53,6 +53,18 @@ pub struct Registry {
     last: Arc<Mutex<HashMap<&'static str, Payload>>>,
 }
 
+/// Providers asked to take a snapshot now instead of at their next tick
+/// (Windows told us something changed: a new track, play/pause...).
+fn wakes() -> &'static Mutex<std::collections::HashSet<&'static str>> {
+    static W: std::sync::OnceLock<Mutex<std::collections::HashSet<&'static str>>> = std::sync::OnceLock::new();
+    W.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Event-driven providers call this from their OS event handlers.
+pub fn wake(id: &'static str) {
+    wakes().lock().insert(id);
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -146,7 +158,7 @@ impl Registry {
                 }
                 // Sleep in small steps so unsubscribe stops the thread promptly.
                 let mut slept = Duration::ZERO;
-                while slept < every && !flag.load(Ordering::SeqCst) {
+                while slept < every && !flag.load(Ordering::SeqCst) && !wakes().lock().remove(p.id()) {
                     let step = Duration::from_millis(100).min(every - slept);
                     std::thread::sleep(step);
                     slept += step;

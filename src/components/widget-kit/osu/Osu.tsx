@@ -10,10 +10,11 @@ import s from "./osu.module.css";
 
 /** Settings shared by every osu! widget. The OAuth client is stored once for all of them. */
 export const osuSettings: SettingField[] = [
-  { type: "string", key: "user", label: "osu! user name", default: "", placeholder: "yourname" },
+  { type: "string", key: "user", shared: "osu.user", label: "osu! user name", default: "", placeholder: "yourname" },
   {
     type: "select",
     key: "mode",
+    shared: "osu.mode",
     label: "Game mode",
     default: "osu",
     options: [
@@ -53,7 +54,7 @@ export function OsuLogo({ size = 36 }: { size?: number }) {
   );
 }
 
-function Avatar({ user, size }: { user: OsuAnswer["user"]; size: number }) {
+export function Avatar({ user, size }: { user: OsuAnswer["user"]; size: number }) {
   const [broken, setBroken] = useState(false);
   const src = user.avatar_url && !broken ? user.avatar_url : null;
   // No picture (gallery sample, default avatar that failed to load): the osu! logo.

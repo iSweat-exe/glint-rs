@@ -26,7 +26,7 @@ export const WeatherStatusView = memo(function WeatherStatusView({ size, data }:
 });
 
 export default function Live({ size }: WidgetProps) {
-  const { data, status } = useWeather();
-  if (!data) return <WeatherEmpty status={status} compact={size === "small"} />;
+  const { data, status, error } = useWeather();
+  if (!data) return <WeatherEmpty status={status} error={error} compact={size === "small"} />;
   return <WeatherStatusView size={size} data={data} />;
 }

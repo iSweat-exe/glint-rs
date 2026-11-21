@@ -118,7 +118,12 @@ pub fn exe_display_name(path: &str) -> String {
     let name = file_description(path).filter(|d| !d.trim().is_empty()).unwrap_or_else(|| {
         Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
     });
-    cache.lock().insert(path.to_string(), name.clone());
+    let mut cache = cache.lock();
+    // Keyed by full path: updated apps (versioned folders) add new ones forever.
+    if cache.len() >= 512 {
+        cache.clear();
+    }
+    cache.insert(path.to_string(), name.clone());
     name
 }
 
@@ -168,4 +173,19 @@ pub fn file_key(path: &str) -> String {
         .file_name()
         .map(|s| s.to_string_lossy().to_lowercase())
         .unwrap_or_default()
+}
+
+/// Windows build number ("26100"), for log headers.
+pub fn os_build() -> Option<String> {
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let (k, n) = (wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), wide("CurrentBuild"));
+    let mut buf = vec![0u16; 32];
+    let mut size = (buf.len() * 2) as u32;
+    unsafe {
+        RegGetValueW(HKEY_LOCAL_MACHINE, pcwstr(&k), pcwstr(&n), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut size))
+            .ok()
+            .ok()?;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..end]))
 }

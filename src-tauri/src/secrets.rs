@@ -4,14 +4,14 @@
 
 use windows::core::PWSTR;
 use windows::Win32::Security::Credentials::{
-    CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE,
-    CRED_TYPE_GENERIC,
+    CredDeleteW, CredEnumerateW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_FLAGS,
+    CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
 };
 
 use crate::win;
 
 fn target(key: &str) -> Vec<u16> {
-    win::wide(&format!("OpenDock/{key}"))
+    win::wide(&format!("{}{key}", crate::migrate::CREDENTIAL_PREFIX))
 }
 
 fn valid(key: &str) -> Result<(), String> {
@@ -37,8 +37,11 @@ pub fn get(key: &str) -> Option<String> {
 #[tauri::command]
 pub fn secret_set(key: String, value: String) -> Result<(), String> {
     valid(&key)?;
-    let mut t = target(&key);
-    let mut blob = value.into_bytes();
+    write(&key, value.into_bytes())
+}
+
+fn write(key: &str, mut blob: Vec<u8>) -> Result<(), String> {
+    let mut t = target(key);
     let cred = CREDENTIALW {
         Flags: CRED_FLAGS(0),
         Type: CRED_TYPE_GENERIC,
@@ -63,4 +66,44 @@ pub fn secret_delete(key: String) -> Result<(), String> {
     valid(&key)?;
     let t = target(&key);
     unsafe { CredDeleteW(win::pcwstr(&t), CRED_TYPE_GENERIC, None) }.map_err(|e| e.to_string())
+}
+
+/// Renames every generic credential `old<key>` to `new<key>` (the Open Dock →
+/// Glint move). Returns how many moved; a key already saved under the new
+/// name is kept and the old one dropped.
+pub fn migrate_prefix(old: &str, new: &str) -> usize {
+    debug_assert_eq!(new, crate::migrate::CREDENTIAL_PREFIX);
+    let filter = win::wide(&format!("{old}*"));
+    let mut found: Vec<(String, Vec<u8>)> = Vec::new();
+    unsafe {
+        let mut count = 0u32;
+        let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
+        if CredEnumerateW(win::pcwstr(&filter), None, &mut count, &mut list).is_err() {
+            return 0;
+        }
+        for i in 0..count as usize {
+            let c = &**list.add(i);
+            if c.Type != CRED_TYPE_GENERIC {
+                continue;
+            }
+            let name = c.TargetName.to_string().unwrap_or_default();
+            if let Some(key) = name.strip_prefix(old) {
+                let blob = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
+                found.push((key.to_string(), blob));
+            }
+        }
+        CredFree(list as _);
+    }
+    let mut moved = 0;
+    for (key, blob) in found {
+        if valid(&key).is_err() {
+            continue;
+        }
+        if get(&key).is_some() || write(&key, blob).is_ok() {
+            let t = win::wide(&format!("{old}{key}"));
+            let _ = unsafe { CredDeleteW(win::pcwstr(&t), CRED_TYPE_GENERIC, None) };
+            moved += 1;
+        }
+    }
+    moved
 }

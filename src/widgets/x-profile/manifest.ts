@@ -10,7 +10,7 @@ export const manifest: WidgetManifest = {
   sizes: { medium: { w: 2, h: 1 }, large: { w: 3, h: 1 } },
   defaultSize: "large",
   settingsSchema: [
-    { type: "string", key: "user", label: "User name", default: "", placeholder: "yourname" },
+    { type: "string", key: "user", shared: "x.user", label: "User name", default: "", placeholder: "yourname" },
     { type: "secret", key: "token", label: "API bearer token", default: "", secret: "x.token", help: "From the X developer portal (an app with read access)." },
   ],
 };

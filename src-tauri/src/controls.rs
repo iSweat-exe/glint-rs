@@ -10,7 +10,7 @@ use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -198,9 +198,14 @@ fn powershell(script: &str) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// A PC whose screens expose no WMI brightness (most desktops) is asked again
+/// this rarely: every read starts a PowerShell process.
+const NO_PANEL_RETRY: Duration = Duration::from_secs(10 * 60);
+
 fn brightness_now() -> Option<f64> {
     let b = brightness();
-    let stale = b.read_at.lock().map_or(true, |t| t.elapsed() > Duration::from_secs(20));
+    let every = if b.value.lock().is_some() { Duration::from_secs(20) } else { NO_PANEL_RETRY };
+    let stale = b.read_at.lock().map_or(true, |t| t.elapsed() > every);
     if stale && !b.busy.swap(true, Ordering::SeqCst) {
         std::thread::spawn(|| {
             let b = brightness();
@@ -252,39 +257,121 @@ fn current_wallpaper() -> Option<String> {
     (!p.is_empty()).then_some(p)
 }
 
-/// The desktop picture, downscaled by nobody: the file as a data URL (cached by path).
+/// Longest side of the wallpaper preview (physical px): the widget is at most
+/// two dock cells wide, so this stays sharp at 2x.
+const WALLPAPER_PREVIEW: i32 = 640;
+/// Without a shell thumbnail, a picture up to this size is sent as it is.
+const WALLPAPER_RAW_MAX: u64 = 2 * 1024 * 1024;
+
+/// The desktop picture for the wallpaper widget, as a data URL.
 #[tauri::command]
 pub async fn wallpaper_current() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(wallpaper_preview).await.ok().flatten()
+}
+
+/// A small preview of the desktop picture, kept until the file changes. It
+/// used to be the whole file (up to 24 MB, ~32 MB as base64), cached here for
+/// good, cloned and sent to the page again on every poll of the widget.
+fn wallpaper_preview() -> Option<String> {
     use base64::Engine;
-    static LAST: Mutex<Option<(String, String)>> = Mutex::new(None);
+    /// (path, size, modified) of the picture, and its preview.
+    type Stamped = Option<((String, u64, SystemTime), String)>;
+    static LAST: Mutex<Stamped> = Mutex::new(None);
     let path = current_wallpaper()?;
-    if let Some((p, url)) = LAST.lock().as_ref() {
-        if *p == path {
+    let meta = std::fs::metadata(&path).ok()?;
+    // The path alone is not enough: "Next wallpaper" rewrites the same files.
+    let stamp = (path.clone(), meta.len(), meta.modified().ok()?);
+    if let Some((at, url)) = LAST.lock().as_ref() {
+        if *at == stamp {
             return Some(url.clone());
         }
     }
-    let bytes = std::fs::read(&path).ok()?;
-    if bytes.len() > 24 * 1024 * 1024 {
-        return None;
-    }
-    let mime = if path.to_lowercase().ends_with(".png") { "image/png" } else { "image/jpeg" };
-    let url = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
-    *LAST.lock() = Some((path, url.clone()));
+    let url = match crate::apps::thumbnail(&path, WALLPAPER_PREVIEW) {
+        Some(url) => url,
+        None if meta.len() <= WALLPAPER_RAW_MAX => {
+            let bytes = std::fs::read(&path).ok()?;
+            let mime = if path.to_lowercase().ends_with(".png") { "image/png" } else { "image/jpeg" };
+            format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))
+        }
+        None => return None,
+    };
+    *LAST.lock() = Some((stamp, url.clone()));
     Some(url)
+}
+
+/// Bing keeps its picture of the day for the last eight days.
+const BING_DAYS: usize = 8;
+
+/// The last eight Bing pictures of the day, newest first.
+fn bing_archive() -> Result<Vec<Value>, String> {
+    let meta = crate::web::get_text(&format!("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n={BING_DAYS}&mkt=en-US"))?;
+    let v: Value = serde_json::from_str(&meta).map_err(|e| e.to_string())?;
+    Ok(v["images"].as_array().cloned().unwrap_or_default())
+}
+
+/// A picture's address base, checked to stay on bing.com.
+fn bing_base(image: &Value) -> Result<&str, String> {
+    let base = image["urlbase"].as_str().ok_or("no picture")?;
+    if base.starts_with("/th?id=") { Ok(base) } else { Err("unexpected picture address".into()) }
+}
+
+#[derive(serde::Serialize)]
+pub struct BingPicture {
+    idx: usize,
+    title: String,
+    copyright: String,
+    /// A small version on bing.com, for the panel's grid.
+    thumb: String,
+    /// It is the desktop picture right now.
+    current: bool,
+}
+
+/// The Wallpaper Gallery panel: the last eight pictures of the day.
+#[tauri::command]
+pub async fn wallpaper_gallery() -> Result<Vec<BingPicture>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let now = current_wallpaper().unwrap_or_default().to_lowercase();
+        let list = bing_archive()?;
+        Ok(list
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, img)| {
+                let base = bing_base(img).ok()?;
+                Some(BingPicture {
+                    idx,
+                    title: img["title"].as_str().unwrap_or("").to_string(),
+                    copyright: img["copyright"].as_str().unwrap_or("").to_string(),
+                    thumb: format!("https://www.bing.com{base}_400x240.jpg"),
+                    current: now.ends_with(&format!("bing-{idx}.jpg")),
+                })
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Sets one of the last eight pictures of the day (0 = today) as the wallpaper.
+#[tauri::command]
+pub async fn wallpaper_apply(idx: usize) -> Result<(), String> {
+    if idx >= BING_DAYS {
+        return Err("no such picture".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || apply_bing(idx)).await.map_err(|e| e.to_string())?
 }
 
 /// Sets the next Bing picture of the day (the last eight, in turn) as the wallpaper.
 fn next_wallpaper() -> Result<(), String> {
     static IDX: AtomicUsize = AtomicUsize::new(0);
-    let idx = IDX.fetch_add(1, Ordering::SeqCst) % 8;
+    apply_bing(IDX.fetch_add(1, Ordering::SeqCst) % BING_DAYS)
+}
+
+fn apply_bing(idx: usize) -> Result<(), String> {
     let meta = crate::web::get_text(&format!("https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n=1&mkt=en-US"))?;
     let v: Value = serde_json::from_str(&meta).map_err(|e| e.to_string())?;
-    let base = v["images"][0]["urlbase"].as_str().ok_or("no picture")?;
-    if !base.starts_with("/th?id=") {
-        return Err("unexpected picture address".into());
-    }
+    let base = bing_base(&v["images"][0])?;
     let bytes = crate::web::get_bytes(&format!("https://www.bing.com{base}_UHD.jpg"))?;
-    let dir = std::env::var("LOCALAPPDATA").map(std::path::PathBuf::from).map_err(|e| e.to_string())?.join("OpenDock").join("wallpapers");
+    let dir = crate::migrate::local_dir().join("wallpapers");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("bing-{idx}.jpg"));
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;

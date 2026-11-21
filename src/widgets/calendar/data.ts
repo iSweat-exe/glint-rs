@@ -79,7 +79,7 @@ function browserSample(): CalEvent[] {
 export function useCalendarEvents(settings: WidgetSettings) {
   const urls = parseUrls(settings);
   const key = urls.length && isTauri ? `cal:${urls.join("|")}` : null;
-  const { data, error } = usePoll(key, () => web.calendar(urls), 10 * 60_000);
+  const { data, error, updatedAt, retry } = usePoll(key, () => web.calendar(urls), 10 * 60_000);
   const rawLocal = settings.localEvents;
 
   const local = useMemo(() => readLocal(rawLocal), [rawLocal]);
@@ -98,7 +98,7 @@ export function useCalendarEvents(settings: WidgetSettings) {
 
   const sources = useMemo(() => [...new Set(events.map((e) => e.source))], [events]);
   const hasRemote = !isTauri || urls.length > 0;
-  const status = !hasRemote && !local.length ? "Add an iCal link in the widget settings" : error ? "Couldn't load the calendar" : data || !isTauri || !key ? "No upcoming events" : "Loading…";
+  const status = !hasRemote && !local.length ? "Add an iCal link in the widget settings" : error && !data ? "Couldn't load the calendar" : data || !isTauri || !key ? "No upcoming events" : "Loading…";
 
-  return { events, local, sources, status };
+  return { events, local, sources, status, error, updatedAt, retry };
 }

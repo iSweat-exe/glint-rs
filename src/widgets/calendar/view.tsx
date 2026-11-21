@@ -1,4 +1,5 @@
 import { relative } from "../../components/widget-kit/format";
+import { FailureLine, StaleMark } from "../../components/widget-kit/Freshness";
 import type { CalSource } from "./data";
 import s from "./styles.module.css";
 
@@ -67,11 +68,29 @@ function time(e: ViewEvent) {
   return new Date(e.start).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
-export function CalendarView({ event, sources, now, empty }: { event: ViewEvent | null; sources: CalSource[]; now: number; empty: string }) {
+export function CalendarView({
+  event,
+  sources,
+  now,
+  empty,
+  error,
+  updatedAt,
+  onRetry,
+}: {
+  event: ViewEvent | null;
+  sources: CalSource[];
+  now: number;
+  empty: string;
+  /** Last refresh failed; `event` (if any) comes from the last good fetch. */
+  error?: string | null;
+  updatedAt?: number;
+  onRetry?: () => void;
+}) {
   const day = new Date(event ? event.start : now);
   const ongoing = event && event.start <= now;
   return (
     <div className={`surface ${s.root}`}>
+      <StaleMark updatedAt={updatedAt} error={event ? error : null} />
       <div className={s.tile}>
         <span className={s.dow}>{DAYS[day.getDay()]}</span>
         <span className={`${s.dom} tnum`}>{day.getDate()}</span>
@@ -88,7 +107,7 @@ export function CalendarView({ event, sources, now, empty }: { event: ViewEvent 
             </div>
           </>
         ) : (
-          <div className={s.meta}>{empty}</div>
+          <div className={s.meta}>{error && !event ? <FailureLine service="your calendar" error={error} onRetry={onRetry} /> : empty}</div>
         )}
       </div>
       {sources.length > 0 && (

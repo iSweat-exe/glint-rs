@@ -1,20 +1,36 @@
-import { motion, type MotionValue } from "motion/react";
+import { AnimatePresence, motion, type MotionValue } from "motion/react";
 import { memo, useEffect, useId, useState } from "react";
 import { useLayout } from "../../store/layout";
 import { apps, isTauri } from "../../lib/tauri";
+import { recall, remember } from "../../lib/lru";
+import { useWantsAttention } from "../../store/attention";
 import type { AppRef } from "../../store/layoutModel";
+import { motion as m } from "../../styles/tokens";
 import s from "./AppIcon.module.css";
 
 const START = "shell:start";
+/**
+ * Icons as PNG data URLs (256 px). Bounded: the app picker and the launcher
+ * ask for every installed app, and each one used to stay for the session.
+ * The dock's own icons are always among the recent ones.
+ */
 const cache = new Map<string, Promise<string | null>>();
+const ICONS_MAX = 120;
+
+/**
+ * Icons to use outside the shell, by app path (the landing page sets these:
+ * a plain browser has no way to read an app's icon). Empty in the app.
+ */
+export const browserIcons = new Map<string, string>();
 
 export function loadIcon(path: string): Promise<string | null> {
-  if (!isTauri || path === START) return Promise.resolve(null);
-  let p = cache.get(path);
+  if (path === START) return Promise.resolve(null);
+  if (!isTauri) return Promise.resolve(browserIcons.get(path) ?? null);
+  let p = recall(cache, path);
   if (!p) {
     const mine = apps.icon(path).catch(() => null);
     p = mine;
-    cache.set(path, mine);
+    remember(cache, path, mine, ICONS_MAX);
     // No icon yet (shell not ready after login, app just installed): forget
     // the miss so the next mount asks again instead of keeping the letter tile.
     void mine.then((v) => {
@@ -78,6 +94,10 @@ function LetterTile({ name }: { name: string }) {
  */
 export const AppIcon = memo(function AppIcon({ app, running, scale }: { app: AppRef; running: boolean; scale?: MotionValue<number> }) {
   const top = useLayout((l) => l.settings.position === "top");
+  // The app flashed its taskbar button: bounce like the macOS Dock, then keep
+  // a badge until it comes to the front.
+  const attention = useWantsAttention(app) && running;
+  const up = top ? 1 : -1;
   const [src, setSrc] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     let alive = true;
@@ -90,6 +110,11 @@ export const AppIcon = memo(function AppIcon({ app, running, scale }: { app: App
   return (
     <div className={s.root}>
       <motion.div className={s.lens} style={{ scale, transformOrigin: top ? "50% 0%" : "50% 100%" }}>
+      <motion.div
+        className={s.hop}
+        animate={attention ? { y: [0, 14 * up, 0, 14 * up, 0, 7 * up, 0] } : { y: 0 }}
+        transition={attention ? { duration: 1.5, ease: [0.33, 0, 0.67, 1], times: [0, 0.16, 0.34, 0.5, 0.68, 0.82, 1] } : m.spring}
+      >
       {app.path === START ? (
         <StartTile />
       ) : src ? (
@@ -99,6 +124,20 @@ export const AppIcon = memo(function AppIcon({ app, running, scale }: { app: App
       ) : (
         <div className={s.skeleton} />
       )}
+      </motion.div>
+      <AnimatePresence>
+        {attention && (
+          <motion.span
+            key="badge"
+            className={s.badge}
+            aria-label={`${app.name} needs your attention`}
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            exit={{ scale: 0 }}
+            transition={m.springBouncy}
+          />
+        )}
+      </AnimatePresence>
       </motion.div>
       <span className={`${s.dot} ${running ? s.dotOn : ""}`} />
     </div>

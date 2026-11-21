@@ -1,5 +1,6 @@
 import type { ProcessRow } from "../../../data/types";
 import { useWidgetData } from "../../../data/useWidgetData";
+import { TipText } from "../../widget-kit/ChartTip";
 import { bytes, hm, speed } from "../../widget-kit/format";
 import { useHistory } from "../../widget-kit/Meter";
 import { Sparkline } from "../../widget-kit/Sparkline";
@@ -28,7 +29,7 @@ export function SystemPanel() {
   return (
     <div className={`${s.panel} ${s.system}`}>
       <section className={s.meters}>
-        <MeterCard label="CPU" value={data ? `${Math.round(data.cpu)}%` : "—"} sub={data?.temp ? `${Math.round(data.temp)}°C` : "Processor load"} hist={cpuHist} max={100} color="var(--sys-blue)" />
+        <MeterCard label="CPU" value={data ? `${Math.round(data.cpu)}%` : "—"} sub={data?.temp ? `${Math.round(data.temp)}°C` : "Processor load"} hist={cpuHist} max={100} color="var(--sys-blue)" fmt={(v) => `${Math.round(v)}%`} />
         <MeterCard
           label="Memory"
           value={data?.memory ? `${Math.round(data.memory.percent)}%` : "—"}
@@ -36,6 +37,7 @@ export function SystemPanel() {
           hist={ramHist}
           max={100}
           color="var(--sys-purple)"
+          fmt={(v) => `${Math.round(v)}%`}
         />
         <MeterCard
           label="Network"
@@ -44,6 +46,7 @@ export function SystemPanel() {
           hist={netHist}
           max={Math.max(1, ...netHist) * 1.1}
           color="var(--sys-green)"
+          fmt={speed}
         />
         <div className={s.meterCard}>
           <span className={s.meterLabel}>{disk ? `Disk ${disk.drive}` : "Disk"}</span>
@@ -75,20 +78,27 @@ export function SystemPanel() {
       </section>
 
       <section className={s.procs}>
-        <ProcList title="Using the most CPU" rows={procs?.ready ? procs.cpu : []} format={(v) => `${v.toFixed(1)}%`} total={100} empty={procs ? "Measuring…" : "Runs in the Open Dock app."} />
-        <ProcList title="Using the most memory" rows={procs?.ram ?? []} format={size} total={data?.memory?.total ?? 0} empty={procs ? "Measuring…" : "Runs in the Open Dock app."} />
+        <ProcList title="Using the most CPU" rows={procs?.ready ? procs.cpu : []} format={(v) => `${v.toFixed(1)}%`} total={100} empty={procs ? "Measuring…" : "Runs in the Glint app."} />
+        <ProcList title="Using the most memory" rows={procs?.ram ?? []} format={size} total={data?.memory?.total ?? 0} empty={procs ? "Measuring…" : "Runs in the Glint app."} />
       </section>
     </div>
   );
 }
 
-function MeterCard({ label, value, sub, hist, max, color }: { label: string; value: string; sub: string; hist: number[]; max: number; color: string }) {
+function MeterCard({ label, value, sub, hist, max, color, fmt }: { label: string; value: string; sub: string; hist: number[]; max: number; color: string; fmt: (v: number) => string }) {
   return (
     <div className={s.meterCard}>
       <span className={s.meterLabel}>{label}</span>
       <strong className="tnum">{value}</strong>
       <span className={s.meterSpark}>
-        <Sparkline values={hist.length > 1 ? hist : [0, 0]} width={180} height={34} max={max} color={color} />
+        <Sparkline
+          values={hist.length > 1 ? hist : [0, 0]}
+          width={180}
+          height={34}
+          max={max}
+          color={color}
+          tip={(v, i) => <TipText title={i === hist.length - 1 || hist.length < 2 ? "Now" : `${hist.length - 1 - i}s ago`} value={fmt(v)} />}
+        />
       </span>
       <span className={`${s.muted} tnum`}>{sub}</span>
     </div>

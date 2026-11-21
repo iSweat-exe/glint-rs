@@ -5,6 +5,7 @@ import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
 import type { WidgetProps } from "../types";
 import { TrayView } from "./view";
+import { logged } from "../../lib/log";
 
 /** Chevron tile (small) or a few icons + chevron (medium); opens the tray grid. */
 export default function TrayWidget({ instanceId, size }: WidgetProps) {
@@ -16,7 +17,7 @@ export default function TrayWidget({ instanceId, size }: WidgetProps) {
   useEffect(() => {
     if (size === "small" || !active || !isTauri) return;
     let alive = true;
-    const load = () => void tray.items().then((v) => alive && setItems(v)).catch(() => {});
+    const load = () => void tray.items().then((v) => alive && setItems(v)).catch(logged("tray items"));
     load();
     const t = setInterval(load, 5000);
     return () => {

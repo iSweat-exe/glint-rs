@@ -10,6 +10,7 @@ import { dock, motion as m } from "../../styles/tokens";
 import { AppIcon } from "./AppIcon";
 import { SEPARATOR_WIDTH } from "./DockItemView";
 import s from "./Dock.module.css";
+import { logged } from "../../lib/log";
 
 const fileKey = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
 
@@ -94,7 +95,7 @@ function RunningApp({ app, editMode, center }: { app: OpenApp; editMode: boolean
       transition={m.spring}
       onPointerEnter={() => {
         const ui = useUi.getState();
-        if (!editMode && !ui.dragging && !ui.popover) setUi({ tip: { label: app.name, anchorId } });
+        if (!editMode && !ui.dragging && !ui.popover) setUi({ tip: { label: app.name, anchorId, app: ref } });
       }}
       onPointerLeave={() => {
         if (useUi.getState().tip?.anchorId === anchorId) setUi({ tip: null });
@@ -118,7 +119,7 @@ function RunningApp({ app, editMode, center }: { app: OpenApp; editMode: boolean
         onClick={() => {
           if (editMode) return;
           setUi({ tip: null });
-          void apps.activate(ref).catch((e) => console.warn(e));
+          void apps.activate(ref).catch(logged("activate window"));
         }}
       >
         <AppIcon app={ref} running scale={mag.scale} />

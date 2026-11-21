@@ -3,8 +3,7 @@ import { forwardRef, useCallback, useDeferredValue, useEffect, useMemo, useRef }
 import { useLayout, widgetCount } from "../../store/layout";
 import { useUi } from "../../store/ui";
 import { useBarMetrics } from "../../lib/useBarMetrics";
-import { dock, motion as m, radii, readingGlass } from "../../styles/tokens";
-import { GlassLayer } from "../dock/GlassLayer";
+import { dock, motion as m, radii } from "../../styles/tokens";
 import { AppsPanel } from "./AppsPanel";
 import { CATEGORIES, categoryById } from "../../widgets/categories";
 import { allWidgets } from "../../widgets/registry";
@@ -64,7 +63,6 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
       transition={m.springGentle}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <GlassLayer radius={radii.panel} tint={false} look={readingGlass} />
       <aside className={s.sidebar}>
         <label className={s.search}>
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">

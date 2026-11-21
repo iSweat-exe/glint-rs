@@ -5,6 +5,7 @@ import { useMagnification } from "../../lib/magnify";
 import { apps } from "../../lib/tauri";
 import type { DockItem } from "../../store/layoutModel";
 import { useLayout } from "../../store/layout";
+import { useStacks } from "../../store/stacks";
 import { useUi } from "../../store/ui";
 import { dock, motion as m, widthForUnits } from "../../styles/tokens";
 import { getWidget } from "../../widgets/registry";
@@ -12,6 +13,7 @@ import { AppIcon } from "./AppIcon";
 import { FolderTile } from "./FolderTile";
 import { WidgetHost } from "./WidgetHost";
 import s from "./Dock.module.css";
+import { logged } from "../../lib/log";
 
 /** Width of a separator's slot content (the line sits in the middle). */
 export const SEPARATOR_WIDTH = 8;
@@ -117,7 +119,8 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
 
   const showTip = () => {
     const ui = useUi.getState();
-    if (label && !editMode && !ui.dragging && !ui.popover) setUi({ tip: { label, anchorId: item.instanceId } });
+    if (label && !editMode && !ui.dragging && !ui.popover)
+      setUi({ tip: { label, anchorId: item.instanceId, app: item.kind === "app" && running ? item.app : undefined } });
   };
   const hideTip = () => {
     if (useUi.getState().tip?.anchorId === item.instanceId) setUi({ tip: null });
@@ -137,16 +140,18 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
       if (item.kind === "widget") cycleSize(item.instanceId);
       return;
     }
-    const panel = item.kind === "widget" ? getWidget(item.widgetId)?.manifest.panel : undefined;
+    // A widget stack opens the panel of the page it shows.
+    const pageId = item.kind === "widget" && item.widgetId === "smart-stack" ? useStacks.getState().page[item.instanceId] : undefined;
+    const panel = item.kind === "widget" ? getWidget(pageId ?? item.widgetId)?.manifest.panel : undefined;
     // A click on the widget's own controls (play, seek...) stays theirs.
     const own = (e.target as HTMLElement).closest("button, input, a, [role=slider]");
     if (item.kind === "widget" && panel && !(own && e.currentTarget.contains(own) && own !== e.currentTarget)) {
-      setUi({ popover: open ? null : { kind: panel, anchorId: item.instanceId }, tip: null });
+      setUi({ popover: open ? null : { kind: panel, anchorId: item.instanceId, widgetId: pageId }, tip: null });
       return;
     }
     if (item.kind === "app") {
       setUi({ tip: null });
-      void apps.activate(item.app).catch((e) => console.warn(e));
+      void apps.activate(item.app).catch(logged(`launch ${item.app.name}`));
     }
   };
 

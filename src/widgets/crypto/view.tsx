@@ -1,4 +1,6 @@
 import { useId } from "react";
+import { lerpAt, samplePos, TipText, useChartTip } from "../../components/widget-kit/ChartTip";
+import { FailureLine, SkeletonText, StaleMark } from "../../components/widget-kit/Freshness";
 import { formatPrice, splitPair, type Quote } from "./model";
 import s from "./styles.module.css";
 
@@ -14,8 +16,22 @@ const COINS: Record<string, { color: string; glyph: string }> = {
 const W = 200;
 const H = 22;
 
-export function CryptoView({ symbol, quote, hint }: { symbol: string; quote: Quote | null; hint?: string }) {
+export function CryptoView({
+  symbol,
+  quote,
+  error = null,
+  updatedAt,
+  onRetry,
+}: {
+  symbol: string;
+  quote: Quote | null;
+  /** Last refresh failed (the quote, if any, is the last good one). */
+  error?: string | null;
+  updatedAt?: number;
+  onRetry?: () => void;
+}) {
   const id = useId();
+  const tip = useChartTip();
   const [base, q] = splitPair(symbol);
   const coin = COINS[base] ?? { color: "var(--c-fill-strong)", glyph: base.charAt(0) };
   const up = (quote?.changePct ?? 0) >= 0;
@@ -28,7 +44,8 @@ export function CryptoView({ symbol, quote, hint }: { symbol: string; quote: Quo
   const end = pts.at(-1);
 
   return (
-    <div className={`surface ${s.root}`} title={hint}>
+    <div className={`surface ${s.root}`} title={!quote && error ? error : undefined}>
+      <StaleMark updatedAt={updatedAt} error={quote ? error : null} />
       <div className={s.head}>
         <span className={s.pair}>
           <span className={s.coin} style={{ background: coin.color }}>
@@ -38,7 +55,9 @@ export function CryptoView({ symbol, quote, hint }: { symbol: string; quote: Quo
           {q && `/${q}`}
         </span>
         <span className={s.right}>
-          <span className={`${s.price} tnum`}>{quote ? formatPrice(quote.price) : "—"}</span>
+          <span className={`${s.price} tnum`}>
+            {quote ? formatPrice(quote.price) : error ? <FailureLine className={s.unavailable} service="Binance" error={error} onRetry={onRetry} /> : <SkeletonText width="4.5em" />}
+          </span>
           {quote && (
             <span className={`${s.change} tnum`} style={{ color }}>
               {up ? "▲" : "▼"} {Math.abs(quote.changePct).toFixed(2)}%
@@ -46,7 +65,21 @@ export function CryptoView({ symbol, quote, hint }: { symbol: string; quote: Quo
           )}
         </span>
       </div>
-      <svg className={s.chart} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
+      {tip.node}
+      <svg
+        className={s.chart}
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        aria-hidden
+        style={{ pointerEvents: "auto" }}
+        onMouseMove={(e) => {
+          if (line.length < 2) return;
+          const v = lerpAt(line, samplePos(e, line.length));
+          const pct = ((v - line[0]!) / (line[0] || 1)) * 100;
+          tip.show(e, <TipText title={`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}% since start`} value={formatPrice(v)} />);
+        }}
+        onMouseLeave={tip.hide}
+      >
         <defs>
           <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor={color} stopOpacity="0.32" />

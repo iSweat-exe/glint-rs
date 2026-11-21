@@ -9,5 +9,5 @@ export const manifest: WidgetManifest = {
   keywords: ["github", "contributions", "commits", "streak", "git"],
   sizes: { large: { w: 3, h: 1 }, xlarge: { w: 5, h: 1 } },
   defaultSize: "large",
-  settingsSchema: [{ type: "string", key: "user", label: "GitHub user", default: "", placeholder: "octocat" }],
+  settingsSchema: [{ type: "string", key: "user", shared: "github.user", label: "GitHub user", default: "", placeholder: "octocat" }],
 };

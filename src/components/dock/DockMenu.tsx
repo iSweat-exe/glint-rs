@@ -1,25 +1,14 @@
 import { motion } from "motion/react";
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { apps, isTauri, shell } from "../../lib/tauri";
+import { shell } from "../../lib/tauri";
 import { useBarMetrics } from "../../lib/useBarMetrics";
 import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
-import { glass } from "../../styles/tokens";
-import type { DockEdge } from "../../store/layoutModel";
-import { MAGNIFY_DEFAULT, magnifyMax } from "../../lib/magnify";
 import { GlassLayer } from "./GlassLayer";
 import { useUpdates } from "../../lib/updates";
 import s from "./Menu.module.css";
 
 const RADIUS = 12;
-/** Menus read as almost-solid surfaces: heavy frost and tint. */
-const MENU_LOOK = {
-  frost: glass.frost + 2.2,
-  tint: {
-    light: [0.98, 0.98, 0.99, 0.84] as [number, number, number, number],
-    dark: [0.14, 0.14, 0.16, 0.84] as [number, number, number, number],
-  },
-};
 const EDGE_GAP = 8;
 
 type Action = { id: string; label: string; accent?: boolean; checked?: boolean; shortcut?: string; run: () => void };
@@ -32,15 +21,11 @@ function close() {
 }
 
 /**
- * Items follow the macOS Dock menu: title-case labels, an ellipsis when a
- * window follows, checkmarks for the current choice, nothing in red (macOS
- * menus never colour destructive items).
+ * Four everyday actions, nothing to aim for: magnification, position and the
+ * rest live in Settings. Title-case labels, an ellipsis when a window
+ * follows, nothing in red (macOS menus never colour destructive items).
  */
-function buildEntries(position: DockEdge, update: string | null, magnifying: boolean): Entry[] {
-  const setPosition = (p: DockEdge) => () => {
-    close();
-    useLayout.getState().setSettings({ position: p });
-  };
+function buildEntries(update: string | null): Entry[] {
   return [
     ...(update
       ? ([
@@ -62,34 +47,11 @@ function buildEntries(position: DockEdge, update: string | null, magnifying: boo
         useUi.getState().enterEdit(false);
       },
     },
-    { id: "sep-mag", separator: true },
-    {
-      id: "magnify",
-      label: magnifying ? "Turn Magnification Off" : "Turn Magnification On",
-      run: () => {
-        close();
-        const st = useLayout.getState();
-        st.setSettings({ magnification: { ...MAGNIFY_DEFAULT, ...st.settings.magnification, enabled: !magnifying } });
-      },
-    },
-    { id: "sep-1", separator: true },
-    { id: "pos-header", header: "Position on Screen" },
-    { id: "pos-bottom", label: "Bottom", checked: position === "bottom", run: setPosition("bottom") },
-    { id: "pos-top", label: "Top", checked: position === "top", run: setPosition("top") },
-    { id: "sep-2", separator: true },
-    { id: "settings", label: "Dock Settings…", run: () => useUi.getState().set({ menu: null, settingsOpen: true, popover: null }) },
-    {
-      id: "taskmgr",
-      label: "Task Manager",
-      run: () => {
-        close();
-        if (isTauri) void apps.activate({ name: "Task Manager", path: "taskmgr.exe" }).catch((e) => console.warn(e));
-      },
-    },
-    { id: "sep-3", separator: true },
+    { id: "settings", label: "Settings…", run: () => useUi.getState().set({ menu: null, settingsOpen: true, popover: null }) },
+    { id: "sep-quit", separator: true },
     {
       id: "close",
-      label: "Quit Open Dock",
+      label: "Quit Glint",
       run: () => {
         close();
         void shell.quit();
@@ -117,8 +79,7 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
   const [left, setLeft] = useState<number | null>(null);
   const [active, setActive] = useState(-1);
   const update = useUpdates((u) => (u.status === "available" ? (u.info?.version ?? null) : null));
-  const magnifying = useLayout((l) => magnifyMax(l.settings) > 1);
-  const entries = buildEntries(top ? "top" : "bottom", update, magnifying);
+  const entries = buildEntries(update);
   const actionable = entries.filter(isAction);
 
   useLayoutEffect(() => {
@@ -153,6 +114,7 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
       role="menu"
       tabIndex={-1}
       data-shape-radius={RADIUS}
+      data-shape-live
       style={{ left: left ?? -9999, ...(top ? { top: offset } : { bottom: offset }), transformOrigin: top ? "22px 0%" : "22px 100%" }}
       // macOS menus appear at once and fade out.
       initial={{ opacity: 0 }}
@@ -163,7 +125,7 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
       onContextMenu={(e) => e.preventDefault()}
       onPointerLeave={() => setActive(-1)}
     >
-      <GlassLayer radius={RADIUS} look={MENU_LOOK} />
+      <GlassLayer radius={RADIUS} />
       {entries.map((e) => {
         if ("separator" in e) return <div key={e.id} className={s.separator} role="separator" />;
         if ("header" in e) return <div key={e.id} className={s.header} role="presentation">{e.header}</div>;

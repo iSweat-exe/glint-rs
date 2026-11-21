@@ -10,7 +10,7 @@ const day = (date: string, apps: [string, number][]): ScreenTimeDay => ({
   hourApps: Array.from({ length: 24 }, () => []),
 });
 
-describe("screen time detail", () => {
+describe("app usage detail", () => {
   it("sums apps across days, biggest first", () => {
     const totals = sumApps([day("2026-11-18", [["code", 100], ["chrome", 50]]), day("2026-11-19", [["chrome", 80]])]);
     expect(totals).toEqual([

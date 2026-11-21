@@ -1,7 +1,7 @@
 //! Pinned / running applications: window enumeration, icon extraction,
 //! launch-or-focus, and a first-run list of sensible pins.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, UNIX_EPOCH};
@@ -23,7 +23,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{
     IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW, SIIGBF_BIGGERSIZEOK,
-    SIIGBF_ICONONLY,
+    SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
@@ -50,6 +50,37 @@ fn uwp_exe(frame: HWND) -> Option<String> {
     use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
     let child = unsafe { FindWindowExW(Some(frame), None, w!("Windows.UI.Core.CoreWindow"), None) }.ok()?;
     win::window_exe(child)
+}
+
+/// Exe key (`code.exe`) of the app a window belongs to, resolving Store apps
+/// hosted in `ApplicationFrameHost.exe` to the real app.
+pub fn window_key(h: HWND) -> Option<String> {
+    let mut exe = win::window_exe(h)?;
+    if win::file_key(&exe) == "applicationframehost.exe" {
+        exe = uwp_exe(h)?;
+    }
+    Some(win::file_key(&exe))
+}
+
+/// Exe keys whose windows belong to `app` (its own, plus its `match` list).
+pub fn app_keys(app: &AppRef) -> Vec<String> {
+    let mut keys: Vec<String> = app.matches.iter().map(|m| m.to_lowercase()).collect();
+    keys.push(win::file_key(&app.path));
+    keys
+}
+
+/// Brings a window to the front, restoring it if minimized.
+pub fn focus_window(h: HWND) {
+    unsafe {
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        if !SetForegroundWindow(h).as_bool() {
+            // Foreground lock fallback: a synthetic Alt tap grants the right.
+            key_tap(&[VK_MENU]);
+            let _ = SetForegroundWindow(h);
+        }
+    }
 }
 
 /// Top-level, user-facing windows in z-order (front first).
@@ -106,14 +137,42 @@ pub fn running_windows() -> Vec<RunningWindow> {
 
 // ---------------------------------------------------------------- icons
 
-/// Extracted icons. Failures are not cached: the shell often has no icon yet
-/// for an app right after login or install, and the next request retries.
-fn icon_cache() -> &'static Mutex<HashMap<String, String>> {
-    static C: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+/// Recently served icons, newest last. Failures are not cached: the shell
+/// often has no icon yet for an app right after login or install, and the
+/// next request retries. Bounded: each entry is a 256 px PNG data URL, and
+/// the app picker asks for every installed app; the disk cache below makes
+/// an evicted icon a file read, not a new extraction.
+#[derive(Default)]
+struct IconCache {
+    map: HashMap<String, String>,
+    order: VecDeque<String>,
+}
+
+const ICON_CACHE_MAX: usize = 160;
+
+impl IconCache {
+    fn get(&self, path: &str) -> Option<String> {
+        self.map.get(path).cloned()
+    }
+
+    fn insert(&mut self, path: String, icon: String) {
+        if self.map.insert(path.clone(), icon).is_none() {
+            self.order.push_back(path);
+        }
+        while self.order.len() > ICON_CACHE_MAX {
+            if let Some(old) = self.order.pop_front() {
+                self.map.remove(&old);
+            }
+        }
+    }
+}
+
+fn icon_cache() -> &'static Mutex<IconCache> {
+    static C: OnceLock<Mutex<IconCache>> = OnceLock::new();
     C.get_or_init(Default::default)
 }
 
-/// Icons kept on disk between launches (%LOCALAPPDATA%\dev.opendock.app\icons),
+/// Icons kept on disk between launches (%LOCALAPPDATA%\app.glint.dock\icons),
 /// so the dock paints from a file read instead of asking the shell again.
 static DISK_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -135,9 +194,11 @@ fn disk_entry(path: &str) -> Option<(PathBuf, bool)> {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs());
-    // FNV-1a: stable across builds, unlike std's hasher.
+    // FNV-1a: stable across builds, unlike std's hasher. The size is part of
+    // the key, so icons cached at an older, smaller size are not served again.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in path.to_lowercase().bytes().chain(mtime.unwrap_or(0).to_le_bytes()) {
+    let size = (ICON_SIZE as u32).to_le_bytes();
+    for b in path.to_lowercase().bytes().chain(mtime.unwrap_or(0).to_le_bytes()).chain(size) {
         h ^= b as u64;
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
@@ -175,9 +236,55 @@ fn cached_icon(path: &str) -> Option<String> {
     if let Some(hit) = disk_read(path) {
         return Some(hit);
     }
-    let icon = extract_icon(path, 128)?;
+    let icon = extract_icon(path, ICON_SIZE)?;
     disk_write(path, &icon);
     Some(icon)
+}
+
+/// Extraction size (physical px). The dock magnifies icons to ~2x their
+/// resting size on high-DPI screens: 256 keeps them sharp at the peak, where
+/// 128 was visibly upscaled.
+const ICON_SIZE: i32 = 256;
+
+/// An old exe may only carry a 32 or 48 px icon: the shell then centres it in
+/// the 256 px canvas, and the dock would show a tiny glyph in a big tile.
+/// When the visible pixels fill less than this share of the canvas, crop to
+/// them (the browser scales the crop up, softer but at the right size).
+const TINY_CONTENT: f64 = 0.4;
+
+/// Crops a centred small icon out of a mostly transparent canvas; anything
+/// that already fills its canvas is returned untouched.
+fn crop_tiny(w: u32, h: u32, px: Vec<u8>) -> (u32, u32, Vec<u8>) {
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0u32, 0u32);
+    for y in 0..h {
+        for x in 0..w {
+            if px[((y * w + x) * 4 + 3) as usize] > 8 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return (w, h, px);
+    }
+    let extent = (x1 - x0).max(y1 - y0);
+    if extent as f64 >= w.min(h) as f64 * TINY_CONTENT {
+        return (w, h, px);
+    }
+    // Square around the content's centre, with the usual ~6% icon margin.
+    let side = ((extent as f64 * 1.12).round() as u32).clamp(1, w.min(h));
+    let cx = (x0 + x1) / 2;
+    let cy = (y0 + y1) / 2;
+    let left = cx.saturating_sub(side / 2).min(w - side);
+    let top = cy.saturating_sub(side / 2).min(h - side);
+    let mut out = Vec::with_capacity((side * side * 4) as usize);
+    for y in top..top + side {
+        let row = ((y * w + left) * 4) as usize;
+        out.extend_from_slice(&px[row..row + (side * 4) as usize]);
+    }
+    (side, side, out)
 }
 
 /// Shell icon of a file or `shell:AppsFolder\<AUMID>` entry, as a PNG data URL.
@@ -196,7 +303,25 @@ fn extract_icon(path: &str, size: i32) -> Option<String> {
         let rgba = bitmap_rgba(hbmp);
         let _ = DeleteObject(hbmp.into());
         let (w, h, px) = rgba?;
-        let png = encode_png(w, h, &px)?;
+        let (w, h, px) = crop_tiny(w, h, px);
+        let png = encode_png(w, h, &px, png::ColorType::Rgba)?;
+        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    }
+}
+
+/// Shell thumbnail of a picture (what Explorer shows), shrunk to fit `size`
+/// px, as an opaque PNG data URL.
+pub fn thumbnail(path: &str, size: i32) -> Option<String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let wpath = win::wide(path);
+        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(win::pcwstr(&wpath), None).ok()?;
+        let hbmp = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_THUMBNAILONLY).ok()?;
+        let rgba = bitmap_rgba(hbmp);
+        let _ = DeleteObject(hbmp.into());
+        let (w, h, px) = rgba?;
+        let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let png = encode_png(w, h, &rgb, png::ColorType::Rgb)?;
         Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
     }
 }
@@ -238,14 +363,14 @@ unsafe fn bitmap_rgba(hbmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     Some((w as u32, h as u32, buf))
 }
 
-fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+fn encode_png(w: u32, h: u32, pixels: &[u8], color: png::ColorType) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w, h);
-        enc.set_color(png::ColorType::Rgba);
+        enc.set_color(color);
         enc.set_depth(png::BitDepth::Eight);
         let mut writer = enc.write_header().ok()?;
-        writer.write_image_data(rgba).ok()?;
+        writer.write_image_data(pixels).ok()?;
     }
     Some(out)
 }
@@ -310,7 +435,7 @@ pub async fn app_icon(path: String) -> Option<String> {
         return None;
     }
     if let Some(hit) = icon_cache().lock().get(&path) {
-        return Some(hit.clone());
+        return Some(hit);
     }
     let p = path.clone();
     let icon = tauri::async_runtime::spawn_blocking(move || cached_icon(&p)).await.ok().flatten();
@@ -333,8 +458,7 @@ fn activate(app: AppRef) -> Result<(), String> {
         unsafe { key_tap(&[VK_LWIN]) };
         return Ok(());
     }
-    let mut keys: Vec<String> = app.matches.iter().map(|m| m.to_lowercase()).collect();
-    keys.push(win::file_key(&app.path));
+    let keys = app_keys(&app);
     let wins: Vec<_> = running_windows().into_iter().filter(|w| keys.contains(&w.key)).collect();
     let Some(front) = wins.first() else {
         return launch(&app.path, app.args.as_deref());
@@ -345,16 +469,8 @@ fn activate(app: AppRef) -> Result<(), String> {
             let _ = ShowWindow(fg, SW_MINIMIZE);
             return Ok(());
         }
-        let h = win::hwnd(front.hwnd);
-        if IsIconic(h).as_bool() {
-            let _ = ShowWindow(h, SW_RESTORE);
-        }
-        if !SetForegroundWindow(h).as_bool() {
-            // Foreground lock fallback: a synthetic Alt tap grants the right.
-            key_tap(&[VK_MENU]);
-            let _ = SetForegroundWindow(h);
-        }
     }
+    focus_window(win::hwnd(front.hwnd));
     Ok(())
 }
 
@@ -480,7 +596,7 @@ mod tests {
                 Some(url) => {
                     let b64 = url.split(',').nth(1).unwrap();
                     let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
-                    let out = std::env::temp_dir().join(format!("opendock-icon-{name}.png"));
+                    let out = std::env::temp_dir().join(format!("glint-icon-{name}.png"));
                     std::fs::write(&out, bytes).unwrap();
                     println!("{name}: {}", out.display());
                 }

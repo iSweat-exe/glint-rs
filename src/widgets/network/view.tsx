@@ -1,3 +1,4 @@
+import { lerpAt, samplePos, TipText, useChartTip } from "../../components/widget-kit/ChartTip";
 import { speed } from "../../components/widget-kit/format";
 import s from "./styles.module.css";
 
@@ -11,6 +12,7 @@ function path(values: number[], max: number) {
 }
 
 export function NetworkView({ down, up, history }: { down: number | null; up: number | null; history: { down: number; up: number }[] }) {
+  const tip = useChartTip();
   const max = Math.max(1024, ...history.map((h) => Math.max(h.down, h.up)));
   return (
     <div className={`surface ${s.root}`}>
@@ -28,7 +30,25 @@ export function NetworkView({ down, up, history }: { down: number | null; up: nu
           </svg>
         </span>
       </div>
-      <svg className={s.chart} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
+      {tip.node}
+      <svg
+        className={s.chart}
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        aria-hidden
+        style={{ pointerEvents: "auto" }}
+        onMouseMove={(e) => {
+          if (history.length < 2) return;
+          const p = samplePos(e, history.length);
+          const i = Math.round(p);
+          const h = { down: lerpAt(history.map((x) => x.down), p), up: lerpAt(history.map((x) => x.up), p) };
+          tip.show(
+            e,
+            <TipText title={i === history.length - 1 ? "Now" : `${history.length - 1 - i}s ago`} value={`↓ ${speed(h.down)}   ↑ ${speed(h.up)}`} />,
+          );
+        }}
+        onMouseLeave={tip.hide}
+      >
         <path d={path(history.map((h) => h.up), max)} className={s.lineUp} />
         <path d={path(history.map((h) => h.down), max)} className={s.lineDown} />
       </svg>

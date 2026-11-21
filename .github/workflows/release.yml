@@ -3,7 +3,7 @@
 # The installed app reads the release's latest.json and updates itself.
 #
 # Repository secrets needed (Settings > Secrets and variables > Actions):
-#   TAURI_SIGNING_PRIVATE_KEY           content of ~/.tauri/open-dock.key
+#   TAURI_SIGNING_PRIVATE_KEY           content of your updater private key (the .key file made by `bun tauri signer generate`)
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  empty unless you set one
 name: Release
 
@@ -42,7 +42,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Open Dock ${{ github.ref_name }}
+          releaseName: Glint ${{ github.ref_name }}
           releaseBody: See the changes below.
           releaseDraft: false
           prerelease: false

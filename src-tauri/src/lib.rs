@@ -1,15 +1,21 @@
 #[cfg(not(windows))]
-compile_error!("Open Dock targets Windows only.");
+compile_error!("Glint targets Windows only.");
 
 mod apps;
+mod autostart;
 mod controls;
+mod diagnostics;
 mod geo;
-mod online;
 mod glass;
+mod online;
+mod launcher;
+mod migrate;
+mod previews;
 mod providers;
 mod radios;
 mod secrets;
 mod shell;
+mod stats;
 mod tray;
 mod updates;
 mod web;
@@ -18,13 +24,28 @@ mod win;
 use tauri::{Manager, RunEvent};
 
 pub fn run() {
+    // The uninstaller runs this (src-tauri/windows/hooks.nsi): put the
+    // taskbar back without starting the dock.
+    if std::env::args().any(|a| a == "--restore-taskbar") {
+        if let Some(dir) = migrate::roaming_dir() {
+            shell::taskbar::restore(&shell::taskbar::marker_path(&dir));
+        }
+        return;
+    }
+    stats::mark_boot();
+    // Before Tauri opens the WebView2 profile: localStorage must already be in place.
+    let migrated = migrate::run();
     let app = tauri::Builder::default()
+        .plugin(diagnostics::plugin())
         .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(providers::Registry::new())
-        .setup(|app| {
+        .setup(move |app| {
+            diagnostics::init(app.handle());
+            migrate::report(&migrated);
             let window = app.get_webview_window("dock").expect("dock window missing from tauri.conf.json");
             shell::init(app.handle(), &window);
+            launcher::spawn(app.handle().clone());
             if let Ok(dir) = app.path().app_cache_dir() {
                 apps::init_icon_cache(dir.join("icons"));
             }
@@ -58,23 +79,43 @@ pub fn run() {
             secrets::secret_set,
             secrets::secret_has,
             secrets::secret_delete,
+            geo::geo_locate,
             glass::glass_start,
             glass::glass_stop,
             glass::glass_set_fps,
-            geo::geo_locate,
+            glass::glass_ack,
+            glass::glass_stats,
+            glass::glass_full_frame,
+            autostart::autostart_get,
+            autostart::autostart_set,
+            providers::ai_usage::claude_account,
+            providers::ai_usage::claude_sign_in,
             providers::media::media_artwork,
             providers::media::media_control,
             providers::media::media_set_sources,
             controls::system_action,
             controls::system_open,
             controls::wallpaper_current,
+            controls::wallpaper_gallery,
+            controls::wallpaper_apply,
             online::online_fetch,
+            stats::app_stats,
+            previews::app_windows,
+            previews::preview_show,
+            previews::preview_hide,
+            previews::window_focus,
+            previews::window_close,
+            launcher::launcher_hotkey,
+            diagnostics::log_frontend,
+            diagnostics::diagnostics_open_logs,
+            diagnostics::diagnostics_last_crash,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Open Dock");
+        .expect("error while building Glint");
 
     app.run(|_, event| {
         if let RunEvent::Exit = event {
+            log::info!("Glint exiting");
             shell::cleanup();
         }
     });

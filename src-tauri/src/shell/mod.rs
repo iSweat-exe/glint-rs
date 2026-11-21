@@ -31,8 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::win;
 
 /// A rounded rectangle the UI wants to be visible and clickable, in CSS pixels.
-/// `bottom` is measured from the bottom edge of the window so it stays valid
-/// while the window grows (gallery open) or shrinks (bar only).
+/// `bottom` is measured from the bottom edge of the window.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct ShapeRect {
     pub x: f64,
@@ -53,10 +52,8 @@ pub enum Edge {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShapeRequest {
-    /// Gallery / overlay open: window covers the whole monitor above the dock line.
+    /// Gallery / panel / menu open: the dock must not hide or change screens.
     pub expanded: bool,
-    /// Height of the window in bar mode (CSS px).
-    pub strip_height: f64,
     /// Screen edge the dock sits on: "bottom" (default) or "top".
     #[serde(default)]
     pub edge: Edge,
@@ -83,7 +80,7 @@ struct State {
     hide_gen: u64,
     shown: bool,
     marker: PathBuf,
-    glass: Option<GlassTarget>,
+    geometry: Option<DockGeometry>,
     /// Monitor the dock lives on (0 = primary). Changes like the macOS Dock:
     /// push the cursor against the bottom edge of another screen.
     monitor: isize,
@@ -100,12 +97,12 @@ const SUMMON_EDGE: i32 = 2;
 /// Length of the UI's slide-down before the window jumps screens.
 const SLIDE_OUT: Duration = Duration::from_millis(190);
 
-/// Where the dock pill is on screen, for the Liquid Glass capture (physical px).
+/// Where the dock pill is on screen, for auto-hide and the glass backdrop (physical px).
 #[derive(Clone, Copy, Debug)]
-pub struct GlassTarget {
+pub struct DockGeometry {
     /// Dock pill, screen coordinates.
     pub dock: RECT,
-    /// Every glass surface (dock, gallery, popovers): what the capture must cover.
+    /// Every glass surface (dock, gallery, popovers): what the backdrop capture must cover.
     pub bounds: RECT,
     pub edge: Edge,
     /// Window client origin, screen coordinates.
@@ -118,6 +115,14 @@ static HWND_RAW: AtomicIsize = AtomicIsize::new(0);
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static CLEANED: AtomicBool = AtomicBool::new(false);
+/// The taskbar marker, outside `STATE` so cleanup never needs its lock.
+static MARKER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Dock geometry for the backdrop capture; `None` while hidden (window over it, not shown yet).
+pub fn glass_target() -> Option<DockGeometry> {
+    let s = state().lock();
+    if s.hidden || !s.shown { None } else { s.geometry }
+}
 
 fn state() -> &'static Mutex<State> {
     STATE.get_or_init(|| Mutex::new(State::default()))
@@ -125,12 +130,6 @@ fn state() -> &'static Mutex<State> {
 
 pub fn dock() -> HWND {
     win::hwnd(HWND_RAW.load(Ordering::SeqCst))
-}
-
-/// Dock geometry for the glass capture; `None` while hidden (window over it, not shown yet).
-pub fn glass_target() -> Option<GlassTarget> {
-    let s = state().lock();
-    if s.hidden || !s.shown { None } else { s.glass }
 }
 
 /// Called once from `setup`, on the UI thread.
@@ -145,7 +144,11 @@ pub fn init(app: &AppHandle, window: &WebviewWindow) {
         .map(|d| taskbar::marker_path(&d))
         .unwrap_or_else(|_| PathBuf::from("taskbar-restore.json"));
     // Crash recovery: a marker left behind means a previous run died with the taskbar hidden.
+    if marker.exists() {
+        log::warn!("shell: the last run ended with the taskbar hidden, restoring it");
+    }
     taskbar::restore(&marker);
+    let _ = MARKER.set(marker.clone());
     {
         let mut s = state().lock();
         s.marker = marker;
@@ -162,13 +165,14 @@ pub fn init(app: &AppHandle, window: &WebviewWindow) {
 
     // DWM blur-behind (SetWindowCompositionAttribute) is opt-in: it paints the
     // whole window rectangle and ignores the window region, which shows as a
-    // dark strip across the screen. The glass is drawn by the UI instead.
-    if std::env::var_os("OPENDOCK_DWM_BLUR").is_some() {
+    // dark strip across the screen. Surfaces are drawn by the UI instead.
+    if std::env::var_os("GLINT_DWM_BLUR").is_some() {
         if let Err(e) = window_vibrancy::apply_blur(window, Some((18, 18, 22, 0))) {
             log::warn!("blur unavailable: {e}");
         }
     }
 
+    crate::previews::init(app, hwnd);
     install_exit_guards();
     dodge::spawn();
     spawn_follow();
@@ -196,20 +200,23 @@ fn apply() {
 
     // Nothing is reserved: maximized windows use the whole screen and the dock
     // slides away over them. The work area still excludes a visible taskbar.
+    //
+    // The window always spans the whole work area; the region alone decides
+    // what shows and takes clicks. It used to be a strip that grew when a panel
+    // opened, but growing moves the window's top edge, and WebView2 keeps
+    // presenting its last frame anchored to the top-left until it repaints at
+    // the new size: for a few frames the dock was drawn outside the new region
+    // (it flashed away) on every panel open and close.
     let width = mon.rect.right - mon.rect.left;
-    let height = if shape.expanded {
-        mon.work.bottom - mon.work.top
-    } else {
-        (shape.strip_height * scale).round() as i32
-    };
-    let top = if shape.edge == Edge::Top { mon.work.top } else { mon.work.bottom - height };
+    let height = mon.work.bottom - mon.work.top;
+    let top = mon.work.top;
 
     let screen_rect = |r: &ShapeRect| {
         let x1 = mon.rect.left + (r.x * scale).round() as i32;
         let y2 = top + height - (r.bottom * scale).round() as i32;
         RECT { left: x1, top: y2 - (r.h * scale).round() as i32, right: x1 + (r.w * scale).round() as i32, bottom: y2 }
     };
-    let glass = shape.rects.first().map(|first| {
+    let geometry = shape.rects.first().map(|first| {
         let dock = screen_rect(first);
         let bounds = shape.rects.iter().map(screen_rect).fold(dock, |a, b| RECT {
             left: a.left.min(b.left),
@@ -217,9 +224,9 @@ fn apply() {
             right: a.right.max(b.right),
             bottom: a.bottom.max(b.bottom),
         });
-        GlassTarget { dock, bounds, edge: shape.edge, origin: (mon.rect.left, top), monitor: mon.rect, scale }
+        DockGeometry { dock, bounds, edge: shape.edge, origin: (mon.rect.left, top), monitor: mon.rect, scale }
     });
-    state().lock().glass = glass;
+    state().lock().geometry = geometry;
 
     unsafe {
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), mon.rect.left, top, width, height, SWP_NOACTIVATE);
@@ -227,8 +234,11 @@ fn apply() {
         if !shown && !hidden {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             state().lock().shown = true;
+            crate::stats::mark_visible();
         }
     }
+    // The window moved or resized: send the page a backdrop for it right away.
+    crate::glass::poke();
 }
 
 /// Extra room (CSS px) around each shape in the window region. A region is a
@@ -252,8 +262,10 @@ unsafe fn set_region(hwnd: HWND, rects: &[ShapeRect], scale: f64, win_h: i32) {
         CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
         let _ = DeleteObject(part.into());
     }
-    // The system owns the region after this call.
-    SetWindowRgn(hwnd, Some(region), true);
+    // The system owns the region once the call succeeds; on failure it is still ours.
+    if SetWindowRgn(hwnd, Some(region), true) == 0 {
+        let _ = DeleteObject(region.into());
+    }
 }
 
 /// Slides the dock away (the UI animates, then the window is hidden so it
@@ -336,22 +348,41 @@ fn spawn_follow() {
             }
             let Some(m) = win::monitor_at(pt.x, pt.y) else { continue };
             let current = if current == 0 { win::primary_monitor().map(|p| p.handle).unwrap_or(0) } else { current };
-            let pushing = if top { pt.y <= m.rect.top + SUMMON_EDGE } else { pt.y >= m.rect.bottom - 1 - SUMMON_EDGE };
-            if m.handle == current || !pushing {
-                dwell = None;
-                continue;
-            }
-            match dwell {
-                Some((h, since)) if h == m.handle => {
-                    if since.elapsed() >= SUMMON_DWELL {
-                        dwell = None;
-                        move_to(m.handle);
-                    }
-                }
-                _ => dwell = Some((m.handle, std::time::Instant::now())),
+            let pushing = pushing_edge(top, pt.y, m.rect.top, m.rect.bottom);
+            let (next, go) = summon_step(dwell, m.handle, current, pushing, std::time::Instant::now());
+            dwell = next;
+            if let Some(handle) = go {
+                log::info!("shell: moving the dock to monitor {handle:#x}");
+                move_to(handle);
             }
         }
     });
+}
+
+/// Whether the cursor (screen y) presses the dock's edge of a monitor
+/// spanning `top..bottom` (bottom exclusive).
+pub(crate) fn pushing_edge(top_edge: bool, y: i32, top: i32, bottom: i32) -> bool {
+    if top_edge { y <= top + SUMMON_EDGE } else { y >= bottom - 1 - SUMMON_EDGE }
+}
+
+/// One tick of screen following: the dwell being timed, and the monitor to
+/// move to when the cursor has pressed another screen's edge long enough.
+pub(crate) fn summon_step(
+    dwell: Option<(isize, std::time::Instant)>,
+    under_cursor: isize,
+    current: isize,
+    pushing: bool,
+    now: std::time::Instant,
+) -> (Option<(isize, std::time::Instant)>, Option<isize>) {
+    if under_cursor == current || !pushing {
+        return (None, None);
+    }
+    match dwell {
+        Some((h, since)) if h == under_cursor => {
+            if now.duration_since(since) >= SUMMON_DWELL { (None, Some(h)) } else { (dwell, None) }
+        }
+        _ => (Some((under_cursor, now)), None),
+    }
 }
 
 /// Moves the dock to another monitor with the slide-out / slide-in handshake.
@@ -395,6 +426,7 @@ unsafe extern "system" fn subclass_proc(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    crate::previews::on_message(msg, wparam, lparam);
     match msg {
         WM_MOUSEACTIVATE => {
             let interactive = state().try_lock().map(|s| s.interactive).unwrap_or(false);
@@ -427,14 +459,14 @@ pub fn cleanup() {
     if CLEANED.swap(true, Ordering::SeqCst) {
         return;
     }
-    // Stop the watchdog from re-hiding the taskbar right after we restore it.
-    let marker = STATE.get().map(|s| {
-        let mut s = s.lock();
+    // Stop the watchdog from re-hiding the taskbar right after we restore it
+    // (it also checks CLEANED). `try_lock_for`: a panic while this thread
+    // held the state must not deadlock here and leave the taskbar hidden.
+    if let Some(mut s) = STATE.get().and_then(|s| s.try_lock_for(Duration::from_millis(250))) {
         s.hide_taskbar = false;
-        s.marker.clone()
-    });
-    if let Some(m) = marker {
-        taskbar::restore(&m);
+    }
+    if let Some(m) = MARKER.get() {
+        taskbar::restore(m);
     }
 }
 
@@ -530,4 +562,66 @@ pub fn shell_info() -> ShellInfo {
 pub fn app_quit(app: AppHandle) {
     cleanup();
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    const PRIMARY: isize = 1;
+    const SECOND: isize = 2;
+    const THIRD: isize = 3;
+
+    #[test]
+    fn edge_press_bottom_and_top() {
+        // A 1080 px high screen: rows 0..1080.
+        assert!(pushing_edge(false, 1079, 0, 1080));
+        assert!(pushing_edge(false, 1077, 0, 1080));
+        assert!(!pushing_edge(false, 1070, 0, 1080));
+        assert!(pushing_edge(true, 0, 0, 1080));
+        assert!(!pushing_edge(true, 40, 0, 1080));
+        // A screen above the primary has negative coordinates.
+        assert!(pushing_edge(false, -1, -1080, 0));
+        assert!(pushing_edge(true, -1080, -1080, 0));
+    }
+
+    #[test]
+    fn dwell_then_move_to_the_other_screen() {
+        let t0 = Instant::now();
+        let (d, go) = summon_step(None, SECOND, PRIMARY, true, t0);
+        assert_eq!(go, None, "a brush against the edge does not move the dock");
+        let (d, go) = summon_step(d, SECOND, PRIMARY, true, t0 + Duration::from_millis(100));
+        assert_eq!(go, None);
+        let (d, go) = summon_step(d, SECOND, PRIMARY, true, t0 + SUMMON_DWELL);
+        assert_eq!(go, Some(SECOND));
+        assert!(d.is_none(), "the dwell resets after a move");
+    }
+
+    #[test]
+    fn leaving_the_edge_cancels_the_dwell() {
+        let t0 = Instant::now();
+        let (d, _) = summon_step(None, SECOND, PRIMARY, true, t0);
+        let (d, _) = summon_step(d, SECOND, PRIMARY, false, t0 + Duration::from_millis(150));
+        assert!(d.is_none());
+        let (d, go) = summon_step(d, SECOND, PRIMARY, true, t0 + Duration::from_millis(300));
+        assert_eq!(go, None, "the timer starts again from zero");
+        assert!(d.is_some());
+    }
+
+    #[test]
+    fn switching_screens_mid_dwell_restarts_the_timer() {
+        let t0 = Instant::now();
+        let (d, _) = summon_step(None, SECOND, PRIMARY, true, t0);
+        let (d, go) = summon_step(d, THIRD, PRIMARY, true, t0 + SUMMON_DWELL);
+        assert_eq!(go, None, "time on another screen does not count");
+        assert_eq!(d.map(|x| x.0), Some(THIRD));
+    }
+
+    #[test]
+    fn the_current_screen_never_summons() {
+        let t0 = Instant::now();
+        let (d, go) = summon_step(Some((PRIMARY, t0)), PRIMARY, PRIMARY, true, t0 + Duration::from_secs(5));
+        assert_eq!((d, go), (None, None));
+    }
 }

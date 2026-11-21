@@ -4,7 +4,7 @@
 //! A background thread looks every few seconds at whether the user is active
 //! (input in the last two minutes) and which app is in front, and adds those
 //! seconds to today's hour and to that app. Everything stays on this machine
-//! in `%LOCALAPPDATA%\OpenDock\screen-time.json` (last 35 days).
+//! in `%LOCALAPPDATA%\app.glint.dock\screen-time.json` (last 35 days).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -48,8 +48,7 @@ struct Store {
 }
 
 fn path() -> PathBuf {
-    let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
-    base.join("OpenDock").join("screen-time.json")
+    crate::migrate::local_dir().join("screen-time.json")
 }
 
 fn today() -> (String, usize) {
@@ -138,11 +137,20 @@ fn track(store: Arc<Mutex<Store>>) {
                 }
                 *day.hour_apps[hour].entry(key).or_default() += TICK.as_secs() as u32;
             }
+            let mut dropped = false;
             while s.days.len() > KEEP_DAYS {
                 let first = s.days.keys().next().cloned();
                 if let Some(k) = first {
                     s.days.remove(&k);
+                    dropped = true;
                 }
+            }
+            // Names and paths of apps no kept day mentions any more.
+            if dropped {
+                let Store { days, names, paths } = &mut *s;
+                let used: std::collections::HashSet<&String> = days.values().flat_map(|d| d.apps.keys()).collect();
+                names.retain(|k, _| used.contains(k));
+                paths.retain(|k, _| used.contains(k));
             }
         }
         ticks += 1;
@@ -202,7 +210,7 @@ impl Provider for ScreenTimeProvider {
             list.sort_by(|a, b| b.1.cmp(a.1));
             by_hour.push(Value::Array(list.into_iter().take(6).map(|(k, v)| json!({ "key": k, "seconds": v })).collect()));
         }
-        // The Screen Time panel: each of the last 7 days in full (every app,
+        // The App Usage panel: each of the last 7 days in full (every app,
         // every hour), plus the name and exe path of each app seen in them.
         let mut seen: std::collections::BTreeSet<&String> = Default::default();
         let days: Vec<Value> = last_days(7)

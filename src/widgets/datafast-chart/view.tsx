@@ -1,9 +1,13 @@
+import { useId, type ReactNode } from "react";
+import { dayAgo, lerpAt, samplePos, TipText, useChartTip } from "../../components/widget-kit/ChartTip";
 import { BarsDisc } from "../../components/widget-kit/online/logos";
 import { Delta } from "../../components/widget-kit/tiles/Tiles";
 import s from "./styles.module.css";
 
-/** Smooth orange line over a fading area, a dot on the last day. */
-function Area({ values, width, height }: { values: number[]; width: number; height: number }) {
+/** Smooth line over a fading area, a dot on the last day. */
+function Area({ values, width, height, color, unit }: { values: number[]; width: number; height: number; color: string; unit: string }) {
+  const tip = useChartTip();
+  const fill = useId();
   const max = Math.max(...values) * 1.08;
   const min = Math.min(...values) * 0.7;
   const step = width / (values.length - 1);
@@ -11,34 +15,68 @@ function Area({ values, width, height }: { values: number[]; width: number; heig
   const line = pts.map(([x, y], i) => (i ? `L${x.toFixed(1)} ${y.toFixed(1)}` : `M${x} ${y.toFixed(1)}`)).join(" ");
   const [lx, ly] = pts[pts.length - 1]!;
   return (
-    <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className={s.area} aria-hidden>
+    <>
+    {tip.node}
+    <svg
+      width="100%"
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      className={s.area}
+      aria-hidden
+      style={{ pointerEvents: "auto" }}
+      onMouseMove={(e) => {
+        const p = samplePos(e, values.length);
+        const i = Math.round(p);
+        tip.show(e, <TipText title={i === values.length - 1 ? "Today" : dayAgo(values.length - 1 - i)} value={`${Math.round(lerpAt(values, p)).toLocaleString("en-US")} ${unit}`} />);
+      }}
+      onMouseLeave={tip.hide}
+    >
       <defs>
-        <linearGradient id="df-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#ff7a3d" stopOpacity="0.45" />
-          <stop offset="1" stopColor="#ff7a3d" stopOpacity="0" />
+        <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.45" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <path d={`${line} L${width} ${height} L0 ${height}Z`} fill="url(#df-fill)" />
-      <path d={line} fill="none" stroke="#ff7a3d" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-      <circle cx={lx} cy={ly} r="2.6" fill="#ff7a3d" />
+      <path d={`${line} L${width} ${height} L0 ${height}Z`} fill={`url(#${fill})`} />
+      <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <circle cx={lx} cy={ly} r="2.6" fill={color} />
     </svg>
+    </>
   );
 }
 
-export function DataFastView({ total, delta, days }: { total: number; delta: number; days: number[] }) {
+/** 14 days as an area chart under the week's total and its change (DataFast, PostHog). */
+export function DataFastView({
+  total,
+  delta,
+  days,
+  logo = <BarsDisc size={17} />,
+  title = "Visitors",
+  unit = "visitors",
+  color = "#ff7a3d",
+}: {
+  total: number;
+  delta: number;
+  days: number[];
+  logo?: ReactNode;
+  title?: string;
+  unit?: string;
+  color?: string;
+}) {
   return (
     <div className={`surface ${s.root}`}>
       <div className={s.head}>
         <span className={s.title}>
-          <BarsDisc size={17} />
-          Visitors
+          {logo}
+          {title}
         </span>
         <span className={s.total}>
           <strong className="tnum">{total.toLocaleString("en-US")}</strong>
           <Delta value={delta} />
         </span>
       </div>
-      <Area values={days} width={180} height={24} />
+      <Area values={days} width={180} height={24} color={color} unit={unit} />
     </div>
   );
 }

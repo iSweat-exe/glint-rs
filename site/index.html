@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Before the first paint: the hero shows its non-Windows variant (landing.css .od-v-*). -->
+    <script>if (!/Windows NT/.test(navigator.userAgent)) document.documentElement.classList.add("not-win");</script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Discord paints its link card with this color; mobile browsers tint their bar. -->
+    <meta name="theme-color" content="#2A5BDF" />
+    <!-- seo -->
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

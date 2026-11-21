@@ -1,6 +1,6 @@
 /**
  * Zustand persistence adapter: a JSON file through tauri-plugin-store
- * (%APPDATA%/dev.opendock.app/layout.json), localStorage in a plain browser.
+ * (%APPDATA%/app.glint.dock/layout.json), localStorage in a plain browser.
  * Only layout data goes here — never secrets (see src-tauri/src/secrets.rs).
  */
 import { load, type Store } from "@tauri-apps/plugin-store";

@@ -17,15 +17,17 @@
 //!
 //! Logs are append-only, so files are parsed incrementally from the last offset.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::hash::Hasher;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::Provider;
@@ -90,36 +92,234 @@ pub fn model_label(id: &str) -> String {
 #[derive(Clone)]
 struct Entry {
     ts: i64,
-    model: String,
+    /// Interned: one allocation per model name, not one per response.
+    model: Arc<str>,
     tokens: u64,
-    key: String,
+    /// Hash of the message id and request id (a resumed session repeats lines).
+    key: u64,
 }
 
-#[derive(Default)]
-struct FileState {
-    offset: u64,
-    entries: Vec<Entry>,
+/// The fields of a Claude Code log line we need. Everything else (message
+/// content, tool results, inlined images) is skipped by serde without being
+/// allocated: a single line can weigh megabytes, and parsing it into a
+/// `serde_json::Value` used to build the whole tree just to read four numbers.
+#[derive(Deserialize)]
+struct LogLine {
+    timestamp: Option<String>,
+    #[serde(rename = "requestId")]
+    request_id: Option<String>,
+    message: Option<LogMessage>,
 }
 
-fn parse_line(line: &str) -> Option<Entry> {
+#[derive(Deserialize)]
+struct LogMessage {
+    id: Option<String>,
+    model: Option<String>,
+    usage: Option<LogUsage>,
+}
+
+#[derive(Deserialize)]
+struct LogUsage {
+    input_tokens: Option<u64>,
+    output_tokens: Option<u64>,
+    cache_creation_input_tokens: Option<u64>,
+    cache_read_input_tokens: Option<u64>,
+}
+
+/// One logged API response: when, which model, how many tokens, its estimated cost.
+struct Usage {
+    ts: i64,
+    key: u64,
+    model: Arc<str>,
+    tokens: u64,
+    usd: f64,
+}
+
+fn intern(model: &str) -> Arc<str> {
+    static MODELS: Mutex<Vec<Arc<str>>> = Mutex::new(Vec::new());
+    let mut models = MODELS.lock();
+    if let Some(m) = models.iter().find(|m| &***m == model) {
+        return m.clone();
+    }
+    let m: Arc<str> = Arc::from(model);
+    models.push(m.clone());
+    m
+}
+
+fn response_key(id: &str, request: &str) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    h.write(id.as_bytes());
+    h.write_u8(b':');
+    h.write(request.as_bytes());
+    h.finish()
+}
+
+fn parse_usage(line: &str) -> Option<Usage> {
     if !line.contains("\"usage\"") {
         return None;
     }
-    let v: Value = serde_json::from_str(line).ok()?;
-    let msg = v.get("message")?;
-    let u = msg.get("usage")?;
-    let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
-    let tokens = n("input_tokens") + n("output_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens");
-    if tokens == 0 {
-        return None;
-    }
-    let model = msg.get("model").and_then(Value::as_str).unwrap_or("unknown").to_string();
+    let l: LogLine = serde_json::from_str(line).ok()?;
+    let msg = l.message?;
+    let u = msg.usage?;
+    let model = msg.model.as_deref().unwrap_or("unknown");
     if model.starts_with('<') {
         return None; // synthetic messages
     }
-    let id = msg.get("id").and_then(Value::as_str).unwrap_or("");
-    let req = v.get("requestId").and_then(Value::as_str).unwrap_or("");
-    Some(Entry { ts: parse_iso(v.get("timestamp")?.as_str()?)?, model, tokens, key: format!("{id}:{req}") })
+    let (input, output) = (u.input_tokens.unwrap_or(0), u.output_tokens.unwrap_or(0));
+    let (write, read) = (u.cache_creation_input_tokens.unwrap_or(0), u.cache_read_input_tokens.unwrap_or(0));
+    let tokens = input + output + write + read;
+    if tokens == 0 {
+        return None;
+    }
+    let (pi, po, pw, pr) = price(model);
+    let usd = (input as f64 * pi + output as f64 * po + write as f64 * pw + read as f64 * pr) / 1e6;
+    Some(Usage {
+        ts: parse_iso(l.timestamp.as_deref()?)?,
+        key: response_key(msg.id.as_deref().unwrap_or(""), l.request_id.as_deref().unwrap_or("")),
+        model: intern(model),
+        tokens,
+        usd,
+    })
+}
+
+/// API list prices in USD per million tokens: input, output, cache write
+/// (5-minute), cache read. From Anthropic's pricing table (cached 2026-11-03);
+/// an estimate of what the same use would cost on the API, not a bill.
+fn price(model: &str) -> (f64, f64, f64, f64) {
+    let m = model.to_lowercase();
+    let has = |k: &str| m.contains(k);
+    if has("fable-5-2") || has("mythos-5-2") {
+        (8.0, 40.0, 10.0, 0.20)
+    } else if has("fable") || has("mythos") {
+        (10.0, 50.0, 12.5, 1.0)
+    } else if has("opus-5-5") {
+        (4.0, 20.0, 5.0, 0.20)
+    } else if has("opus-5") || has("opus-4-8") || has("opus-4-7") || has("opus-4-6") || has("opus-4-5") {
+        (5.0, 25.0, 6.25, 0.50)
+    } else if has("opus") {
+        (15.0, 75.0, 18.75, 1.50)
+    } else if has("sonnet-5-5") {
+        (2.0, 10.0, 2.5, 0.10)
+    } else if has("sonnet-5") {
+        (2.0, 10.0, 2.5, 0.20)
+    } else if has("haiku-5-5") {
+        (0.10, 0.50, 0.125, 0.01)
+    } else if has("haiku-4-5") {
+        (1.0, 5.0, 1.25, 0.10)
+    } else if has("haiku") {
+        (0.80, 4.0, 1.0, 0.08)
+    } else {
+        (3.0, 15.0, 3.75, 0.30)
+    }
+}
+
+#[derive(Default)]
+struct LogFile {
+    /// Bytes already read (logs are append-only).
+    offset: u64,
+    /// This file's responses of the last `HISTORY`, for the 5-hour blocks and
+    /// weekly sums. Older ones are dropped on every poll.
+    recent: Vec<Entry>,
+}
+
+/// Everything read so far from ~/.claude/projects. It used to keep one row per
+/// response ever logged (with its own model `String`) and rebuild the totals
+/// from all of them on every poll; the totals are now kept as they are read.
+#[derive(Default)]
+struct ClaudeLogs {
+    files: HashMap<PathBuf, LogFile>,
+    /// Responses already in the cost totals: a resumed session repeats the
+    /// lines of the one it continues, in another file.
+    counted: HashSet<u64>,
+    /// Estimated USD per hour since the epoch.
+    hours: BTreeMap<i64, f64>,
+    /// Estimated USD per model id.
+    models: HashMap<Arc<str>, f64>,
+}
+
+/// Reads what was appended to the logs since the last poll.
+fn claude_logs() -> Option<MutexGuard<'static, ClaudeLogs>> {
+    static LOGS: OnceLock<Mutex<ClaudeLogs>> = OnceLock::new();
+    let root = home()?.join(".claude").join("projects");
+    if !root.is_dir() {
+        return None;
+    }
+    let mut files = Vec::new();
+    jsonl_files(&root, 3, SystemTime::UNIX_EPOCH, &mut files);
+    let mut logs = LOGS.get_or_init(Default::default).lock();
+
+    // A log that got shorter was rewritten: its lines may already be in the
+    // totals, so everything is counted again from scratch.
+    let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    if files.iter().any(|p| logs.files.get(p).is_some_and(|f| size(p) < f.offset)) {
+        *logs = ClaudeLogs::default();
+    }
+    // Deleted logs: their offset goes, what they cost stays counted.
+    let wanted: HashSet<&PathBuf> = files.iter().collect();
+    logs.files.retain(|p, _| wanted.contains(p));
+
+    let cutoff = now_ms() - HISTORY;
+    let ClaudeLogs { files: known, counted, hours, models } = &mut *logs;
+    for path in &files {
+        let state = known.entry(path.clone()).or_default();
+        let Ok(mut f) = File::open(path) else { continue };
+        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+        if len == state.offset || f.seek(SeekFrom::Start(state.offset)).is_err() {
+            continue;
+        }
+        let mut reader = BufReader::new(f);
+        let mut line = String::new();
+        let mut consumed = state.offset;
+        while let Ok(n) = reader.read_line(&mut line) {
+            if n == 0 || !line.ends_with('\n') {
+                break; // EOF or a line still being written
+            }
+            consumed += n as u64;
+            if let Some(u) = parse_usage(&line) {
+                if counted.insert(u.key) {
+                    *hours.entry(u.ts / HOUR).or_default() += u.usd;
+                    *models.entry(u.model.clone()).or_default() += u.usd;
+                }
+                if u.ts >= cutoff {
+                    state.recent.push(Entry { ts: u.ts, model: u.model, tokens: u.tokens, key: u.key });
+                }
+            }
+            line.clear();
+            // One huge line (an inlined image) must not keep its buffer for the rest of the file.
+            if line.capacity() > 1 << 20 {
+                line = String::new();
+            }
+        }
+        state.offset = consumed;
+    }
+    for f in known.values_mut() {
+        f.recent.retain(|e| e.ts >= cutoff);
+        f.recent.shrink_to_fit();
+    }
+    Some(logs)
+}
+
+/// Estimated API cost of every Claude Code response ever logged on this PC:
+/// USD per hour (the page groups hours by local day, week, month) and per model.
+fn claude_costs(logs: &ClaudeLogs) -> Value {
+    let mut models: HashMap<String, f64> = HashMap::new();
+    for (model, usd) in &logs.models {
+        *models.entry(model_label(model)).or_default() += usd;
+    }
+    let mut by_model: Vec<(String, f64)> = models.into_iter().collect();
+    by_model.sort_by(|a, b| b.1.total_cmp(&a.1));
+    json!({
+        "hours": logs.hours.iter().map(|(h, u)| json!([h, (u * 10_000.0).round() / 10_000.0])).collect::<Vec<_>>(),
+        "byModel": by_model.into_iter().map(|(name, usd)| json!({ "name": name, "usd": usd })).collect::<Vec<_>>(),
+    })
+}
+
+/// Responses of the last `HISTORY`, each once, oldest first.
+fn recent_entries(logs: &ClaudeLogs) -> Vec<Entry> {
+    let mut seen = HashSet::new();
+    let mut all: Vec<Entry> = logs.files.values().flat_map(|f| f.recent.iter()).filter(|e| seen.insert(e.key)).cloned().collect();
+    all.sort_by_key(|e| e.ts);
+    all
 }
 
 fn jsonl_files(dir: &Path, depth: usize, since: SystemTime, out: &mut Vec<PathBuf>) {
@@ -133,57 +333,6 @@ fn jsonl_files(dir: &Path, depth: usize, since: SystemTime, out: &mut Vec<PathBu
             out.push(p);
         }
     }
-}
-
-fn claude_entries() -> Option<Vec<Entry>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, FileState>>> = OnceLock::new();
-    let root = home()?.join(".claude").join("projects");
-    if !root.is_dir() {
-        return None;
-    }
-    let since = SystemTime::now() - Duration::from_millis(HISTORY as u64);
-    let mut files = Vec::new();
-    jsonl_files(&root, 3, since, &mut files);
-
-    let mut cache = CACHE.get_or_init(Default::default).lock();
-    let wanted: HashSet<&PathBuf> = files.iter().collect();
-    cache.retain(|p, _| wanted.contains(p));
-    for path in &files {
-        let state = cache.entry(path.clone()).or_default();
-        let Ok(mut f) = File::open(path) else { continue };
-        let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-        if len < state.offset {
-            *state = FileState::default(); // rewritten
-        }
-        if len == state.offset || f.seek(SeekFrom::Start(state.offset)).is_err() {
-            continue;
-        }
-        let mut reader = BufReader::new(f);
-        let mut line = String::new();
-        let mut consumed = state.offset;
-        while let Ok(n) = reader.read_line(&mut line) {
-            if n == 0 || !line.ends_with('\n') {
-                break; // EOF or a line still being written
-            }
-            consumed += n as u64;
-            if let Some(e) = parse_line(&line) {
-                state.entries.push(e);
-            }
-            line.clear();
-        }
-        state.offset = consumed;
-    }
-
-    let cutoff = now_ms() - HISTORY;
-    let mut seen = HashSet::new();
-    let mut all: Vec<Entry> = cache
-        .values()
-        .flat_map(|s| s.entries.iter())
-        .filter(|e| e.ts >= cutoff && seen.insert(e.key.clone()))
-        .cloned()
-        .collect();
-    all.sort_by_key(|e| e.ts);
-    Some(all)
 }
 
 /// 5-hour blocks: (start, end, tokens).
@@ -211,7 +360,7 @@ fn claude_summary(entries: &[Entry], now: i64) -> Value {
 
     let mut by_model: HashMap<&str, u64> = HashMap::new();
     for e in entries.iter().filter(|e| e.ts >= now - 7 * DAY) {
-        *by_model.entry(e.model.as_str()).or_default() += e.tokens;
+        *by_model.entry(&*e.model).or_default() += e.tokens;
     }
     let top = by_model.into_iter().max_by_key(|(_, t)| *t);
 
@@ -288,13 +437,34 @@ fn read_json(path: &Path) -> Option<Value> {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
 }
 
+/// Plan limits from `~/.claude.json`, parsed again only when the file changes:
+/// it holds every project's history and can weigh megabytes, and it was read
+/// and parsed in full on every poll.
+fn claude_config_limits() -> Option<Value> {
+    /// (size, modified) of the file, and what was read from it.
+    type Stamped = Option<((u64, SystemTime), Option<Value>)>;
+    static LAST: Mutex<Stamped> = Mutex::new(None);
+    let path = home()?.join(".claude.json");
+    let meta = std::fs::metadata(&path).ok()?;
+    let stamp = (meta.len(), meta.modified().ok()?);
+    if let Some((at, v)) = LAST.lock().as_ref() {
+        if *at == stamp {
+            return v.clone();
+        }
+    }
+    let v = read_json(&path).and_then(|v| limits_from_claude_config(&v));
+    *LAST.lock() = Some((stamp, v.clone()));
+    v
+}
+
 /// Plan limits from whichever local source is the most recent.
 fn claude_limits() -> Option<Value> {
+    // A status line set up before the rename still writes the old folder.
     let bridge = std::env::var_os("APPDATA")
-        .map(|d| PathBuf::from(d).join("dev.opendock.app").join("claude-limits.json"))
-        .and_then(|p| read_json(&p))
+        .map(PathBuf::from)
+        .and_then(|d| ["app.glint.dock", "dev.opendock.app"].iter().find_map(|id| read_json(&d.join(id).join("claude-limits.json"))))
         .and_then(|v| limits_from_status_line(&v));
-    let cache = home().and_then(|h| read_json(&h.join(".claude.json"))).and_then(|v| limits_from_claude_config(&v));
+    let cache = claude_config_limits();
     let at = |v: &Option<Value>| v.as_ref().and_then(|v| v["updatedAt"].as_i64()).unwrap_or(0);
     if at(&bridge) >= at(&cache) {
         bridge.or(cache)
@@ -303,15 +473,85 @@ fn claude_limits() -> Option<Value> {
     }
 }
 
+// ---------------------------------------------------------------- Claude Code account (Settings)
+
+/// Who Claude Code is signed in as on this PC, for Settings › General. Read
+/// from Claude Code's own files; no token ever leaves this function.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeAccount {
+    installed: bool,
+    signed_in: bool,
+    /// The access token is past its expiry: Claude Code renews it when it runs.
+    expired: bool,
+    name: Option<String>,
+    email: Option<String>,
+    /// "pro", "max", "team"...
+    plan: Option<String>,
+}
+
+/// Claude Code's executable: on PATH, or where its installer puts it.
+fn claude_exe() -> Option<PathBuf> {
+    let on_path = std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>());
+    let local = home().map(|h| h.join(".local").join("bin"));
+    on_path.chain(local).flat_map(|dir| ["claude.exe", "claude.cmd"].map(|n| dir.join(n))).find(|p| p.is_file())
+}
+
+/// Who is signed in to Claude Code. Without `consented` (Settings > Claude,
+/// "Allow"), the credentials file is only checked for existence, never
+/// opened: no token is read before the user agreed to it.
+#[tauri::command]
+pub fn claude_account(consented: bool) -> ClaudeAccount {
+    let now = now_ms();
+    let config = home().and_then(|h| read_json(&h.join(".claude.json")));
+    let creds_path = home().map(|h| h.join(".claude").join(".credentials.json"));
+    let creds = if consented { creds_path.as_deref().and_then(read_json) } else { None };
+    let oauth = creds.as_ref().and_then(|c| c.get("claudeAiOauth"));
+    let has_token = if consented {
+        oauth.and_then(|o| o.get("accessToken")).and_then(Value::as_str).is_some_and(|t| !t.is_empty())
+    } else {
+        creds_path.as_deref().is_some_and(Path::is_file)
+    };
+    let expired = consented && has_token && claude_code_token(now).is_err();
+    let account = config.as_ref().and_then(|c| c.get("oauthAccount"));
+    let text = |v: Option<&Value>, k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+    ClaudeAccount {
+        installed: claude_exe().is_some() || home().is_some_and(|h| h.join(".claude").is_dir()),
+        signed_in: has_token,
+        expired,
+        name: text(account, "displayName").or_else(|| text(account, "fullName")),
+        email: text(account, "emailAddress"),
+        plan: text(oauth, "subscriptionType"),
+    }
+}
+
+/// Opens Claude Code in a console window: its first run signs in, and a
+/// run with an expired sign-in renews it.
+#[tauri::command]
+pub fn claude_sign_in() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let exe = claude_exe().map(|p| p.display().to_string()).unwrap_or_else(|| "claude".into());
+    std::process::Command::new("cmd")
+        .args(["/c", "start", "Claude Code", "cmd", "/k", &exe])
+        .creation_flags(NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not open Claude Code: {e}"))
+}
+
 // ---------------------------------------------------------------- live plan usage (opt-in)
 
 /// Settings > General > "Live Claude plan usage". Off by default: only when it
-/// is on does Open Dock read Claude Code's sign-in and ask Anthropic.
+/// is on does Glint read Claude Code's sign-in and ask Anthropic.
 static LIVE: AtomicBool = AtomicBool::new(false);
 /// Last answer (or error) and when Anthropic was asked: at most every
 /// `LIVE_EVERY`, whatever the polling rate.
 static LIVE_CACHE: Mutex<Option<(i64, Result<Value, String>)>> = Mutex::new(None);
 const LIVE_EVERY: i64 = 2 * 60_000;
+/// After Anthropic answered 429 (too many requests): asking every 2 minutes
+/// would only keep the limit on.
+const LIVE_BACKOFF: i64 = 10 * 60_000;
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 
 #[tauri::command]
@@ -357,7 +597,7 @@ fn claude_code_token(now: i64) -> Result<String, String> {
 fn fetch_usage(token: &str) -> Result<Value, String> {
     use windows::core::HSTRING;
     use windows::Foundation::Uri;
-    use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage};
+    use windows::Web::Http::{HttpMethod, HttpRequestMessage};
     let err = |e: windows::core::Error| e.message().to_string();
     let uri = Uri::CreateUri(&HSTRING::from(USAGE_URL)).map_err(err)?;
     let msg = HttpRequestMessage::Create(&HttpMethod::Get().map_err(err)?, &uri).map_err(err)?;
@@ -370,7 +610,7 @@ fn fetch_usage(token: &str) -> Result<Value, String> {
     ] {
         headers.TryAppendWithoutValidation(&HSTRING::from(k), &HSTRING::from(v)).map_err(err)?;
     }
-    let client = HttpClient::new().map_err(err)?;
+    let client = crate::web::http()?;
     let resp = client
         .SendRequestAsync(&msg)
         .map_err(err)?
@@ -398,7 +638,8 @@ fn live_limits(now: i64) -> Option<Result<Value, String>> {
         return None;
     }
     if let Some((at, r)) = LIVE_CACHE.lock().as_ref() {
-        if now - at < LIVE_EVERY {
+        let limited = r.as_ref().err().is_some_and(|e| e.contains("429"));
+        if now - at < if limited { LIVE_BACKOFF } else { LIVE_EVERY } {
             return Some(r.clone());
         }
     }
@@ -411,6 +652,35 @@ fn live_limits(now: i64) -> Option<Result<Value, String>> {
 
 // ---------------------------------------------------------------- Codex
 
+/// Lines containing `needle` near the end of a file, newest first. The file is
+/// read from its end in growing chunks (256 KB, then x4, up to 8 MB) until one
+/// matches: Codex session logs can be very large, and every poll used to load
+/// up to 30 of them whole for a line that sits near the end.
+fn lines_near_end(path: &Path, needle: &str) -> Vec<String> {
+    const FIRST: u64 = 256 * 1024;
+    const MAX: u64 = 8 * 1024 * 1024;
+    let Ok(mut f) = File::open(path) else { return Vec::new() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut window = FIRST;
+    loop {
+        let start = len.saturating_sub(window);
+        let mut buf = Vec::new();
+        if f.seek(SeekFrom::Start(start)).is_err() || (&mut f).take(len - start).read_to_end(&mut buf).is_err() {
+            return Vec::new();
+        }
+        let text = String::from_utf8_lossy(&buf);
+        let mut lines = text.lines();
+        if start > 0 {
+            lines.next(); // cut in the middle
+        }
+        let found: Vec<String> = lines.rev().filter(|l| l.contains(needle)).map(str::to_string).collect();
+        if !found.is_empty() || start == 0 || window >= MAX {
+            return found;
+        }
+        window *= 4;
+    }
+}
+
 fn codex_summary() -> Option<Value> {
     let root = home()?.join(".codex").join("sessions");
     let since = SystemTime::now() - Duration::from_millis(60 * DAY as u64);
@@ -422,9 +692,8 @@ fn codex_summary() -> Option<Value> {
     dated.sort_by_key(|d| std::cmp::Reverse(d.0));
 
     for (_, path) in dated.iter().take(30) {
-        let Ok(text) = std::fs::read_to_string(path) else { continue };
-        for line in text.lines().rev().filter(|l| l.contains("\"rate_limits\"")) {
-            let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        for line in lines_near_end(path, "\"rate_limits\"") {
+            let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
             let Some(rl) = v.pointer("/payload/rate_limits").filter(|r| r.is_object()) else { continue };
             let limit = |k: &str| {
                 let l = rl.get(k)?.as_object()?;
@@ -464,8 +733,14 @@ impl Provider for AiUsageProvider {
 
     fn snapshot(&self) -> Result<Value, String> {
         let now = now_ms();
+        // The logs' lock is released before the (optional) network request below.
+        let (cost, entries) = match claude_logs() {
+            Some(logs) => (Some(claude_costs(&logs)), Some(recent_entries(&logs))),
+            None => (None, None),
+        };
         Ok(json!({
-            "claude": claude_entries().map(|e| {
+            "claudeCost": cost,
+            "claude": entries.map(|e| {
                 let mut summary = claude_summary(&e, now);
                 // Live answer first (option on), else the newest local reading.
                 let live = live_limits(now);
@@ -500,7 +775,7 @@ mod tests {
 
     #[test]
     fn five_hour_blocks() {
-        let e = |h: f64, t: u64| Entry { ts: (h * HOUR as f64) as i64, model: "m".into(), tokens: t, key: format!("{h}") };
+        let e = |h: f64, t: u64| Entry { ts: (h * HOUR as f64) as i64, model: "m".into(), tokens: t, key: (h * 1000.0) as u64 };
         // 10:20 opens a 10:00–15:00 block; 14:59 is inside; 15:30 opens 15:00–20:00.
         let b = blocks(&[e(10.33, 5), e(14.98, 7), e(15.5, 1)]);
         assert_eq!(b, vec![(10 * HOUR, 15 * HOUR, 12), (15 * HOUR, 20 * HOUR, 1)]);
@@ -558,6 +833,26 @@ mod tests {
     #[test]
     fn live_is_off_by_default() {
         assert!(live_limits(0).is_none());
+    }
+
+    /// Memory cost of reading this machine's real logs, three polls in a row:
+    /// `cargo test --lib ai_usage::tests::memory_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn memory_probe() {
+        use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let mem = || unsafe {
+            let mut m = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
+            let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut m as *mut _ as *mut PROCESS_MEMORY_COUNTERS, m.cb);
+            (m.PrivateUsage / 1_048_576, m.PeakWorkingSetSize / 1_048_576)
+        };
+        for i in 0..3 {
+            let t = std::time::Instant::now();
+            let _ = AiUsageProvider.snapshot();
+            let (private, peak) = mem();
+            println!("poll {i}: {:?}, private {private} MB, peak working set {peak} MB", t.elapsed());
+        }
     }
 
     /// Real logs of this machine: `cargo test --lib ai_usage -- --ignored --nocapture`.

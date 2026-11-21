@@ -1,15 +1,20 @@
 import { create } from "zustand";
 import type { CategoryId, PanelKind } from "../widgets/types";
+import type { AppRef } from "./layoutModel";
 
 export interface Popover {
   kind: "folder" | "tray" | "settings" | PanelKind;
   /** Dock item the popover points at. */
   anchorId: string;
+  /** The widget whose panel this is, when not the anchor's own (a widget stack's current page). */
+  widgetId?: string;
 }
 
 export interface Tip {
   label: string;
   anchorId: string;
+  /** Set for a running app: resting on it opens its window previews. */
+  app?: AppRef;
 }
 
 /** Transient UI state (never persisted). */
@@ -35,6 +40,10 @@ interface UiState {
   settingsOpen: boolean;
   /** A widget's text field has the caret (Search, Commands): the dock takes keyboard focus. */
   typing: boolean;
+  /** Dock item whose window previews are showing (the name bubble steps aside). */
+  previewFor: string | null;
+  /** Alt+Space launcher open. */
+  launcherOpen: boolean;
 
   enterEdit: (withGallery?: boolean) => void;
   exitEdit: () => void;
@@ -56,6 +65,8 @@ export const useUi = create<UiState>()((set) => ({
   menu: null,
   settingsOpen: false,
   typing: false,
+  previewFor: null,
+  launcherOpen: false,
 
   enterEdit: (withGallery = false) => set((s) => ({ editMode: true, galleryOpen: withGallery || s.galleryOpen, popover: null, tip: null, menu: null, settingsOpen: false })),
   exitEdit: () => set((s) => ({ editMode: false, galleryOpen: false, galleryClosing: s.galleryOpen || s.galleryClosing })),

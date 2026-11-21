@@ -16,11 +16,6 @@
   transition: background var(--dur-base) var(--ease);
 }
 
-/* Liquid Glass is live behind the panel: let it show through. */
-.panel:has(> canvas[data-live]) {
-  background: var(--c-panel-glass);
-}
-
 /* ---- sidebar ---- */
 .sidebar {
   display: flex;

@@ -4,6 +4,7 @@ import { isTauri, radios, type RadiosState } from "../../lib/tauri";
 import { useUi } from "../../store/ui";
 import type { WidgetProps } from "../types";
 import { QuickTogglesView, type ToggleId } from "./view";
+import { logged } from "../../lib/log";
 
 /** Browser preview has no radios: keep a local, pretend state. */
 const FAKE: RadiosState = { wifi: true, bluetooth: false, airplane: false };
@@ -16,7 +17,7 @@ export default function QuickTogglesWidget({ size }: WidgetProps) {
   useEffect(() => {
     if (!active || !isTauri) return;
     let alive = true;
-    const load = () => void radios.state().then((v) => alive && setState(v)).catch(() => {});
+    const load = () => void radios.state().then((v) => alive && setState(v)).catch(logged("radios state"));
     load();
     const t = setInterval(load, 4000);
     return () => {
@@ -39,13 +40,13 @@ export default function QuickTogglesWidget({ size }: WidgetProps) {
     radios
       .set(id, on)
       .then(setState)
-      .catch((e) => console.warn("[quick toggles]", e))
+      .catch(logged("quick toggle"))
       .finally(() => setBusy(null));
   };
 
   const settings = (uri: string) => {
     if (useUi.getState().editMode || !isTauri) return;
-    void radios.openSettings(uri).catch((e) => console.warn(e));
+    void radios.openSettings(uri).catch(logged(`open ${uri}`));
   };
 
   return <QuickTogglesView size={size} state={state} busy={busy} onToggle={toggle} onSettings={settings} />;

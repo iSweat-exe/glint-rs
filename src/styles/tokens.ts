@@ -1,3 +1,4 @@
+import type { GlassLook } from "../glass/liquid";
 /**
  * Design tokens — the single source of truth for colours, radii, shadows,
  * spacing, dock metrics and motion. `applyTokens()` turns them into CSS custom
@@ -7,7 +8,7 @@
 
 /**
  * Apple system colors, as published in the HIG (values updated June 2025 for
- * Liquid Glass). Reference values only: Apple asks apps to use the semantic
+ * Clear Glass). Reference values only: Apple asks apps to use the semantic
  * names, which is what the CSS variables below are.
  * https://developer.apple.com/design/human-interface-guidelines/color
  */
@@ -70,16 +71,41 @@ export const ACCENT_ORDER = ["blue", "purple", "pink", "red", "orange", "yellow"
 export type AccentId = keyof typeof accents;
 
 /**
- * Dock looks. The fixed ones (Black, White, Midnight) are opaque and force
- * their theme; Liquid and iOS are refractive glass and follow the theme.
+ * Dock looks. Dark and White are opaque and set the theme of the whole
+ * interface; Clear is Clear Glass (see src/glass/liquid.ts) and follows the
+ * system theme.
  */
 export const dockStyles = {
-  black: { label: "Black", material: "solid", theme: "dark" },
+  black: { label: "Dark", material: "solid", theme: "dark" },
   white: { label: "White", material: "solid", theme: "light" },
-  liquid: { label: "Liquid", material: "liquid", theme: null },
-  ios: { label: "iOS", material: "liquid", theme: null },
-  midnight: { label: "Midnight", material: "solid", theme: "dark" },
+  clear: { label: "Clear", material: "liquid", theme: null },
 } as const;
+
+/**
+ * The Clear Glass, with the article's parameters for a clear
+ * surface (its Slider: no blur, refraction 1, specular opacity 0.4,
+ * saturation 7) on a convex squircle bezel, which keeps every ray inside.
+ */
+export const clearGlass = {
+  surface: "convexSquircle",
+  bezel: 20,
+  // Refraction about as strong as the article's demos (scale ~43 px here,
+  // 55 px on its 56 px search box).
+  height: 70,
+  floor: 14,
+  ior: 1.5,
+  refraction: 1,
+  blur: 0,
+  specularOpacity: 0.4,
+  specularSaturation: 7,
+  lightAngle: Math.PI / 3,
+} as const satisfies GlassLook;
+
+/** Clear: barely tinted, so the refracted desktop reads through. */
+const clearColors: Record<Theme, Record<string, string>> = {
+  light: { "dock-tint": "rgba(255, 255, 255, 0.08)", "dock-stroke": "rgba(255, 255, 255, 0.5)", "dock-hairline": "rgba(0, 0, 0, 0.06)" },
+  dark: { "dock-tint": "rgba(0, 0, 0, 0.1)", "dock-stroke": "rgba(255, 255, 255, 0.18)", "dock-hairline": "rgba(0, 0, 0, 0.3)" },
+};
 
 export type DockStyleId = keyof typeof dockStyles;
 
@@ -93,28 +119,9 @@ const styleColors: Record<string, Record<string, string>> = {
     "popover": "rgba(30, 30, 32, 0.98)",
     "surface": "rgba(255, 255, 255, 0.06)",
   },
-  midnight: {
-    "dock-tint": "rgba(16, 21, 40, 0.96)",
-    "dock-stroke": "rgba(150, 170, 255, 0.16)",
-    "dock-hairline": "rgba(0, 0, 10, 0.55)",
-    "panel": "rgba(19, 24, 44, 0.98)",
-    "popover": "rgba(27, 33, 56, 0.98)",
-    "panel-stroke": "rgba(150, 170, 255, 0.14)",
-    "surface": "rgba(140, 160, 255, 0.08)",
-    "card": "rgba(140, 160, 255, 0.07)",
-    "fill": "rgba(120, 132, 175, 0.30)",
-    "fill-strong": "rgba(120, 132, 175, 0.42)",
-    "field": "rgba(120, 132, 175, 0.24)",
-  },
 };
 
-/** iOS: the clear glass variant, barely tinted (CSS fallback when WebGL is off). */
-const iosColors: Record<Theme, Record<string, string>> = {
-  light: { "dock-tint": "rgba(255, 255, 255, 0.34)", "dock-stroke": "rgba(255, 255, 255, 0.9)" },
-  dark: { "dock-tint": "rgba(22, 22, 26, 0.3)", "dock-stroke": "rgba(255, 255, 255, 0.22)" },
-};
-
-/** Semantic colours. Glass tints sit on top of the real DWM blur. */
+/** Semantic colours. */
 const colors: Record<string, Record<Theme, string>> = {
   "text": { light: "rgba(0, 0, 0, 0.85)", dark: "rgba(255, 255, 255, 0.85)" },
   /** Opaque label (Dock name bubble, badges): no vibrancy needed. */
@@ -139,7 +146,6 @@ const colors: Record<string, Record<Theme, string>> = {
   "dot-on": { light: "rgba(0, 0, 0, 0.72)", dark: "rgba(255, 255, 255, 0.78)" },
 
   "panel": { light: "rgba(246, 246, 248, 0.86)", dark: "rgba(34, 34, 38, 0.84)" },
-  "panel-glass": { light: "rgba(246, 246, 248, 0.22)", dark: "rgba(30, 30, 34, 0.26)" },
   "popover": { light: "rgba(250, 250, 252, 0.98)", dark: "rgba(44, 44, 48, 0.98)" },
   "panel-stroke": { light: "rgba(255, 255, 255, 0.9)", dark: "rgba(255, 255, 255, 0.12)" },
   "sidebar": { light: "rgba(255, 255, 255, 0.0)", dark: "rgba(255, 255, 255, 0.0)" },
@@ -158,7 +164,7 @@ const colors: Record<string, Record<Theme, string>> = {
   "tip-stroke": { light: "rgba(0, 0, 0, 0.1)", dark: "rgba(255, 255, 255, 0.16)" },
 };
 
-/** "White, Apple style" material: opaque surfaces instead of Liquid Glass. */
+/** "White, Apple style" material: opaque surfaces instead of translucent ones. */
 const solidColors: Record<string, Record<Theme, string>> = {
   "dock-tint": { light: "rgba(255, 255, 255, 0.97)", dark: "rgba(38, 38, 42, 0.97)" },
   "dock-stroke": { light: "rgba(255, 255, 255, 1)", dark: "rgba(255, 255, 255, 0.12)" },
@@ -255,6 +261,11 @@ export const motion = {
   spring: swiftSpring(0.4, 0.15),
   /** SwiftUI `.smooth` (0.5 s, no bounce): panels, sheets, the dock sliding. */
   springGentle: swiftSpring(0.5, 0),
+  /**
+   * Popovers and panels growing out of a dock item (and back into it). A
+   * touch of bounce so the zoom lands, short enough to reverse mid-flight.
+   */
+  springPanel: swiftSpring(0.42, 0.08),
   /** SwiftUI `.bouncy` (0.5 s, bounce 0.3): things appearing (edit badges). */
   springBouncy: swiftSpring(0.45, 0.3),
   duration: { fast: 0.15, base: 0.25, slow: 0.4 },
@@ -262,54 +273,6 @@ export const motion = {
   ease: [0.32, 0.72, 0, 1] as [number, number, number, number],
   easeCss: "cubic-bezier(0.32, 0.72, 0, 1)",
 } as const;
-
-/**
- * Liquid Glass material (CSS px; the renderer scales by devicePixelRatio).
- * Values follow Apple's "regular" glass as re-created by the open WebGL
- * studies: squircle rim, ior 1.5, light from the top-left.
- */
-export const glass = {
-  /** Width of the curved rim. */
-  bezel: 22,
-  /** Height of the slab: more = stronger lensing on the rim. */
-  thickness: 36,
-  ior: 1.5,
-  /** ior spread across the five wavelengths (rim only). */
-  chroma: 0.08,
-  /** How far beyond the edge the rim pulls content in. */
-  reach: 9,
-  /** Frost as a mip LOD: 0 = crystal clear. */
-  frost: 1.4,
-  saturation: 1.5,
-  brightness: 1.05,
-  tint: {
-    light: [1, 1, 1, 0.28] as [number, number, number, number],
-    dark: [0.06, 0.06, 0.08, 0.36] as [number, number, number, number],
-  },
-  /** Tint strengthens when the content behind fights the theme. */
-  adapt: 0.6,
-  /** Light comes from the top-left (screen space, y down). */
-  lightAngleDeg: -125,
-  specular: { light: 0.7, dark: 0.55 },
-} as const;
-
-/** Reading surfaces (gallery, folder and tray grids): more frost and tint than the dock. */
-export const readingGlass = {
-  frost: glass.frost + 1.6,
-  tint: {
-    light: [0.97, 0.97, 0.98, 0.62] as [number, number, number, number],
-    dark: [0.12, 0.12, 0.14, 0.66] as [number, number, number, number],
-  },
-};
-
-/** iOS dock style: Apple's "clear" glass, little frost and almost no tint. */
-export const clearGlass = {
-  frost: 0.35,
-  tint: {
-    light: [1, 1, 1, 0.08] as [number, number, number, number],
-    dark: [0.04, 0.04, 0.06, 0.16] as [number, number, number, number],
-  },
-};
 
 /**
  * Type. SF Pro can't be shipped (its license allows mock-ups only), so the
@@ -393,9 +356,9 @@ function looks(): string {
   // The fixed styles always force a theme, so [data-theme] beats the solid blocks.
   for (const [name, o] of Object.entries(styleColors)) out.push(`:root[data-dock-style="${name}"][data-theme] { ${vars(o)} }`);
   out.push(
-    `:root[data-dock-style="ios"] { ${vars(iosColors.light)} }`,
-    `@media (prefers-color-scheme: dark) { :root[data-dock-style="ios"]:not([data-theme="light"]) { ${vars(iosColors.dark)} } }`,
-    `:root[data-dock-style="ios"][data-theme="dark"] { ${vars(iosColors.dark)} }`,
+    `:root[data-dock-style="clear"] { ${vars(clearColors.light)} }`,
+    `@media (prefers-color-scheme: dark) { :root[data-dock-style="clear"]:not([data-theme="light"]) { ${vars(clearColors.dark)} } }`,
+    `:root[data-dock-style="clear"][data-theme="dark"] { ${vars(clearColors.dark)} }`,
   );
   return out.join("\n");
 }
@@ -414,8 +377,8 @@ function accessibility(): string {
     ].join(" ");
   const opaque = (theme: Theme) =>
     theme === "light"
-      ? "--c-dock-tint: rgb(236, 236, 238); --c-panel: rgb(246, 246, 248); --c-panel-glass: rgb(246, 246, 248); --c-popover: rgb(250, 250, 252); --c-tip: rgb(246, 246, 248);"
-      : "--c-dock-tint: rgb(40, 40, 42); --c-panel: rgb(34, 34, 36); --c-panel-glass: rgb(34, 34, 36); --c-popover: rgb(44, 44, 46); --c-tip: rgb(44, 44, 46);";
+      ? "--c-dock-tint: rgb(236, 236, 238); --c-panel: rgb(246, 246, 248); --c-popover: rgb(250, 250, 252); --c-tip: rgb(246, 246, 248);"
+      : "--c-dock-tint: rgb(40, 40, 42); --c-panel: rgb(34, 34, 36); --c-popover: rgb(44, 44, 46); --c-tip: rgb(44, 44, 46);";
   return [
     `@media (prefers-contrast: more) { :root { ${hc("light")} } }`,
     `@media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${hc("dark")} } }`,

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useUi } from "../../store/ui";
 import type { WidgetProps } from "../types";
-import { chime } from "../pomodoro/model";
 import { TimerView } from "./view";
 
 interface T {
@@ -32,7 +31,6 @@ export default function TimerWidget({ instanceId, settings }: WidgetProps) {
 
   useEffect(() => {
     if (running && ms <= 0) {
-      chime();
       put(instanceId, { endsAt: null, left: full });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

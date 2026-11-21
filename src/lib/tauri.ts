@@ -5,6 +5,7 @@
  */
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
+import { log } from "./log";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -30,7 +31,6 @@ export interface ShapeRect {
 
 export interface ShapeRequest {
   expanded: boolean;
-  stripHeight: number;
   edge: "bottom" | "top";
   rects: ShapeRect[];
 }
@@ -63,6 +63,47 @@ export const aiUsage = {
   setLive: (enabled: boolean) => invoke<void>("ai_usage_set_live", { enabled }).catch(() => {}),
 };
 
+/** Who Claude Code is signed in as on this PC (never the token). */
+export interface ClaudeAccount {
+  installed: boolean;
+  signedIn: boolean;
+  /** Claude Code renews it the next time it runs. */
+  expired: boolean;
+  name: string | null;
+  email: string | null;
+  plan: string | null;
+}
+
+export const claude = {
+  /** Without consent Glint only checks that the sign-in file exists, never opens it. */
+  account: (consented: boolean) => invoke<ClaudeAccount>("claude_account", { consented }),
+  /** Opens Claude Code in a console: signs in on first run, renews an expired sign-in. */
+  signIn: () => invoke<void>("claude_sign_in"),
+};
+
+/** What the desktop capture behind the Clear Glass really does (last ~2 s). */
+export interface GlassStats {
+  grabs: number;
+  frames: number;
+  frameKb: number;
+  grabMs: number;
+  width: number;
+  height: number;
+  backend: string;
+  /** What the capture is doing right now ("capturing", "dock hidden…", "stopped"…). */
+  phase: string;
+  /** The last error that stopped or hindered it, if any. */
+  error: string;
+}
+
+export const glassStats = () => invoke<GlassStats>("glass_stats");
+
+/** Start Glint when Windows starts (the per-user Run entry). */
+export const autostart = {
+  get: () => invoke<boolean>("autostart_get"),
+  set: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
+};
+
 export const geo = {
   /** Windows location service; coordinates rounded to ~1 km. */
   locate: () => invoke<{ lat: number; lon: number }>("geo_locate"),
@@ -74,6 +115,54 @@ export const apps = {
   defaultPins: () => invoke<PinnedApp[]>("default_pins"),
   /** Start > All apps, desktop and Store. */
   installed: () => invoke<PinnedApp[]>("installed_apps"),
+};
+
+/** What Glint costs right now (app + WebView2 processes). */
+export interface AppStats {
+  /** Launch to dock on screen; null until it has been shown. */
+  startupMs: number | null;
+  memoryBytes: number;
+  /** Share of the whole machine, averaged over one second. */
+  cpuPercent: number;
+  processes: number;
+}
+
+export const appStats = () => invoke<AppStats>("app_stats");
+
+/** A top-level window of a running app, for the hover previews. */
+export interface AppWindow {
+  hwnd: number;
+  title: string;
+  /** Visible frame size, physical px (gives the thumbnail its aspect). */
+  width: number;
+  height: number;
+  minimized: boolean;
+}
+
+/** Where a live thumbnail goes, in CSS px of the page (Rust scales). */
+export interface PreviewSlot {
+  hwnd: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export const windows = {
+  /** The app's windows, front-most first. */
+  of: (app: PinnedApp) =>
+    isTauri
+      ? invoke<AppWindow[]>("app_windows", { app })
+      : // Browser preview: two sample windows so the panel can be laid out.
+        Promise.resolve<AppWindow[]>([
+          { hwnd: 1, title: `Release notes draft — Q4 roadmap and launch checklist — ${app.name}`, width: 1920, height: 1080, minimized: false },
+          { hwnd: 2, title: app.name, width: 2560, height: 1000, minimized: false },
+        ]),
+  /** Live DWM thumbnails at these slots (replaces any shown before). */
+  showPreviews: (slots: PreviewSlot[], scale: number) => invoke<void>("preview_show", { slots, scale }).catch(() => {}),
+  hidePreviews: () => invoke<void>("preview_hide").catch(() => {}),
+  focus: (hwnd: number) => invoke<void>("window_focus", { hwnd }),
+  close: (hwnd: number) => invoke<void>("window_close", { hwnd }),
 };
 
 export interface TrayItem {
@@ -138,11 +227,23 @@ export type SystemAction =
 
 /** Shell actions and settings behind the system widgets (no-ops outside Tauri). */
 export const system = {
-  act: (action: SystemAction, value?: number) => invoke<void>("system_action", { action, value }).catch((e) => console.warn(e)),
+  act: (action: SystemAction, value?: number) => invoke<void>("system_action", { action, value }).catch((e) => log.warn(`system action ${action}`, e)),
   /** Web address or existing path. */
   open: (target: string) => invoke<void>("system_open", { target }),
   wallpaper: () => invoke<string | null>("wallpaper_current"),
+  /** Bing's pictures of the last eight days, newest first. */
+  gallery: () => invoke<BingPicture[]>("wallpaper_gallery"),
+  /** Sets one of them (0 = today) as the desktop picture. */
+  applyWallpaper: (idx: number) => invoke<void>("wallpaper_apply", { idx }),
 };
+
+export interface BingPicture {
+  idx: number;
+  title: string;
+  copyright: string;
+  thumb: string;
+  current: boolean;
+}
 
 /** Analytics and social accounts, fetched by Rust with the stored key (see online.rs). */
 export const online = {

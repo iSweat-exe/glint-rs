@@ -17,7 +17,7 @@ export function ScreenTimeView({ total, hours }: { total: number | null; hours: 
     <div className={`surface ${s.root}`}>
       <Watch />
       <div className={s.text}>
-        <span className={s.label}>Screen Time</span>
+        <span className={s.label}>App Usage</span>
         <span className={`${s.value} tnum`}>{total === null ? "—" : hm(total)}</span>
       </div>
       <div className={s.chart} aria-hidden>

@@ -1,0 +1,91 @@
+/* Glass panel over a running app holding one live thumbnail per window. */
+.panel {
+  position: absolute;
+  isolation: isolate;
+  border-radius: var(--r-card);
+  padding: 8px;
+  max-width: calc(100vw - 24px);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  gap: 6px;
+}
+
+.win {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 10px;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.win:hover {
+  background: var(--c-fill);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 16px;
+}
+
+.appIcon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  font: var(--type-caption1);
+  letter-spacing: var(--track-caption1);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Close: only on the hovered window, as on the taskbar. */
+.close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: var(--c-text-secondary);
+  opacity: 0;
+  transition:
+    opacity var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.win:hover .close,
+.close:focus-visible {
+  opacity: 1;
+}
+
+.close:hover {
+  background: var(--sys-red);
+  color: #fff;
+}
+
+/* DWM draws the live window on top of this box; the icon shows if it has nothing. */
+.thumb {
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c-fill) 60%, transparent);
+}
+
+.fallback {
+  width: 32px;
+  height: 32px;
+  opacity: 0.5;
+}

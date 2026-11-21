@@ -1,6 +1,6 @@
 /**
  * Manifests for widgets that are planned but not implemented yet. They make
- * the gallery's counts and categories realistic and show as "Bientôt".
+ * the gallery's counts and categories realistic and show as "coming soon".
  * When a folder `widgets/<id>/` exists, its real manifest replaces the entry
  * here (matching by id), so implementing one never requires editing this file.
  */
@@ -14,7 +14,8 @@ export const SIZE_UNITS: Record<SizeKey, GridSize> = {
   xlarge: { w: 5, h: 1 },
 };
 
-type Row = [name: string, category: CategoryId, size: SizeKey, icon: string, sources?: DataSourceId[]];
+/** `id` when it is not the slug of the name (a widget renamed after its id was set). */
+type Row = [name: string, category: CategoryId, size: SizeKey, icon: string, sources?: DataSourceId[], id?: string];
 
 export const slug = (name: string) =>
   name
@@ -38,8 +39,8 @@ const ROWS: Row[] = [
   ["Clock & Weather", "clocks", "small", "⛅"],
 
   // Productivity
-  ["Screen Time", "productivity", "large", "⌚"],
-  ["Pomodoro", "productivity", "large", "🍅"],
+  ["App Usage", "productivity", "large", "⌚", undefined, "screen-time"],
+  ["Focus Timer", "productivity", "large", "🍅", undefined, "pomodoro"],
   ["Timer", "productivity", "large", "⏲️"],
   ["Stopwatch", "productivity", "large", "⏱️"],
   ["Todos", "productivity", "large", "✅"],
@@ -151,8 +152,8 @@ const ROWS: Row[] = [
   ["Supabase", "online-mail", "large", "⚡"],
 ];
 
-export const CATALOG: WidgetManifest[] = ROWS.map(([name, category, size, icon, sources]) => ({
-  id: slug(name),
+export const CATALOG: WidgetManifest[] = ROWS.map(([name, category, size, icon, sources, id]) => ({
+  id: id ?? slug(name),
   name,
   category,
   icon,

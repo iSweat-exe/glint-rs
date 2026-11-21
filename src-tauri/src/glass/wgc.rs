@@ -18,6 +18,7 @@
 //! the dock is copied on the GPU and read back.
 
 use windows::core::{w, Interface};
+use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
     Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind, GraphicsCaptureItem,
     GraphicsCaptureSession,
@@ -163,6 +164,12 @@ impl DesktopCapture {
             request_borderless();
 
             let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt_device, FORMAT, 2, size)?;
+            // Each new frame wakes the capture worker at once: it sleeps while
+            // nothing changes instead of checking on a timer (less latency, no idle cost).
+            let _ = pool.FrameArrived(&TypedEventHandler::new(|_, _| {
+                super::poke();
+                Ok(())
+            }));
             let session = pool.CreateCaptureSession(&item)?;
             let _ = session.SetIsBorderRequired(false);
             let _ = session.SetIsCursorCaptureEnabled(false);

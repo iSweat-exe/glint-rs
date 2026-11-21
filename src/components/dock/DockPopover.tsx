@@ -1,30 +1,24 @@
-import { motion } from "motion/react";
-import { forwardRef, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { apps, isTauri, tray, type TrayItem } from "../../lib/tauri";
 import { useBarMetrics } from "../../lib/useBarMetrics";
 import type { FolderItem, WidgetItem } from "../../store/layoutModel";
 import { useLayout } from "../../store/layout";
-import { useUi } from "../../store/ui";
-import { motion as m, radii, readingGlass } from "../../styles/tokens";
+import { useUi, type Popover } from "../../store/ui";
+import { motion as m, radii } from "../../styles/tokens";
 import { AppImage } from "./AppIcon";
 import { CalendarPanel } from "./CalendarPanel";
 import { ScreenTimePanel } from "./ScreenTimePanel";
-import { ClockPanel, MediaPanel, SystemPanel, WeatherPanel } from "./panels";
+import { ClockPanel, MediaPanel, SystemPanel, WallpaperPanel, WeatherPanel } from "./panels";
+import { AiPanel } from "./panels/AiPanel";
+import { OsuPanel } from "../widget-kit/osu/OsuPanel";
 import { PANEL_KINDS, type PanelKind } from "../../widgets/types";
 import { GlassLayer } from "./GlassLayer";
 import { WidgetSettings } from "./WidgetSettings";
 import s from "./Popover.module.css";
+import { log, logged } from "../../lib/log";
 
 const EDGE_GAP = 12;
-
-/** The calendar is a large reading surface: frostier, more tinted glass than a folder grid. */
-const CALENDAR_GLASS = {
-  frost: readingGlass.frost + 1.2,
-  tint: {
-    light: [0.97, 0.97, 0.98, 0.74] as [number, number, number, number],
-    dark: [0.1, 0.1, 0.12, 0.78] as [number, number, number, number],
-  },
-};
 
 /** Sample tray used in the browser preview (no shell to ask). */
 const BROWSER_TRAY: TrayItem[] = ["OneDrive", "Discord", "Steam", "NVIDIA", "Spotify", "Telegram"].map((name) => ({
@@ -33,69 +27,117 @@ const BROWSER_TRAY: TrayItem[] = ["OneDrive", "Discord", "Steam", "NVIDIA", "Spo
   icon: null,
 }));
 
+/** Scale the popover grows from (and shrinks back to), at the item it belongs to. */
+const ORIGIN_SCALE = 0.35;
+
 /**
- * Grid that opens above (or below) a dock item: a folder's apps or the
- * system tray. Positioned from layout boxes so the window region stays exact.
+ * Grid or panel that opens above (or below) a dock item: a folder's apps, the
+ * system tray, a widget's panel. It grows out of the item that opened it and
+ * shrinks back into it; reopening mid-close reverses from where it is.
+ * Positioned from layout boxes so the window region stays exact.
+ *
+ * `onElements`: every popover currently mounted (one open, maybe one still
+ * closing), so the window region keeps a closing popover visible until its
+ * exit animation ends.
  */
-export const DockPopover = forwardRef<HTMLDivElement>(function DockPopover(_, ref) {
+export function DockPopover({ onElements }: { onElements: (els: HTMLElement[]) => void }) {
   const popover = useUi((u) => u.popover);
+  const nodes = useRef(new Set<HTMLElement>());
+  const report = useRef(onElements);
+  report.current = onElements;
+
+  const track = useCallback((n: HTMLElement, on: boolean) => {
+    if (on) nodes.current.add(n);
+    else nodes.current.delete(n);
+    report.current([...nodes.current]);
+  }, []);
+
+  return (
+    <AnimatePresence>{popover && <PopoverCard key={`${popover.kind}:${popover.anchorId}`} popover={popover} track={track} />}</AnimatePresence>
+  );
+}
+
+function PopoverCard({ popover, track }: { popover: Popover; track: (n: HTMLElement, on: boolean) => void }) {
   const items = useLayout((l) => l.items);
   const top = useLayout((l) => l.settings.position === "top");
   const bar = useBarMetrics();
   const inner = useRef<HTMLDivElement | null>(null);
-  const [left, setLeft] = useState<number | null>(null);
+  const [place, setPlace] = useState<{ left: number; originX: number } | null>(null);
 
-  const folder = popover?.kind === "folder" ? items.find((i): i is FolderItem => i.instanceId === popover.anchorId && i.kind === "folder") : undefined;
+  const folder = popover.kind === "folder" ? items.find((i): i is FolderItem => i.instanceId === popover.anchorId && i.kind === "folder") : undefined;
 
-  /** Large reading panels opened by clicking a widget (calendar, screen time). */
-  const isPanel = !!popover && (PANEL_KINDS as readonly string[]).includes(popover.kind);
-  const widget = popover?.kind === "settings" || isPanel ? items.find((i): i is WidgetItem => i.instanceId === popover.anchorId && i.kind === "widget") : undefined;
+  /** Large reading panels opened by clicking a widget (calendar, app usage). */
+  const isPanel = (PANEL_KINDS as readonly string[]).includes(popover.kind);
+  const anchor = popover.kind === "settings" || isPanel ? items.find((i): i is WidgetItem => i.instanceId === popover.anchorId && i.kind === "widget") : undefined;
+  // A widget stack page's panel reads that page's widget, not the stack.
+  const widget = anchor && isPanel && popover.widgetId ? { ...anchor, widgetId: popover.widgetId, settings: {} } : anchor;
 
-  // Folder or widget deleted while open: close.
+  // Folder or widget deleted while open: close. (Only while this card is the
+  // open one: a card still closing must not close its successor.)
+  const current = useUi((u) => u.popover === popover);
   useEffect(() => {
-    if ((popover?.kind === "folder" && !folder) || ((popover?.kind === "settings" || isPanel) && !widget)) useUi.getState().set({ popover: null });
-  }, [popover, folder, widget, isPanel]);
+    if (!current) return;
+    if ((popover.kind === "folder" && !folder) || ((popover.kind === "settings" || isPanel) && !widget)) useUi.getState().set({ popover: null });
+  }, [current, popover, folder, widget, isPanel]);
 
   useLayoutEffect(() => {
-    if (!popover || !inner.current) return;
+    if (!inner.current) return;
     const anchor = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(popover.anchorId)}"]`);
     const b = anchor?.getBoundingClientRect();
     const w = inner.current.offsetWidth;
     const center = b ? b.left + b.width / 2 : window.innerWidth / 2;
-    setLeft(Math.round(Math.max(EDGE_GAP, Math.min(window.innerWidth - w - EDGE_GAP, center - w / 2))));
+    const left = Math.round(Math.max(EDGE_GAP, Math.min(window.innerWidth - w - EDGE_GAP, center - w / 2)));
+    // The point of the popover's edge right over the item: it grows from there.
+    const originX = Math.round(Math.max(0, Math.min(w, center - left)));
+    setPlace((p) => (p && p.left === left && p.originX === originX ? p : { left, originX }));
   });
 
-  if (!popover) return null;
+  const setRef = useCallback(
+    (n: HTMLDivElement | null) => {
+      const prev = inner.current;
+      inner.current = n;
+      if (n) track(n, true);
+      else if (prev) track(prev, false);
+    },
+    [track],
+  );
+
   const offset = bar.bottom + bar.height + 10;
+  const nudge = top ? -10 : 10;
 
   return (
     <motion.div
-      key={`${popover.kind}:${popover.anchorId}`}
-      ref={(n) => {
-        inner.current = n;
-        if (typeof ref === "function") ref(n);
-        else if (ref) ref.current = n;
-      }}
+      ref={setRef}
       className={`${s.popover} ${isPanel ? s.wide : ""}`}
       data-shape-radius={isPanel ? radii.panel : radii.card}
-      style={{ left: left ?? -9999, ...(top ? { top: offset } : { bottom: offset }), transformOrigin: top ? "50% 0%" : "50% 100%" }}
-      initial={{ opacity: 0, scale: 0.94, y: top ? -8 : 8 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.96 }}
-      transition={m.springGentle}
+      data-shape-live
+      style={{
+        left: place?.left ?? -9999,
+        ...(top ? { top: offset } : { bottom: offset }),
+        transformOrigin: `${place ? `${place.originX}px` : "50%"} ${top ? "0%" : "100%"}`,
+      }}
+      initial={{ opacity: 0, scale: ORIGIN_SCALE, y: nudge }}
+      animate={{ opacity: 1, scale: 1, y: 0, transition: { ...m.springPanel, opacity: { duration: m.duration.fast, ease: "easeOut" } } }}
+      exit={{
+        opacity: 0,
+        scale: ORIGIN_SCALE,
+        y: nudge,
+        transition: { ...m.springPanel, opacity: { duration: m.duration.base, ease: "easeIn", delay: 0.05 } },
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <GlassLayer radius={isPanel ? radii.panel : radii.card} look={isPanel ? CALENDAR_GLASS : readingGlass} />
+      <GlassLayer radius={isPanel ? radii.panel : radii.card} />
       {popover.kind === "folder" && folder && <FolderGrid folder={folder} />}
       {popover.kind === "tray" && <TrayGrid />}
       {popover.kind === "settings" && widget && <WidgetSettings item={widget} />}
       {popover.kind === "calendar" && widget && <CalendarPanel item={widget} />}
-      {isPanel && widget && popover.kind !== "calendar" && <PanelBody kind={popover.kind as PanelKind} />}
+      {isPanel && widget && popover.kind !== "calendar" && <PanelBody kind={popover.kind as PanelKind} item={widget} />}
     </motion.div>
   );
-});
+}
 
-function PanelBody({ kind }: { kind: PanelKind }) {
+/** `item`: the widget that opened the panel (some panels read its settings). */
+function PanelBody({ kind, item }: { kind: PanelKind; item: WidgetItem }) {
   switch (kind) {
     case "screen-time":
       return <ScreenTimePanel />;
@@ -107,6 +149,12 @@ function PanelBody({ kind }: { kind: PanelKind }) {
       return <WeatherPanel />;
     case "system":
       return <SystemPanel />;
+    case "ai":
+      return <AiPanel />;
+    case "osu":
+      return <OsuPanel item={item} />;
+    case "wallpaper":
+      return <WallpaperPanel />;
     default:
       return null;
   }
@@ -154,7 +202,7 @@ function FolderGrid({ folder }: { folder: FolderItem }) {
               onClick={() => {
                 if (editMode) return;
                 close();
-                void apps.activate(a).catch((e) => console.warn(e));
+                void apps.activate(a).catch(logged(`launch ${a.name}`));
               }}
               badge={
                 editMode && (
@@ -179,7 +227,10 @@ function TrayGrid() {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      (isTauri ? tray.items() : Promise.resolve(BROWSER_TRAY)).then((v) => alive && setList(v)).catch(() => alive && setList([]));
+      (isTauri ? tray.items() : Promise.resolve(BROWSER_TRAY)).then((v) => alive && setList(v)).catch((e) => {
+        log.warn("tray items", e);
+        if (alive) setList([]);
+      });
     void load();
     const t = setInterval(load, 3000);
     return () => {
@@ -210,7 +261,7 @@ function TrayGrid() {
               label={t.name}
               onClick={() => {
                 close();
-                void apps.activate({ name: t.name, path: t.path }).catch((e) => console.warn(e));
+                void apps.activate({ name: t.name, path: t.path }).catch(logged(`launch ${t.name}`));
               }}
             >
               <span className={s.trayButton}>

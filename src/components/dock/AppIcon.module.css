@@ -8,12 +8,36 @@
 
 /* Box of the picture: magnification scales it from its base edge. */
 .lens {
+  position: relative;
   width: var(--app-icon);
   height: var(--app-icon);
   margin-bottom: 4px;
   display: grid;
   place-items: center;
-  will-change: transform;
+  /* No will-change: with it, Chromium rasterizes the picture once at its
+     resting size and stretches that bitmap while magnifying (blurry, pixelated
+     icons). Without it, the icon is redrawn sharp at every scale. */
+}
+
+/* Carries the attention bounce, so it adds to magnification instead of fighting it. */
+.hop {
+  display: grid;
+  place-items: center;
+}
+
+/* Attention badge: the app flashed its taskbar button and is waiting for you. */
+.badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--sys-red);
+  box-shadow:
+    0 0 0 1.5px var(--c-dock-stroke, rgba(255, 255, 255, 0.6)),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
 }
 
 .img,

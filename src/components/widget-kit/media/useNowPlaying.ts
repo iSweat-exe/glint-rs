@@ -3,25 +3,33 @@ import { getState, refreshSource } from "../../../data/store";
 import type { MediaSession } from "../../../data/types";
 import { useWidgetData, WidgetRuntimeContext } from "../../../data/useWidgetData";
 import { isTauri, media } from "../../../lib/tauri";
+import { recall, remember } from "../../../lib/lru";
 import { SAMPLE_ART } from "./sample";
+import { logged } from "../../../lib/log";
 
 export type MediaAction = "play-pause" | "next" | "previous";
 
-/** Covers are fetched once per track (keyed by artKey) and kept for the session. */
+/**
+ * Covers are fetched once per track (keyed by artKey). Only the last few are
+ * kept: each is a data URL of up to several MB, and keeping every track's
+ * cover for the session grew the page by hundreds of MB over an afternoon
+ * of music.
+ */
 const covers = new Map<string, Promise<string | null>>();
+const COVERS_MAX = 3;
 
 function useArtwork(key: string | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!key) return setUrl(null);
     if (!isTauri) return setUrl(SAMPLE_ART);
-    let p = covers.get(key);
+    let p = recall(covers, key);
     if (!p) {
       // The command returns the *current* cover: if the track changed while it
       // ran, the result isn't this key's, so don't keep it under this key.
-      p = media.artwork().catch(() => null);
+      p = media.artwork().catch(logged("media artwork", null));
       const mine = p;
-      covers.set(key, mine);
+      remember(covers, key, mine, COVERS_MAX);
       void mine.then(() => {
         const now = (getState("media").data as { session?: { artKey?: string } | null } | undefined)?.session?.artKey;
         if (now !== key && covers.get(key) === mine) covers.delete(key);

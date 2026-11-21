@@ -25,7 +25,7 @@ export function GitHubView({ size, unread, user }: { size: SizeKey; unread: numb
 
 export default function Widget({ instanceId, size, settings }: WidgetProps) {
   const user = String(settings.user ?? "").trim().replace(/^@/, "");
-  const { data, error } = useOnline<GitHubAnswer>("github", user ? { user } : null, 5 * 60_000);
+  const { data, error, retry } = useOnline<GitHubAnswer>("github", user ? { user } : null, 5 * 60_000);
   if (data?.unread === null || data?.unread === undefined) {
     return (
       <OnlineState
@@ -33,6 +33,7 @@ export default function Widget({ instanceId, size, settings }: WidgetProps) {
         logo={<GitHubDisc size={36} />}
         title="GitHub"
         error={error}
+        retry={retry}
         missing={!user ? "Add your user name in settings" : data ? "Add a token in settings" : null}
       />
     );

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use windows::core::HSTRING;
 use windows::Foundation::Uri;
 use windows::Storage::Streams::UnicodeEncoding;
-use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage, HttpStringContent};
+use windows::Web::Http::{HttpMethod, HttpRequestMessage, HttpStringContent};
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ use parking_lot::Mutex;
 
 use crate::secrets;
 
-const UA: &str = "OpenDock/0.1 (+https://github.com)";
+const UA: &str = "Glint/0.1 (+https://github.com)";
 
 fn request(method: &str, url: &str, headers: &[(&str, String)], body: Option<String>) -> Result<Value, String> {
     send(method, url, headers, body.map(|b| (b, "application/json")))
@@ -40,7 +40,7 @@ fn send(method: &str, url: &str, headers: &[(&str, String)], body: Option<(Strin
             .map_err(|e| e.to_string())?;
         msg.SetContent(&c).map_err(|e| e.to_string())?;
     }
-    let client = HttpClient::new().map_err(|e| e.to_string())?;
+    let client = crate::web::http()?;
     let res = client.SendRequestAsync(&msg).map_err(|e| e.to_string())?.get().map_err(|e| format!("request failed: {e}"))?;
     let status = res.StatusCode().map_err(|e| e.to_string())?.0;
     let text = res.Content().and_then(|c| c.ReadAsStringAsync()).map_err(|e| e.to_string())?.get().map_err(|e| e.to_string())?.to_string();
@@ -120,6 +120,25 @@ fn fetch(service: &str, p: &Value) -> Result<Value, String> {
             let ts = request("GET", &format!("https://plausible.io/api/v1/stats/timeseries?site_id={}&period=7d&metrics=visitors", enc(site)), &auth, None)?;
             Ok(json!({ "aggregate": agg, "timeseries": ts }))
         }
+        // PostHog: daily pageviews and visitors for 14 days, and the last 7
+        // days against the 7 before, in two HogQL queries.
+        "posthog" => {
+            let host = match p.get("host").and_then(Value::as_str) {
+                Some("eu") => "https://eu.posthog.com",
+                _ => "https://us.posthog.com",
+            };
+            let project = param(p, "project")?.trim();
+            if !project.chars().all(|c| c.is_ascii_digit()) {
+                return Err("the project ID is a number (PostHog > Project settings)".into());
+            }
+            let k = key("posthog.key")?;
+            let auth = [("Authorization", format!("Bearer {k}"))];
+            let url = format!("{host}/api/projects/{project}/query/");
+            let query = |sql: &str| Some(json!({ "query": { "kind": "HogQLQuery", "query": sql } }).to_string());
+            let days = request("POST", &url, &auth, query(POSTHOG_DAYS))?;
+            let totals = request("POST", &url, &auth, query(POSTHOG_TOTALS))?;
+            Ok(json!({ "days": days["results"], "totals": totals["results"][0] }))
+        }
         "dub" => {
             let k = key("dub.key")?;
             request("GET", "https://api.dub.co/analytics?event=clicks&groupBy=timeseries&interval=30d", &[("Authorization", format!("Bearer {k}"))], None)
@@ -130,6 +149,12 @@ fn fetch(service: &str, p: &Value) -> Result<Value, String> {
         _ => Err(format!("unknown service '{service}'")),
     }
 }
+
+/// Per day of the last 14: date, pageviews, unique visitors.
+const POSTHOG_DAYS: &str = "SELECT toDate(timestamp) AS day, count() AS views, count(DISTINCT person_id) AS visitors     FROM events WHERE event = '$pageview' AND timestamp >= toStartOfDay(now()) - INTERVAL 13 DAY     GROUP BY day ORDER BY day";
+
+/// Visitors and pageviews of the last 7 days, then of the 7 before.
+const POSTHOG_TOTALS: &str = "SELECT     count(DISTINCT if(timestamp >= now() - INTERVAL 7 DAY, person_id, NULL)),     count(DISTINCT if(timestamp < now() - INTERVAL 7 DAY, person_id, NULL)),     countIf(timestamp >= now() - INTERVAL 7 DAY),     countIf(timestamp < now() - INTERVAL 7 DAY)     FROM events WHERE event = '$pageview' AND timestamp >= now() - INTERVAL 14 DAY";
 
 /// The client-credentials token, kept until shortly before it expires.
 /// Keyed by the client id so a changed client in settings gets a new token.
@@ -205,5 +230,12 @@ fn osu(p: &Value) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn online_fetch(service: String, params: Value) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || fetch(&service, &params)).await.map_err(|e| e.to_string())?
+    let name = service.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || fetch(&service, &params)).await.map_err(|e| e.to_string())?;
+    if let Err(e) = &r {
+        if e != "unconfigured" {
+            log::warn!("online {name}: {}", crate::diagnostics::redact(e));
+        }
+    }
+    r
 }

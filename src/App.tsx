@@ -22,19 +22,26 @@ import { Gallery } from "./components/gallery/Gallery";
 import { NEW_PREFIX, WidgetPreview } from "./components/gallery/WidgetCard";
 import { refreshSource } from "./data/store";
 import { setWeatherLocation } from "./data/weather";
-import { devDesktop, setCaptureFps } from "./glass/source";
 import { aiUsage, apps, isTauri, listen, media, shell } from "./lib/tauri";
 import { useBarMetrics } from "./lib/useBarMetrics";
 import { useShapeSync } from "./lib/useShapeSync";
 import { usePopupLayer } from "./components/ui/popupLayer";
-import { magnifyLift, magnifyMax, useMagnifyZone } from "./lib/magnify";
+import { Welcome } from "./components/dock/Welcome";
+import { Launcher, useLauncherHotkey } from "./components/dock/Launcher";
+import { WhatsNew } from "./components/dock/WhatsNew";
+import { WindowPreview } from "./components/dock/WindowPreview";
+import { DesktopBackdrop } from "./components/dock/DesktopBackdrop";
+import { useLiquid } from "./components/dock/GlassLayer";
+import { startAttention } from "./store/attention";
+import { magnifyLift, useMagnifyMax, useMagnifyZone } from "./lib/magnify";
 import { startUpdateChecks } from "./lib/updates";
 import { useLayout } from "./store/layout";
-import { dockStyleOf, glassFpsOf, inAppsBlock, isAppsMarker } from "./store/layoutModel";
-import { startSounds } from "./lib/sounds";
+import { dockStyleOf, inAppsBlock, isAppsMarker, claudeLiveAllowed } from "./store/layoutModel";
+import { fadeOnSystemThemeChange, fadeTheme } from "./lib/themeFade";
 import { dockStyles } from "./styles/tokens";
 import { useUi } from "./store/ui";
 import { getWidget } from "./widgets/registry";
+import { logged } from "./lib/log";
 
 /** Pins used when running in a plain browser (no shell to ask). */
 const BROWSER_PINS = [
@@ -53,20 +60,24 @@ function useAppEffects() {
   const hideTaskbar = useLayout((l) => l.settings.hideNativeTaskbar);
   const followScreen = useLayout((l) => l.settings.followScreen);
   const weatherLocation = useLayout((l) => l.settings.weatherLocation);
-  const claudeLive = useLayout((l) => !!l.settings.claudeLive);
+  const claudeLive = useLayout((l) => claudeLiveAllowed(l.settings));
   const mediaSources = useLayout((l) => (l.settings.mediaSources ?? []).join("|"));
-  const glassFps = useLayout((l) => glassFpsOf(l.settings));
   const editMode = useUi((u) => u.editMode);
   const galleryOpen = useUi((u) => u.galleryOpen);
   const popoverOpen = useUi((u) => !!u.popover || !!u.menu || u.settingsOpen);
   const typing = useUi((u) => u.typing);
-  const interactive = editMode || galleryOpen || popoverOpen || typing;
+  const launcherOpen = useUi((u) => u.launcherOpen);
+  const interactive = editMode || galleryOpen || popoverOpen || typing || launcherOpen;
 
   // Theme: follow the OS unless forced (by the setting, or by a fixed dock style).
+  // Any switch after the first paint cross-fades instead of snapping.
+  const themeSet = useRef(false);
   useEffect(() => {
     const root = document.documentElement;
     const look = dockStyles[dockStyle];
     const forced = look.theme ?? (theme === "system" ? null : theme);
+    if (themeSet.current) fadeTheme();
+    themeSet.current = true;
     if (forced) root.dataset.theme = forced;
     else delete root.dataset.theme;
     root.dataset.material = look.material;
@@ -77,15 +88,15 @@ function useAppEffects() {
     document.documentElement.dataset.accent = accent;
   }, [accent]);
 
-  useEffect(() => startSounds(), []);
+  useEffect(() => fadeOnSystemThemeChange(), []);
 
-  // Liquid Glass backdrop refresh rate (the capture follows it without restarting).
-  useEffect(() => setCaptureFps(glassFps), [glassFps]);
+  useEffect(() => startAttention(), []);
+  useLauncherHotkey();
 
   // First run: pin what is installed.
   useEffect(() => {
     if (!hydrated || seeded) return;
-    const pins = isTauri ? apps.defaultPins().catch(() => []) : Promise.resolve(BROWSER_PINS);
+    const pins = isTauri ? apps.defaultPins().catch(logged("default pins", [])) : Promise.resolve(BROWSER_PINS);
     void pins.then((p) => useLayout.getState().seed(p));
   }, [hydrated, seeded]);
 
@@ -135,7 +146,7 @@ function useAppEffects() {
       // Click anywhere outside the dock, gallery or popover: close them.
       else if (focusedOnce) {
         useUi.getState().exitEdit();
-        useUi.getState().set({ popover: null, menu: null, settingsOpen: false, typing: false });
+        useUi.getState().set({ popover: null, menu: null, settingsOpen: false, typing: false, launcherOpen: false });
       }
     });
     void (async () => {
@@ -156,7 +167,8 @@ function useAppEffects() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       const ui = useUi.getState();
-      if (ui.menu || ui.popover || ui.settingsOpen) ui.set({ menu: null, popover: null, settingsOpen: false });
+      if (ui.launcherOpen) ui.set({ launcherOpen: false });
+      else if (ui.menu || ui.popover || ui.settingsOpen) ui.set({ menu: null, popover: null, settingsOpen: false });
       else ui.exitEdit();
     };
     const noMenu = (e: MouseEvent) => e.preventDefault();
@@ -177,24 +189,38 @@ function useAppEffects() {
   }, []);
 }
 
-/** Browser dev only: paints the fake desktop the glass refracts. */
-function BrowserDesktop() {
-  const host = useRef<HTMLDivElement>(null);
+/** Longest the first paint waits for the saved layout and the fonts. */
+const FIRST_PAINT_TIMEOUT = 1500;
+
+/**
+ * True once the page is in its final state: the saved layout is loaded (not
+ * the default one) and the fonts are in (no fallback-font reflow). The window
+ * is shown on the first shape, which waits for this, so the dock appears once,
+ * complete. A timeout keeps a slow disk or a missing font from holding it back.
+ */
+function useFirstPaintReady(hydrated: boolean) {
+  const [fonts, setFonts] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
   useEffect(() => {
-    const mount = () => {
-      const c = devDesktop();
-      c.className = "stage-desktop";
-      host.current?.replaceChildren(c);
+    let live = true;
+    void document.fonts?.ready.then(() => live && setFonts(true));
+    const t = setTimeout(() => setTimedOut(true), FIRST_PAINT_TIMEOUT);
+    return () => {
+      live = false;
+      clearTimeout(t);
     };
-    mount();
-    window.addEventListener("resize", mount);
-    return () => window.removeEventListener("resize", mount);
   }, []);
-  return <div ref={host} aria-hidden />;
+  const ready = timedOut || (hydrated && fonts);
+  useEffect(() => {
+    if (ready) performance.mark("glint:ready");
+  }, [ready]);
+  return ready;
 }
 
 export default function App() {
   useAppEffects();
+  const hydrated = useLayout((l) => l.hydrated);
+  const onboarded = useLayout((l) => !!l.settings.onboarded);
   const galleryOpen = useUi((u) => u.galleryOpen);
   const galleryClosing = useUi((u) => u.galleryClosing);
   const popoverOpen = useUi((u) => !!u.popover);
@@ -203,28 +229,38 @@ export default function App() {
   const edge = useLayout((l) => l.settings.position ?? "bottom");
   const [dockEl, setDockEl] = useState<HTMLDivElement | null>(null);
   const [galleryEl, setGalleryEl] = useState<HTMLDivElement | null>(null);
-  const [popoverEl, setPopoverEl] = useState<HTMLDivElement | null>(null);
+  /** Mounted popovers: the open one, plus one still playing its close. */
+  const [popoverEls, setPopoverEls] = useState<HTMLElement[]>([]);
   const [tipEl, setTipEl] = useState<HTMLDivElement | null>(null);
   const [menuEl, setMenuEl] = useState<HTMLDivElement | null>(null);
   const [settingsEl, setSettingsEl] = useState<HTMLDivElement | null>(null);
   const [zoneEl, setZoneEl] = useState<HTMLDivElement | null>(null);
+  const [launcherEl, setLauncherEl] = useState<HTMLDivElement | null>(null);
+  /** Mounted window-preview panels: the shown one, plus one fading out after a switch. */
+  const [previewEls, setPreviewEls] = useState<HTMLElement[]>([]);
+  const [whatsNewEl, setWhatsNewEl] = useState<HTMLDivElement | null>(null);
+  const ready = useFirstPaintReady(hydrated);
+  const liquid = useLiquid();
   /** An open pop-up menu (settings, panels): part of the window region while open. */
   const popupEl = usePopupLayer((p) => p.el);
   const zone = useMagnifyZone((z) => z.zone);
-  const lift = useLayout((l) => magnifyLift(magnifyMax(l.settings)));
+  const lift = magnifyLift(useMagnifyMax());
   const [sorting, setSorting] = useState(false);
   const [newDrag, setNewDrag] = useState<string | null>(null);
 
   const bar = useBarMetrics();
-  // The dock must stay first: Rust uses it for hiding and the glass capture.
-  // Magnification adds the height icons rise by to the strip, and while it runs
-  // a zone covering their reach replaces per-frame region updates.
+  // The dock must stay first: Rust uses it for auto-hide.
+  // While the dock magnifies, a zone covering the icons' reach replaces
+  // per-frame region updates. Surfaces stay in the region for as long as
+  // they are mounted, so their close animations play instead of being cut
+  // off by the region the moment they start (their refs clear on unmount).
+  const surfaces = [galleryEl, popoverEls[0] ?? null, popoverEls[1] ?? null, menuEl, settingsEl, launcherEl, previewEls[0] ?? null, previewEls[1] ?? null, whatsNewEl];
   useShapeSync(
-    [dockEl, galleryOpen ? galleryEl : null, popoverOpen ? popoverEl : null, tipEl, menuOpen ? menuEl : null, settingsOpen ? settingsEl : null, zone ? zoneEl : null, popupEl],
-    galleryOpen || galleryClosing || popoverOpen || menuOpen || settingsOpen || !!popupEl,
-    bar.reserve + TIP_ROOM + Math.ceil(lift * bar.scale),
+    [dockEl, ...surfaces, tipEl, zone ? zoneEl : null, popupEl],
+    galleryOpen || galleryClosing || popoverOpen || menuOpen || settingsOpen || !!popupEl || surfaces.some(Boolean),
     edge,
     !!zone && !!zoneEl,
+    ready,
   );
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -293,7 +329,7 @@ export default function App() {
       onDragCancel={() => onDragEnd({ active: { id: "" }, over: null } as unknown as DragEndEvent)}
     >
       <div className={isTauri ? "stage" : "stage stage-browser"}>
-        {!isTauri && <BrowserDesktop />}
+        {liquid && isTauri && <DesktopBackdrop />}
         <AnimatePresence onExitComplete={() => useUi.getState().set({ galleryClosing: false })}>
           {galleryOpen && <Gallery key="gallery" ref={setGalleryEl} />}
         </AnimatePresence>
@@ -315,8 +351,12 @@ export default function App() {
           />
         )}
         <Dock ref={setDockEl} sorting={sorting} />
-        <DockPopover ref={setPopoverEl} />
+        <DockPopover onElements={setPopoverEls} />
+        {hydrated && !onboarded && !galleryOpen && !settingsOpen && !popoverOpen && <Welcome />}
         <DockTip ref={setTipEl} />
+        <WindowPreview onElements={setPreviewEls} />
+        <WhatsNew ref={setWhatsNewEl} />
+        <Launcher ref={setLauncherEl} />
         <AnimatePresence>
           {menuOpen && <DockMenu key="menu" ref={setMenuEl} />}
           {settingsOpen && <SettingsPanel key="settings" ref={setSettingsEl} />}

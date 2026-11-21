@@ -44,9 +44,14 @@ input {
   font-feature-settings: var(--font-tabular);
 }
 
-/* Shared widget surface: the rounded card most widgets sit on. */
+/*
+ * Shared widget surface: the rounded card most widgets sit on. Widgets show
+ * live numbers (prices, counters, clocks): tabular figures keep every digit
+ * the same width, so a value ticking over never shifts or resizes its line.
+ */
 .surface {
   position: relative;
+  font-feature-settings: var(--font-tabular);
   background: var(--c-surface);
   border-radius: var(--r-item);
   box-shadow:
@@ -83,6 +88,30 @@ textarea:focus-visible,
 [role="menu"]:focus-visible,
 [tabindex="-1"]:focus-visible {
   outline: none;
+}
+
+/*
+ * Light/dark switch: for a moment every colour eases to its new value instead
+ * of snapping (see lib/themeFade.ts, which adds the class around the change).
+ * Colours only, so nothing moves; !important wins over component transitions
+ * for the ~third of a second it is on.
+ */
+.theme-fade,
+.theme-fade *,
+.theme-fade *::before,
+.theme-fade *::after {
+  transition:
+    background-color var(--theme-fade) var(--ease),
+    color var(--theme-fade) var(--ease),
+    border-color var(--theme-fade) var(--ease),
+    outline-color var(--theme-fade) var(--ease),
+    fill var(--theme-fade) var(--ease),
+    stroke var(--theme-fade) var(--ease),
+    box-shadow var(--theme-fade) var(--ease) !important;
+}
+
+:root {
+  --theme-fade: 320ms;
 }
 
 /* Reduce Motion: CSS loops stop; Motion springs are handled by <MotionConfig reducedMotion="user">. */

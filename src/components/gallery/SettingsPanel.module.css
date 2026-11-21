@@ -14,10 +14,6 @@
   box-shadow: inset 0 0 0 1px var(--c-panel-stroke);
 }
 
-.panel:has(> canvas[data-live]) {
-  background: var(--c-panel-glass);
-}
-
 /* ---- sidebar: a floating glass pane inset in the window (macOS 26) ---- */
 .sidebar {
   margin: 8px 0 8px 8px;
@@ -295,45 +291,20 @@
   background: rgba(0, 0, 0, 0.08);
 }
 
-/* Glass thumbnails: tinted slab with a bright rim and a top highlight. */
-.thumb_liquid,
-.thumb_ios {
+/* Clear: a bright rim over the wallpaper, the glass barely there. */
+.thumb_clear {
+  background:
+    radial-gradient(120% 80% at 20% 0%, rgba(255, 255, 255, 0.35), transparent 60%),
+    linear-gradient(160deg, #4f8fbf, #2c5a8a);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.28),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -8px 16px rgba(0, 0, 0, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.7),
     0 2px 8px rgba(0, 0, 0, 0.18);
 }
 
-.thumb_liquid {
-  background:
-    radial-gradient(120% 80% at 20% 0%, rgba(255, 255, 255, 0.22), transparent 60%),
-    linear-gradient(160deg, #5b6479, #2e3445);
-}
-
-.thumb_ios {
-  background:
-    radial-gradient(120% 80% at 20% 0%, rgba(255, 255, 255, 0.3), transparent 60%),
-    linear-gradient(160deg, #7f97c4, #3d5384);
-}
-
-.thumb_liquid i,
-.thumb_ios i {
-  background: rgba(255, 255, 255, 0.26);
-  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.4);
-}
-
-.thumb_midnight {
-  background:
-    radial-gradient(120% 80% at 20% 0%, rgba(140, 160, 255, 0.16), transparent 60%),
-    linear-gradient(160deg, #283152, #10142a);
-  box-shadow:
-    inset 0 0 0 0.5px rgba(150, 170, 255, 0.2),
-    0 2px 6px rgba(0, 0, 0, 0.25);
-}
-
-.thumb_midnight i {
-  background: rgba(150, 170, 255, 0.2);
+.thumb_clear i {
+  background: rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.6);
 }
 
 /* ---- accent swatches ---- */
@@ -385,7 +356,7 @@
   text-decoration: underline;
 }
 
-/* ---- Liquid Glass sliders ---- */
+/* ---- sliders ---- */
 
 .reset {
   font-size: 13px;
@@ -595,7 +566,7 @@
   width: 1px;
   height: 70%;
   margin: 0 1px;
-  background: var(--c-separator);
+  background: var(--c-surface-stroke);
 }
 
 .presetName {
@@ -613,4 +584,60 @@
   font: var(--type-subheadline);
   letter-spacing: var(--track-subheadline);
   color: var(--c-text-secondary);
+}
+
+/* Claude account: an initial in a disc, who is signed in, one button. */
+.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.avatar {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #d97757;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Claude: what "Connect" does, asked before anything is read. */
+.consent {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--c-surface-stroke);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.consentTitle {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.consentList {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--c-text-secondary);
+}
+
+.consentList li + li {
+  margin-top: 3px;
+}
+
+.consentList code {
+  font-size: 11px;
+}
+
+.consentActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
 }

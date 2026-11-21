@@ -2,7 +2,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
 import { animate, AnimatePresence, motion } from "motion/react";
 import { forwardRef, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
-import { dockPointer, magnifyExtra, magnifyMax, useMagnifyZone } from "../../lib/magnify";
+import { dockPointer, magnifyExtra, magnifyFitMax, magnifyMax, MAGNIFY_USEFUL, useMagnifyZone } from "../../lib/magnify";
 import { listen } from "../../lib/tauri";
 import { useWidgetData } from "../../data/useWidgetData";
 import { useLayout } from "../../store/layout";
@@ -158,12 +158,18 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
     }
     return { centers, runningStart, total: x };
   }, [bar0, pinned, shown.length, editMode]);
-  const extra = magnifyExtra(max);
   const rowPad = (dock.padding * 2 - dock.gap) * bar.scale;
+  // A full dock still magnifies, as much as the screen has room for: it used
+  // to switch off silently as soon as the wider bar would not fit (one more
+  // open app was enough). Only a row with no room left (it scrolls) doesn't.
+  const room = (winW - (bar.full ? 0 : 24) - rowPad) / bar.scale - base.total;
+  const fitMax = magnifyFitMax(max, room);
+  const extra = magnifyExtra(fitMax);
   const zoneWidth = bar.full ? winW : Math.ceil((base.total + extra) * bar.scale + rowPad + ZONE_SIDE * 2);
-  // Only when the magnified bar still fits: a scrolling row never magnifies.
-  const fits = (base.total + extra) * bar.scale + rowPad <= winW - (bar.full ? 0 : 24);
+  const fits = fitMax >= MAGNIFY_USEFUL;
   const magnify = max > 1 && fits && !editMode && !galleryOpen && !busy && !paused;
+  const setFit = useMagnifyZone((z) => z.setFit);
+  useEffect(() => setFit(fitMax < max ? fitMax : null), [fitMax, max, setFit]);
   const linger = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const release = () => {

@@ -7,6 +7,7 @@ import { useUi } from "../../store/ui";
 import { motion as m } from "../../styles/tokens";
 import { AppImage } from "../dock/AppIcon";
 import s from "./Gallery.module.css";
+import { log } from "../../lib/log";
 
 const BROWSER_APPS: PinnedApp[] = [
   "Calculator", "Discord", "File Explorer", "Firefox", "Notepad", "Paint", "Photos", "Settings", "Spotify", "Steam", "Telegram", "Terminal",
@@ -16,7 +17,8 @@ let cache: Promise<PinnedApp[]> | null = null;
 // A failed listing is not cached: the next opening of the page tries again.
 const loadApps = () =>
   (cache ??= isTauri
-    ? apps.installed().catch(() => {
+    ? apps.installed().catch((e) => {
+        log.warn("installed apps", e);
         cache = null;
         return [];
       })

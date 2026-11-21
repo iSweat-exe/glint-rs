@@ -11,4 +11,5 @@ export const manifest: WidgetManifest = {
   sizes: { medium: { w: 2, h: 1 }, large: { w: 3, h: 1 } },
   defaultSize: "large",
   settingsSchema: osuSettings,
+  panel: "osu",
 };

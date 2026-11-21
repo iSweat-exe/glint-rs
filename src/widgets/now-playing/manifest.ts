@@ -10,6 +10,6 @@ export const manifest: WidgetManifest = {
   sizes: { xlarge: { w: 5, h: 1 },large: { w: 3, h: 1 } },
   defaultSize: "xlarge",
   dataSources: ["media"],
-  refreshInterval: 1000,
+  refreshInterval: 5000,
   panel: "media",
 };

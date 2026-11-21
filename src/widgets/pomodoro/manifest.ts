@@ -2,7 +2,7 @@ import type { WidgetManifest } from "../types";
 
 export const manifest: WidgetManifest = {
   id: "pomodoro",
-  name: "Pomodoro",
+  name: "Focus Timer",
   category: "productivity",
   icon: "🍅",
   description: "Focus rounds and breaks you start and skip from the bar.",

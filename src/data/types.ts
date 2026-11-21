@@ -42,7 +42,7 @@ export interface ScreenTimeData {
   week: { date: string; seconds: number }[];
   /** Per local hour, the apps used in it (lower-cased exe, seconds), biggest first. */
   hourApps?: { key: string; seconds: number }[][];
-  /** The Screen Time panel: the last 7 days in full, oldest first, today last. */
+  /** The App Usage panel: the last 7 days in full, oldest first, today last. */
   days?: ScreenTimeDay[];
   /** Display name and exe path (for the icon) of every app in `days`. */
   appInfo?: Record<string, { name: string; path: string | null }>;
@@ -194,7 +194,16 @@ export interface CodexUsage {
   updatedAt: number | null;
 }
 
+/** Estimated API cost of every Claude Code response logged on this PC (list prices, not a bill). */
+export interface ClaudeCost {
+  /** [hour since the Unix epoch, USD], oldest first, hours with use only. */
+  hours: [number, number][];
+  /** All-time USD per model, biggest first. */
+  byModel: { name: string; usd: number }[];
+}
+
 export interface AiUsageData {
+  claudeCost?: ClaudeCost | null;
   claude: ClaudeUsage | null;
   codex: CodexUsage | null;
   now: number;

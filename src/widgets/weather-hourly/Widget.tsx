@@ -32,7 +32,7 @@ export const HourlyView = memo(function HourlyView({ size, data }: ViewProps) {
 });
 
 export default function Live({ size }: WidgetProps) {
-  const { data, status } = useWeather();
-  if (!data) return <WeatherEmpty status={status} compact={false} />;
+  const { data, status, error } = useWeather();
+  if (!data) return <WeatherEmpty status={status} error={error} compact={false} />;
   return <HourlyView size={size} data={data} />;
 }
