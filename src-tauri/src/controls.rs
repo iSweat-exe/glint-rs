@@ -272,7 +272,7 @@ pub async fn wallpaper_current() -> Option<String> {
 /// A small preview of the desktop picture, kept until the file changes. It
 /// used to be the whole file (up to 24 MB, ~32 MB as base64), cached here for
 /// good, cloned and sent to the page again on every poll of the widget.
-fn wallpaper_preview() -> Option<String> {
+pub(crate) fn wallpaper_preview() -> Option<String> {
     use base64::Engine;
     /// (path, size, modified) of the picture, and its preview.
     type Stamped = Option<((String, u64, SystemTime), String)>;

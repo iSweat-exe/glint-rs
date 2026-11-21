@@ -114,6 +114,28 @@ textarea:focus-visible,
   --theme-fade: 320ms;
 }
 
+/*
+ * Accent changes (a new wallpaper with "Accent from wallpaper", or another
+ * pick) cross-fade. Registering the variable as a colour is what lets it
+ * transition; it is only animated while lib/wallpaperAccent.ts sets
+ * data-accent-fade, so the rest of the time no style recalculation follows it.
+ */
+@property --c-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #007aff;
+}
+
+:root[data-accent-fade] {
+  transition: --c-accent 600ms var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-accent-fade] {
+    transition: none;
+  }
+}
+
 /* Reduce Motion: CSS loops stop; Motion springs are handled by <MotionConfig reducedMotion="user">. */
 @media (prefers-reduced-motion: reduce) {
   *,
