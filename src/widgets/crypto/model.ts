@@ -1,3 +1,4 @@
+import { number } from "../../i18n/intl";
 export interface Quote {
   price: number;
   changePct: number;
@@ -32,5 +33,5 @@ export async function fetchQuote(symbol: string): Promise<Quote> {
 
 export function formatPrice(p: number): string {
   const digits = p >= 1000 ? 2 : p >= 1 ? 3 : 6;
-  return p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits });
+  return number(p, { minimumFractionDigits: 2, maximumFractionDigits: digits });
 }

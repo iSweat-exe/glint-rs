@@ -48,7 +48,9 @@
     "createUpdaterArtifacts": true,
     "windows": {
       "nsis": {
-        "installerHooks": "./windows/hooks.nsi"
+        "installerHooks": "./windows/hooks.nsi",
+        "languages": ["English", "French", "German", "Spanish", "Italian"],
+        "displayLanguageSelector": false
       }
     }
   },

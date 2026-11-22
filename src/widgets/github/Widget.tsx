@@ -2,6 +2,7 @@ import { GitHubDisc } from "../../components/widget-kit/online/logos";
 import { OnlineState, useOnline } from "../../components/widget-kit/online/useOnline";
 import type { SizeKey, WidgetProps } from "../types";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 export interface GitHubAnswer {
   stars: number;
@@ -34,7 +35,7 @@ export default function Widget({ instanceId, size, settings }: WidgetProps) {
         title="GitHub"
         error={error}
         retry={retry}
-        missing={!user ? "Add your user name in settings" : data ? "Add a token in settings" : null}
+        missing={!user ? messages().widgets.addUser : data ? messages().widgets.addToken : null}
       />
     );
   }

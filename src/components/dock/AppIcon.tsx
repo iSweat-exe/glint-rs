@@ -7,6 +7,7 @@ import { useWantsAttention } from "../../store/attention";
 import type { AppRef } from "../../store/layoutModel";
 import { motion as m } from "../../styles/tokens";
 import s from "./AppIcon.module.css";
+import { fmt, messages } from "../../i18n";
 
 const START = "shell:start";
 /**
@@ -130,7 +131,7 @@ export const AppIcon = memo(function AppIcon({ app, running, scale }: { app: App
           <motion.span
             key="badge"
             className={s.badge}
-            aria-label={`${app.name} needs your attention`}
+            aria-label={fmt(messages().dock.needsAttention, { name: app.name })}
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             exit={{ scale: 0 }}

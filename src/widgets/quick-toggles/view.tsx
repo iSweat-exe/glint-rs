@@ -4,6 +4,7 @@ import type { RadiosState } from "../../lib/tauri";
 import { motion as m } from "../../styles/tokens";
 import type { SizeKey } from "../types";
 import s from "./styles.module.css";
+import { fmt, messages } from "../../i18n";
 
 export type ToggleId = "wifi" | "bluetooth" | "airplane";
 
@@ -98,7 +99,7 @@ function Pill({ on, disabled, label, onClick, onMore, still, children }: ButtonP
         {children}
       </B>
       <span className={s.pillDivider} />
-      <More className={s.pillMore} aria-label={`${label} settings`} title={`${label} settings`} onClick={onMore}>
+      <More className={s.pillMore} aria-label={fmt(messages().widgets.toggleSettings, { label })} title={fmt(messages().widgets.toggleSettings, { label })} onClick={onMore}>
         <Chevron />
       </More>
     </div>
@@ -135,10 +136,10 @@ export function QuickTogglesView({ size, state, busy, onToggle, onSettings, stil
       >
         <BluetoothGlyph />
       </Radio>
-      <Toggle still={still} on={false} label="Mobile Hotspot" onClick={() => onSettings("ms-settings:network-mobilehotspot")}>
+      <Toggle still={still} on={false} label={messages().widgets.hotspot} onClick={() => onSettings("ms-settings:network-mobilehotspot")}>
         <ShareGlyph />
       </Toggle>
-      <Toggle still={still} on={airplane} disabled={busy === "airplane"} label="Airplane Mode" onClick={() => onToggle("airplane", !airplane)}>
+      <Toggle still={still} on={airplane} disabled={busy === "airplane"} label={messages().widgets.airplane} onClick={() => onToggle("airplane", !airplane)}>
         <PlaneGlyph />
       </Toggle>
     </div>

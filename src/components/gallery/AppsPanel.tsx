@@ -8,6 +8,7 @@ import { motion as m } from "../../styles/tokens";
 import { AppImage } from "../dock/AppIcon";
 import s from "./Gallery.module.css";
 import { log } from "../../lib/log";
+import { fmt, messages } from "../../i18n";
 
 const BROWSER_APPS: PinnedApp[] = [
   "Calculator", "Discord", "File Explorer", "Firefox", "Notepad", "Paint", "Photos", "Settings", "Spotify", "Steam", "Telegram", "Terminal",
@@ -57,8 +58,8 @@ export function AppsPanel() {
     <div className={s.group}>
       <div className={s.dockTools}>
         <ToolCard
-          title="Folder"
-          text="Groups apps behind one icon. Drag apps onto it in edit mode."
+          title={messages().dock.folder}
+          text={messages().gallery.folderText}
           onAdd={() => addFolder()}
           glyph={
             <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
@@ -67,19 +68,19 @@ export function AppsPanel() {
           }
         />
         <ToolCard
-          title="Separator"
-          text="A thin line between groups. Drag it where you want it."
+          title={messages().dock.separator}
+          text={messages().gallery.separatorText}
           onAdd={() => addSeparator()}
           glyph={<span className={s.sepGlyph} />}
         />
       </div>
 
       <h2 className={s.groupTitle}>
-        Applications
+        {messages().gallery.applications}
         <span className={`${s.count} tnum`}>{list ? shown.length : ""}</span>
       </h2>
       {list === null ? (
-        <p className={s.emptyState}>Looking for installed apps…</p>
+        <p className={s.emptyState}>{messages().gallery.lookingApps}</p>
       ) : shown.length === 0 ? (
         <p className={s.emptyState}>No app matches “{query}”.</p>
       ) : (
@@ -97,9 +98,9 @@ export function AppsPanel() {
                   whileTap={{ scale: 0.92 }}
                   transition={m.spring}
                   onClick={() => addApp({ name: a.name, path: a.path, ...(a.match?.length ? { match: a.match } : {}) })}
-                  aria-label={`Add ${a.name} to the dock`}
+                  aria-label={fmt(messages().gallery.addToDock, { name: a.name })}
                 >
-                  {inDock ? "In dock" : "Add"}
+                  {inDock ? messages().gallery.inDock : messages().gallery.addShort}
                 </motion.button>
               </div>
             );
@@ -119,7 +120,7 @@ function ToolCard({ title, text, glyph, onAdd }: { title: string; text: string; 
         <span>{text}</span>
       </div>
       <motion.button className={s.addPill} whileTap={{ scale: 0.92 }} transition={m.spring} onClick={onAdd}>
-        Add
+        {messages().gallery.addShort}
       </motion.button>
     </div>
   );

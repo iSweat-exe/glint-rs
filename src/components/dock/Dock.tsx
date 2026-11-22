@@ -17,6 +17,7 @@ import { runningWidth, visibleOpen } from "./RunningApps";
 import { APPS_GRIP, AppsCluster } from "./AppsCluster";
 import { inAppsBlock, insertIndexAt, isAppsMarker, type AppItem, type DockItem, type FolderItem } from "../../store/layoutModel";
 import s from "./Dock.module.css";
+import { messages } from "../../i18n";
 
 export const DOCK_DROP_ID = "dock";
 
@@ -205,7 +206,7 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
 
   // Entering edit mode: say once how to arrange the dock from the keyboard.
   useEffect(() => {
-    if (editMode) announce("Editing the dock. Ctrl+Left and Right move the focused item, Delete removes it, Enter changes a widget's size. Escape when done.");
+    if (editMode) announce(messages().dock.editingHelp);
   }, [editMode]);
 
   // Roving tab stop: exactly one dock item is in the Tab order (the last one
@@ -261,7 +262,7 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
       data-shape-radius={bar.radius}
       style={{ height: bar.height, borderRadius: bar.radius, ...(top ? { top: bar.bottom } : { bottom: bar.bottom }) }}
       role="toolbar"
-      aria-label={editMode ? "Dock, editing" : "Dock"}
+      aria-label={editMode ? messages().dock.dockEditing : messages().dock.dock}
       aria-orientation="horizontal"
       data-dock-toolbar=""
       onKeyDown={onKeyDown}
@@ -319,7 +320,7 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
               exit={{ width: 0, opacity: 0 }}
               transition={m.spring}
             >
-              <button className={s.add} onClick={openGallery} aria-label="Add widgets" data-dock-key="add" tabIndex={-1}>
+              <button className={s.add} onClick={openGallery} aria-label={messages().dock.addWidgetsLabel} data-dock-key="add" tabIndex={-1}>
                 <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
                   <path d="M12 5v14M5 12h14" />
                 </svg>

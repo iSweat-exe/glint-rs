@@ -1,6 +1,7 @@
 import type { Activity } from "./model";
 import s from "./styles.module.css";
 import { FailureLine, StaleMark } from "../../components/widget-kit/Freshness";
+import { messages } from "../../i18n";
 
 const Flame = () => (
   <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden>
@@ -43,7 +44,7 @@ export function GithubView({
       <StaleMark updatedAt={updatedAt} error={activity ? error : null} />
       {!activity && (error || missingUser) ? (
         <div className={s.head}>
-          {missingUser ? <span>Set your GitHub user in settings</span> : <FailureLine service="GitHub" error={error!} onRetry={onRetry} />}
+          {missingUser ? <span>{messages().widgets.setGithubUser}</span> : <FailureLine service="GitHub" error={error!} onRetry={onRetry} />}
         </div>
       ) : null}
       <div className={s.head} hidden={!activity && !!(error || missingUser)}>
@@ -58,7 +59,7 @@ export function GithubView({
           <b className="tnum">{a.streak}</b> streak
         </span>
       </div>
-      <div className={s.grid} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }} aria-label={hint ?? "Contribution grid"}>
+      <div className={s.grid} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }} aria-label={hint ?? messages().widgets.contributionGrid}>
         {a.levels.map((l, i) => (
           <span key={i} className={s[`l${Math.max(0, Math.min(4, l))}`]} />
         ))}

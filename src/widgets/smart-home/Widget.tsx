@@ -6,7 +6,9 @@ import { RetryButton } from "../../components/widget-kit/Freshness";
 import { LogoSquare, SetupTile } from "../../components/widget-kit/tiles/Tiles";
 import { isTauri } from "../../lib/tauri";
 import type { WidgetProps } from "../types";
+import { useStrings } from "../../i18n";
 import { HomeTiles, SLOTS } from "./view";
+import { ui } from "./i18n";
 
 export const HomeLogo = ({ size = 40 }: { size?: number }) => (
   <LogoSquare background="linear-gradient(180deg, #ffb340, #ff9500)" size={size} radius={size / 4.4}>
@@ -19,16 +21,17 @@ export default function Widget({ size, settings }: WidgetProps) {
   const poll = useHomeDevices(ids.length ? ids : null);
   const devices = useHeld(poll.data?.devices);
   const [actionError, setActionError] = useState<string | null>(null);
+  const t = useStrings(ui);
 
   if (!isTauri) return <HomeTiles devices={SAMPLE.slice(0, SLOTS[size])} still />;
   // Clicking the tile opens the panel, where services are connected and devices chosen.
-  if (!ids.length) return <SetupTile logo={<HomeLogo />} title="Smart Home" hint="Click to choose devices" />;
+  if (!ids.length) return <SetupTile logo={<HomeLogo />} title={t.title} hint={t.chooseHint} />;
 
   const data = poll.data;
   if (!data || !devices) {
-    const hint = poll.error ? homeError(null, poll.error) : "Loading…";
+    const hint = poll.error ? homeError(null, poll.error) : t.loading;
     const action = poll.error && poll.error !== "unconfigured" ? <RetryButton onRetry={poll.retry} /> : undefined;
-    return <SetupTile logo={<HomeLogo />} title="Smart Home" hint={hint} detail={poll.error ?? undefined} action={action} />;
+    return <SetupTile logo={<HomeLogo />} title={t.title} hint={hint} detail={poll.error ?? undefined} action={action} />;
   }
 
   const shown = pick({ ...data, devices }, ids).slice(0, SLOTS[size]);

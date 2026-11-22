@@ -1,6 +1,8 @@
 import { memo, type ReactNode } from "react";
 import type { SizeKey } from "../../../widgets/types";
 import s from "./usage.module.css";
+import { fmt, messages } from "../../../i18n";
+import { weekday } from "../../../i18n/intl";
 
 export interface UsageRow {
   label: string;
@@ -94,12 +96,13 @@ export function tokens(n: number): string {
 export function until(at: number | null, now: number): string {
   if (!at) return "";
   const ms = at - now;
-  if (ms <= 0) return "reset";
+  if (ms <= 0) return messages().kit.reset;
   if (ms < 86_400_000) {
     const h = Math.floor(ms / 3_600_000);
     const m = Math.floor((ms % 3_600_000) / 60_000);
-    return h ? `${h}h ${m}m` : `${m}m`;
+    const t = messages().common;
+    return h ? fmt(t.hoursMinutes, { h, m }) : fmt(t.minutes, { m });
   }
   const d = new Date(at);
-  return `${d.getDate()} ${d.toLocaleDateString("en-US", { weekday: "short" })}`;
+  return `${d.getDate()} ${weekday(d)}`;
 }

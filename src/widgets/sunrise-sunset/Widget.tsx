@@ -4,6 +4,7 @@ import { WeatherCard, WeatherEmpty, minutes } from "../../components/widget-kit/
 import { useWeather } from "../../components/widget-kit/weather/useWeather";
 import type { SizeKey, WidgetProps } from "../types";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 function SunGlyph({ rising }: { rising?: boolean }) {
   return (
@@ -60,7 +61,7 @@ export const SunView = memo(function SunView({ size, data }: ViewProps) {
   return (
     <WeatherCard condition="clear" isDay={up} className={`${s.root} ${s.large}`}>
       <div className={s.side}>
-        <span className={s.label}>Sunrise</span>
+        <span className={s.label}>{messages().clock.sunrise}</span>
         <span className={s.time}>{data.sunrise}</span>
       </div>
       <div className={s.arcBox}>
@@ -73,7 +74,7 @@ export const SunView = memo(function SunView({ size, data }: ViewProps) {
         <span className={s.len}>{daylight}</span>
       </div>
       <div className={`${s.side} ${s.sideEnd}`}>
-        <span className={s.label}>Sunset</span>
+        <span className={s.label}>{messages().clock.sunset}</span>
         <span className={s.time}>{data.sunset}</span>
       </div>
     </WeatherCard>

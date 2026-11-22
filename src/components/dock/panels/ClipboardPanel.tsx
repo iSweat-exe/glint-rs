@@ -6,6 +6,8 @@ import { useWidgetData } from "../../../data/useWidgetData";
 import type { ClipboardItem } from "../../../data/types";
 import { log } from "../../../lib/log";
 import { isTauri } from "../../../lib/tauri";
+import { fmt, useStrings } from "../../../i18n";
+import { ui } from "./clipboardPanel.i18n";
 import s from "./clipboardPanel.module.css";
 
 /** How long a row says "Copied" after a click. */
@@ -20,6 +22,7 @@ export function ClipboardPanel() {
   const live = useWidgetData("clipboard", { enabled: isTauri });
   const data = isTauri ? live.data : SAMPLE;
   const now = useNow("minute").getTime();
+  const t = useStrings(ui);
   const [flash, setFlash] = useState<string | null>(null);
   // Removed rows hide at once; the next snapshot confirms it.
   const [gone, setGone] = useState<Set<string>>(new Set());
@@ -27,8 +30,8 @@ export function ClipboardPanel() {
 
   useEffect(() => {
     if (!flash) return;
-    const t = setTimeout(() => setFlash(null), FLASH);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setFlash(null), FLASH);
+    return () => clearTimeout(timer);
   }, [flash]);
 
   const run = (what: string, job: () => Promise<void>) => {
@@ -65,11 +68,11 @@ export function ClipboardPanel() {
     <div className={s.panel}>
       <header className={s.head}>
         <div>
-          <h2 className={s.title}>Clipboard</h2>
-          <p className={s.sub}>Stays on this PC</p>
+          <h2 className={s.title}>{t.title}</h2>
+          <p className={s.sub}>{t.sub}</p>
         </div>
         <button className={s.link} onClick={() => run("open settings", clipboard.openSettings)} disabled={!isTauri}>
-          Clipboard Settings…
+          {t.settings}
         </button>
       </header>
 
@@ -79,21 +82,21 @@ export function ClipboardPanel() {
             <ClipboardIcon size={20} />
           </span>
           <div>
-            <strong>Clipboard history is off</strong>
-            <p>Turn it on in Windows to see what you copy here.{pinned.length ? " Your pins still work." : ""}</p>
+            <strong>{t.offTitle}</strong>
+            <p>{fmt(t.offBody, { pins: pinned.length ? t.pinsStill : "" })}</p>
             <button className={s.turnOn} onClick={() => run("open settings", clipboard.openSettings)}>
-              Turn On in Settings
+              {t.turnOn}
             </button>
           </div>
         </div>
       )}
-      {(status === "denied" || status === "unavailable") && <p className={s.note}>Windows didn't share the clipboard history right now.</p>}
+      {(status === "denied" || status === "unavailable") && <p className={s.note}>{t.denied}</p>}
 
       <div className={s.scroll}>
-        {pinned.length > 0 && <Section title="Pinned" items={pinned} now={now} flash={flash} onUse={use} onPin={pin} onRemove={remove} />}
-        {recent.length > 0 && <Section title={pinned.length ? "Recent" : null} items={recent} now={now} flash={flash} onUse={use} onPin={pin} onRemove={remove} />}
-        {!data && <p className={s.note}>Reading the clipboard history…</p>}
-        {status === "ok" && items.length === 0 && <p className={s.note}>Copy something and it shows up here.</p>}
+        {pinned.length > 0 && <Section title={t.sectionPinned} items={pinned} now={now} flash={flash} onUse={use} onPin={pin} onRemove={remove} />}
+        {recent.length > 0 && <Section title={pinned.length ? t.recent : null} items={recent} now={now} flash={flash} onUse={use} onPin={pin} onRemove={remove} />}
+        {!data && <p className={s.note}>{t.loading}</p>}
+        {status === "ok" && items.length === 0 && <p className={s.note}>{t.empty}</p>}
       </div>
 
       {error && (
@@ -149,27 +152,28 @@ function Row({
   onPin: (i: ClipboardItem) => void;
   onRemove: (i: ClipboardItem) => void;
 }) {
+  const t = useStrings(ui);
   const label = itemLabel(item);
   // Pins keep plain text only (web content is copied again as is, from the history).
   const canPin = item.kind === "text";
   const words = item.kind === "text" || item.kind === "html";
   return (
     <li className={`${s.row} ${item.pinned ? s.isPinned : ""}`}>
-      <button className={s.main} onClick={() => onUse(item)} title="Copy again" aria-label={`Copy again: ${item.kind === "image" ? "image" : label}`}>
+      <button className={s.main} onClick={() => onUse(item)} title={t.copyAgain} aria-label={fmt(t.copyAgainWhat, { what: item.kind === "image" ? t.imageLower : label })}>
         {item.kind === "image" && item.thumb ? (
           <img className={s.thumb} src={item.thumb} alt="" draggable={false} />
         ) : (
           <span className={`${s.text} ${words && item.text.trim() ? "" : s.quiet}`}>{words ? item.text.trim() || label : label}</span>
         )}
-        <span className={s.meta}>{copied ? <span className={s.copied}>Copied</span> : item.pinned ? "Pinned" : ago(item.ts, now)}</span>
+        <span className={s.meta}>{copied ? <span className={s.copied}>{t.copied}</span> : item.pinned ? t.pinnedMeta : ago(item.ts, now)}</span>
       </button>
       <div className={s.actions}>
         {canPin && (
-          <button className={`${s.icon} ${item.pinned ? s.on : ""}`} onClick={() => onPin(item)} aria-pressed={item.pinned} aria-label={item.pinned ? "Unpin" : "Pin"} title={item.pinned ? "Unpin" : "Pin"}>
+          <button className={`${s.icon} ${item.pinned ? s.on : ""}`} onClick={() => onPin(item)} aria-pressed={item.pinned} aria-label={item.pinned ? t.unpin : t.pin} title={item.pinned ? t.unpin : t.pin}>
             <PinIcon size={14} filled={item.pinned} />
           </button>
         )}
-        <button className={s.icon} onClick={() => onRemove(item)} aria-label="Delete" title="Delete">
+        <button className={s.icon} onClick={() => onRemove(item)} aria-label={t.remove} title={t.remove}>
           <CloseIcon size={14} />
         </button>
       </div>

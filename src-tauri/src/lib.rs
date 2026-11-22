@@ -10,6 +10,7 @@ mod controls;
 mod diagnostics;
 mod geo;
 mod glass;
+mod i18n;
 mod home;
 mod online;
 mod ping;
@@ -139,6 +140,8 @@ pub fn run() {
             diagnostics::log_frontend,
             diagnostics::diagnostics_open_logs,
             diagnostics::diagnostics_last_crash,
+            i18n::i18n_system_locale,
+            i18n::i18n_set_locale,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Glint");

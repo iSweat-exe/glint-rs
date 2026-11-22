@@ -6,6 +6,8 @@ import type { RegisteredWidget } from "../../widgets/types";
 import { WidgetHost } from "../dock/WidgetHost";
 import { PlaceholderPreview } from "./PlaceholderPreview";
 import s from "./Gallery.module.css";
+import { fmt, messages } from "../../i18n";
+import { widgetName } from "../../widgets/i18n";
 import { announce } from "../../lib/a11y";
 
 export const NEW_PREFIX = "new:";
@@ -33,6 +35,7 @@ interface Props {
 
 export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
   const { implemented, manifest } = widget;
+  const name = widgetName(manifest.id);
   const [added, setAdded] = useState(0);
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: `${NEW_PREFIX}${manifest.id}`,
@@ -51,7 +54,7 @@ export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
     if (!implemented) return;
     onAdd(manifest.id);
     setAdded((n) => n + 1);
-    announce(`${manifest.name} added to the dock`);
+    announce(fmt(messages().gallery.added, { name: widgetName(manifest.id) }));
   };
 
   return (
@@ -64,7 +67,7 @@ export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
         whileTap={implemented ? { scale: 0.97 } : undefined}
         transition={m.spring}
         onClick={add}
-        title={implemented ? "Click or drag to the dock" : "Coming soon"}
+        title={implemented ? messages().gallery.clickOrDrag : messages().gallery.comingSoon}
         {...attributes}
         {...listeners}
         // After dnd-kit's attributes: a plain button for Narrator (its "draggable"
@@ -73,7 +76,7 @@ export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
         aria-roledescription={undefined}
         aria-describedby={undefined}
         aria-disabled={!implemented || undefined}
-        aria-label={implemented ? `Add ${manifest.name}` : `${manifest.name} (coming soon)`}
+        aria-label={fmt(implemented ? messages().gallery.add : messages().gallery.comingSoonName, { name })}
       >
         <WidgetPreview widget={widget} />
         <AnimatePresence>
@@ -93,7 +96,7 @@ export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
           )}
         </AnimatePresence>
       </motion.button>
-      <span className={s.label}>{manifest.name}</span>
+      <span className={s.label}>{name}</span>
     </div>
   );
 });

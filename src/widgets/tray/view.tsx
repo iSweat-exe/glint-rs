@@ -4,6 +4,7 @@ import { AppImage } from "../../components/dock/AppIcon";
 import { motion as m } from "../../styles/tokens";
 import type { SizeKey } from "../types";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 interface Props {
   size: SizeKey;
@@ -19,7 +20,7 @@ export function TrayView({ size, items, open, top, onToggle, still }: Props) {
   const Root = still ? "div" : "button";
   const shown = size === "small" ? [] : items.slice(0, 2);
   return (
-    <Root className={`surface ${s.root}`} onClick={still ? undefined : onToggle} aria-label="System tray" aria-expanded={open}>
+    <Root className={`surface ${s.root}`} onClick={still ? undefined : onToggle} aria-label={messages().widgets.systemTray} aria-expanded={open}>
       {shown.map((t, i) => (
         <span key={`${t.path}-${i}`} className={s.icon} title={t.name}>
           {t.icon ? <img src={t.icon} alt="" draggable={false} /> : <AppImage path={t.path} name={t.name} className={s.fallback} />}

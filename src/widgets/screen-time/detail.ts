@@ -1,4 +1,6 @@
 import type { ScreenTimeDay } from "../../data/types";
+import { fmt, messages } from "../../i18n";
+import { dateTime, weekday } from "../../i18n/intl";
 
 export interface AppTotal {
   key: string;
@@ -66,16 +68,17 @@ export const isOther = (key: string) => key === OTHER;
 
 /** "Today", "Yesterday", or "Monday 17". */
 export function dayLabel(iso: string, todayIso: string): string {
-  if (iso === todayIso) return "Today";
+  const t = messages().common;
+  if (iso === todayIso) return t.today;
   const d = new Date(`${iso}T12:00:00`);
   const y = new Date(`${todayIso}T12:00:00`);
   y.setDate(y.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return `${d.toLocaleDateString("en-US", { weekday: "long" })} ${d.getDate()}`;
+  if (d.toDateString() === y.toDateString()) return t.yesterday;
+  return fmt(t.dayDate, { weekday: weekday(d, "long"), day: String(d.getDate()) });
 }
 
-/** "9 AM", "12 PM". */
-export const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
+/** "9 AM", "12 PM" ("9 h", "21 Uhr"... as the language writes an hour). */
+export const hourLabel = (h: number) => dateTime(new Date(2024, 0, 1, h), { hour: "numeric" });
 
 /** Percent change from `base` to `value`, or null when there is nothing to compare with. */
 export function change(value: number, base: number): number | null {

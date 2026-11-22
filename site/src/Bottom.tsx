@@ -1,4 +1,5 @@
-import { ACCENT_NAMES, CHECKOUT, DOWNLOAD, FAQS, ISSUES, LOOK_ITEMS, PLAN, PRICE, RELEASES, STYLES, VERSION } from "./data";
+import { CHECKOUT, DOWNLOAD, ISSUES, LOOK_ITEMS, PLAN_FREE, RELEASES, STYLES } from "./data";
+import { useSite } from "./i18n/react";
 import { sendLink, type Platform } from "./hooks";
 import { AppTile, Check, DownloadIco, Ico, Spark, TagIco } from "./icons";
 import { Media } from "./Top";
@@ -12,34 +13,36 @@ import { ACCENT_ORDER, accents, dockStyles } from "../../src/styles/tokens";
 
 export function Launcher({ mobile }: { mobile: boolean }) {
   const keys = usePressKeys();
+  const { t, f } = useSite();
+  const l = t.launcher;
   return (
     <section id="launcher" aria-labelledby="launcher-title" className="od-white od-sec">
       <div className="od-wrap">
         <div className="od-center">
-          <div aria-label="Keyboard shortcut: Alt plus Space" role="img" className="od-keys" ref={keys}>
+          <div aria-label={l.keys} role="img" className="od-keys" ref={keys}>
             <kbd className="od-key od-key-alt" data-key="alt">
-              Alt
+              {l.alt}
             </kbd>
             <span aria-hidden="true" style={{ fontSize: mobile ? 24 : 28, fontWeight: 300, color: "#86868B" }}>
               +
             </span>
             <kbd className="od-key od-key-space" data-key="space">
-              Space
+              {l.space}
             </kbd>
           </div>
           <Reveal className="od-center">
             <h2 id="launcher-title" className="od-h2" style={{ maxWidth: "13ch" }}>
-              Any app. Two keys away.
+              {l.title}
             </h2>
             <p className="od-lead" style={{ maxWidth: "40ch" }}>
-              Press Alt + Space, type a few letters, hit Enter. The launcher opens in the same glass as the dock{mobile ? "." : ", and gets out of the way just as fast."}
+              {mobile ? l.lead : l.leadLong}
             </p>
           </Reveal>
         </div>
 
         <div style={{ marginTop: mobile ? 36 : "clamp(48px, 6vw, 72px)", display: "flex", flexWrap: "wrap", alignItems: "stretch", gap: mobile ? 16 : 24 }}>
           <div style={{ flex: "1 1 340px", minWidth: 0, display: "flex", flexDirection: "column", gap: mobile ? 12 : 14 }}>
-            <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Try it. Type “ca” or “te”.</p>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{l.tryIt}</p>
             {/* Opens like the real launcher: a slight scale up from where it sits, no slide. */}
             <motion.div
               style={{ flex: 1, display: "flex", flexDirection: "column" }}
@@ -53,8 +56,8 @@ export function Launcher({ mobile }: { mobile: boolean }) {
           </div>
           <Media
             file="launcher.mp4"
-            caption={mobile ? "16:10 loop · no sound" : "The real launcher, in glass · 16:10 loop · no sound"}
-            label="Placeholder for launcher.mp4: the Alt + Space launcher opening and launching an app"
+            caption={mobile ? t.media.loop : l.caption}
+            label={f(t.media.placeholder, { file: "launcher.mp4", alt: l.mediaAlt })}
             ratio={mobile ? "16 / 10" : undefined}
             style={{ flex: "1.6 1 460px", minWidth: 0, minHeight: mobile ? undefined : 320 }}
           />
@@ -74,6 +77,8 @@ export function Personalize({ mobile }: { mobile: boolean }) {
   const fg = light ? "#0D1B3E" : "#F4F5F9";
   const sub = light ? "#5E5E63" : "#A1A1A6";
   const accentHex = accents[look.accent][look.theme];
+  const { t, f } = useSite();
+  const p = t.personalize;
   const segOn = (on: boolean, isLightBtn: boolean) =>
     on ? { background: isLightBtn ? "#FFFFFF" : "#34467A", boxShadow: isLightBtn ? "0 1px 3px rgba(0,0,0,0.12)" : "0 1px 3px rgba(0,0,0,0.4)" } : undefined;
 
@@ -81,33 +86,33 @@ export function Personalize({ mobile }: { mobile: boolean }) {
     <section id="personalize" aria-labelledby="personalize-title" className="od-dark od-sec">
       <div className="od-wrap">
         <Reveal className="od-center od-center-m">
-          <p className="od-eyebrow">Personalize</p>
+          <p className="od-eyebrow">{p.eyebrow}</p>
           <h2 id="personalize-title" className="od-h2" style={{ maxWidth: "13ch" }}>
-            Make it yours in seconds.
+            {p.title}
           </h2>
           <p className="od-lead" style={{ maxWidth: "44ch" }}>
-            Three styles. Light and dark that fade into each other. Your accent color, everywhere.{mobile ? "" : " Drag widgets in from the gallery, and that's it."}
+            {mobile ? p.lead : p.leadLong}
           </p>
         </Reveal>
 
         <div className="od-pstage" style={{ background: bg, color: fg, marginTop: mobile ? 32 : undefined }}>
           <div className="od-pbar">
-            <div role="group" aria-label="Appearance" className="od-seg" style={{ background: light ? "#E3E3E8" : "#22325C", opacity: forced ? 0.5 : 1 }}>
+            <div role="group" aria-label={p.appearance} className="od-seg" style={{ background: light ? "#E3E3E8" : "#22325C", opacity: forced ? 0.5 : 1 }}>
               <button type="button" aria-pressed={light} disabled={forced} onClick={() => setLook({ theme: "light" })} style={segOn(light, true)}>
-                Light
+                {p.light}
               </button>
               <button type="button" aria-pressed={!light} disabled={forced} onClick={() => setLook({ theme: "dark" })} style={segOn(!light, false)}>
-                Dark
+                {p.dark}
               </button>
             </div>
             <div className="od-accent-wrap" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-              <span style={{ fontSize: mobile ? 13 : 14, fontWeight: 500, color: sub }}>Accent · {ACCENT_NAMES[look.accent]}</span>
-              <div role="group" aria-label="Accent color" className="od-accents">
+              <span style={{ fontSize: mobile ? 13 : 14, fontWeight: 500, color: sub }}>{f(p.accent, { name: p.accents[look.accent] })}</span>
+              <div role="group" aria-label={p.accentColor} className="od-accents">
                 {ACCENT_ORDER.map((id) => {
                   const hex = accents[id][look.theme];
                   const on = id === look.accent;
                   return (
-                    <button key={id} className="od-swatch" type="button" aria-label={ACCENT_NAMES[id]} aria-pressed={on} onClick={() => setLook({ accent: id })}>
+                    <button key={id} className="od-swatch" type="button" aria-label={p.accents[id]} aria-pressed={on} onClick={() => setLook({ accent: id })}>
                       <span style={{ background: hex, boxShadow: on ? `0 0 0 2px ${bg}, 0 0 0 4px ${hex}` : "none" }} />
                     </button>
                   );
@@ -121,7 +126,7 @@ export function Personalize({ mobile }: { mobile: boolean }) {
             <WidgetStrip prefix="look" live items={LOOK_ITEMS} zoom={mobile ? 0.8 : 1.15} />
           </Scope>
 
-          <div className="od-styles" role="group" aria-label="Dock styles">
+          <div className="od-styles" role="group" aria-label={p.dockStyles}>
             {STYLES.map((st) => {
               const on = st.id === look.style;
               return (
@@ -134,34 +139,30 @@ export function Personalize({ mobile }: { mobile: boolean }) {
                   style={{ boxShadow: on ? `0 0 0 2px ${accentHex}` : `inset 0 0 0 1px ${light ? "rgba(0,0,0,0.12)" : "rgba(255,255,255,0.16)"}` }}
                 >
                   <span className="od-style-name">
-                    {st.name}
+                    {p.styles[st.id].name}
                     {st.pro && (
                       <span className="od-pro" style={{ background: fg, color: bg }}>
-                        PRO
+                        {t.widgets.pro}
                       </span>
                     )}
                   </span>
                   <span className="od-style-desc" style={{ color: sub }}>
-                    {st.desc}
+                    {p.styles[st.id].desc}
                   </span>
                 </button>
               );
             })}
           </div>
           <p className="od-pstage-note" style={{ margin: "14px 0 0", fontSize: 13, color: sub }}>
-            Clear, light and dark, and the blue accent are free. Pro adds the Dark and White styles and every accent color. Change them here and the dock at the top of the page follows.
+            {p.note}
           </p>
         </div>
 
         <div className="od-three">
-          {[
-            ["Drag, drop, done.", "Pull widgets from the gallery straight onto the dock."],
-            ["A soft switch.", "Light and dark cross-fade instead of snapping."],
-            ["Every update included.", "New widgets and fixes arrive automatically, at no extra cost."],
-          ].map(([t, d]) => (
-            <div key={t}>
-              <h3>{t}</h3>
-              <p className="od-muted">{d}</p>
+          {p.three.map((x) => (
+            <div key={x.t}>
+              <h3>{x.t}</h3>
+              <p className="od-muted">{x.d}</p>
             </div>
           ))}
         </div>
@@ -174,27 +175,45 @@ export function Personalize({ mobile }: { mobile: boolean }) {
 
 /** Shown next to the buy buttons, as EU consumer law asks: total price, terms, withdrawal. */
 function BuyNote() {
+  const { t, r } = useSite();
+  const p = t.pricing;
   return (
     <p className="od-buy-note">
-      Secure checkout. The final price, with any VAT due in your country, is shown before you pay. By buying you accept the <a href="legal.html#terms">terms of sale</a> and
-      ask for your key right away, which ends the 14-day right of withdrawal once it is sent. <a href="legal.html#withdrawal">Refunds</a> stay open after that.
+      {r(p.buyNote, {
+        terms: (
+          <a key="terms" href="legal.html#terms">
+            {p.termsLink}
+          </a>
+        ),
+        refunds: (
+          <a key="refunds" href="legal.html#withdrawal">
+            {p.refundsLink}
+          </a>
+        ),
+      })}
     </p>
   );
 }
 
-const Dash = () => <span aria-label="Not included" role="img" className="od-dash" />;
+function Dash() {
+  const { t } = useSite();
+  return <span aria-label={t.pricing.notIncluded} role="img" className="od-dash" />;
+}
 
 export function Pricing({ mobile, platform }: { mobile: boolean; platform: Platform }) {
+  const { t, f } = useSite();
+  const p = t.pricing;
+  const plan = p.plan.map((row, i) => ({ ...row, free: PLAN_FREE[i] ?? false }));
   return (
     <section id="pricing" aria-labelledby="pricing-title" className="od-white od-sec">
       <div className="od-wrap">
         <Reveal className="od-center od-center-m">
-          <p className="od-eyebrow">Free vs Pro</p>
+          <p className="od-eyebrow">{p.eyebrow}</p>
           <h2 id="pricing-title" className="od-h2" style={{ maxWidth: "13ch" }}>
-            Free to start. Pro for life.
+            {p.title}
           </h2>
           <p className="od-lead" style={{ maxWidth: "42ch" }}>
-            The dock, the glass and the launcher are free. Pro unlocks every widget and every style for {PRICE}, paid once{mobile ? "." : " and never again."}
+            {f(mobile ? p.lead : p.leadLong)}
           </p>
         </Reveal>
 
@@ -202,27 +221,27 @@ export function Pricing({ mobile, platform }: { mobile: boolean; platform: Platf
           <>
             <Reveal className="od-plans" y={24}>
               <div className="od-plan">
-                <p style={{ fontSize: 17, fontWeight: 600 }}>Free</p>
-                <p style={{ marginTop: 6, fontSize: 34, lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em" }}>$0</p>
-                <p style={{ marginTop: 6, fontSize: 12, color: "#6E6E73" }}>Forever</p>
+                <p style={{ fontSize: 17, fontWeight: 600 }}>{p.free}</p>
+                <p style={{ marginTop: 6, fontSize: 34, lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em" }}>{p.zero}</p>
+                <p style={{ marginTop: 6, fontSize: 12, color: "#6E6E73" }}>{p.forever}</p>
               </div>
               <div className="od-plan od-plan-pro">
-                <p style={{ fontSize: 17, fontWeight: 600 }}>Pro</p>
-                <p style={{ marginTop: 6, fontSize: 34, lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em" }}>{PRICE}</p>
-                <p style={{ marginTop: 6, fontSize: 12, color: "#A1A1A6" }}>Once, for life</p>
+                <p style={{ fontSize: 17, fontWeight: 600 }}>{p.pro}</p>
+                <p style={{ marginTop: 6, fontSize: 34, lineHeight: 1, fontWeight: 700, letterSpacing: "-0.04em" }}>{f("{price}")}</p>
+                <p style={{ marginTop: 6, fontSize: 12, color: "#A1A1A6" }}>{p.onceForLife}</p>
               </div>
             </Reveal>
             <table className="od-mtable">
-              <caption className="od-sr">What's in Glint Free and Glint Pro</caption>
+              <caption className="od-sr">{p.caption}</caption>
               <thead>
                 <tr>
-                  <th scope="col">Feature</th>
-                  <th scope="col">Free</th>
-                  <th scope="col">Pro</th>
+                  <th scope="col">{p.feature}</th>
+                  <th scope="col">{p.free}</th>
+                  <th scope="col">{p.pro}</th>
                 </tr>
               </thead>
               <tbody>
-                {PLAN.map((r) => (
+                {plan.map((r) => (
                   <tr key={r.feature}>
                     <th scope="row">
                       {r.feature}
@@ -238,15 +257,15 @@ export function Pricing({ mobile, platform }: { mobile: boolean; platform: Platf
             </table>
             <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 10 }}>
               <a className="od-btn od-btn-block-m" href={CHECKOUT}>
-                Get Pro for {PRICE}
+                {f(p.getProFor)}
               </a>
               {platform.isWin ? (
                 <a className="od-btn od-btn-navy od-btn-block-m" href={DOWNLOAD}>
-                  Download free
+                  {p.downloadFree}
                 </a>
               ) : (
                 <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, textAlign: "center", color: "#6E6E73" }}>
-                  You can buy Pro from your phone. The key arrives by email, ready for your PC.
+                  {p.buyFromPhone}
                 </p>
               )}
               <BuyNote />
@@ -256,32 +275,32 @@ export function Pricing({ mobile, platform }: { mobile: boolean; platform: Platf
           <>
             <Reveal className="od-table-wrap" amount={0.15}>
               <table className="od-table">
-                <caption className="od-sr">What's in Glint Free and Glint Pro</caption>
+                <caption className="od-sr">{p.caption}</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Compare</th>
+                    <th scope="col">{p.compare}</th>
                     <th scope="col" style={{ width: "26%" }}>
-                      <span className="od-plan-name">Free</span>
-                      <span className="od-plan-price">$0</span>
-                      <span className="od-plan-sub">Forever</span>
+                      <span className="od-plan-name">{p.free}</span>
+                      <span className="od-plan-price">{p.zero}</span>
+                      <span className="od-plan-sub">{p.forever}</span>
                       <a className="od-btn od-btn-sm od-btn-navy" href={DOWNLOAD} style={{ marginTop: 18 }}>
-                        Download free
+                        {p.downloadFree}
                       </a>
                     </th>
                     <th scope="col" style={{ width: "26%" }}>
                       <span className="od-plan-name">
-                        Pro <span className="od-pro">LIFETIME</span>
+                        {p.pro} <span className="od-pro">{p.lifetime}</span>
                       </span>
-                      <span className="od-plan-price">{PRICE}</span>
-                      <span className="od-plan-sub">Once. No subscription.</span>
+                      <span className="od-plan-price">{f("{price}")}</span>
+                      <span className="od-plan-sub">{p.noSub}</span>
                       <a className="od-btn od-btn-sm" href={CHECKOUT} style={{ marginTop: 18 }}>
-                        Get Pro
+                        {p.getPro}
                       </a>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {PLAN.map((r) => (
+                  {plan.map((r) => (
                     <tr key={r.feature}>
                       <th scope="row">
                         {r.feature}
@@ -301,20 +320,16 @@ export function Pricing({ mobile, platform }: { mobile: boolean; platform: Platf
         )}
 
         <h3 className="od-h3" style={{ marginTop: mobile ? 56 : "clamp(80px, 10vw, 120px)", fontSize: mobile ? 26 : undefined }}>
-          Start free. Go Pro in a minute.
+          {p.howTitle}
         </h3>
         <RevealGroup stagger={0.1}>
         <ol className="od-howto">
-          {[
-            ["Download it free.", "A standard Windows installer. WebView2 is already part of Windows 11."],
-            ["Get Pro when you want it.", `Pay ${PRICE} once. Your license key arrives by email, right away.`],
-            ["Paste it. Done.", "Enter the key in Settings and everything unlocks. No reinstall."],
-          ].map(([t, d], i) => (
-            <RevealItem as="li" key={t}>
+          {p.how.map((x, i) => (
+            <RevealItem as="li" key={x.t}>
               <span className="od-howto-n">{i + 1}</span>
               <div>
-                <h4>{t}</h4>
-                <p>{d}</p>
+                <h4>{x.t}</h4>
+                <p>{f(x.d)}</p>
               </div>
             </RevealItem>
           ))}
@@ -328,19 +343,18 @@ export function Pricing({ mobile, platform }: { mobile: boolean; platform: Platf
 /* ───────── Light & reversible ───────── */
 
 export function Trust() {
+  const { t, f } = useSite();
   return (
     <section aria-labelledby="trust-title" className="od-grey od-sec-sm">
       <div className="od-wrap">
         <h2 id="trust-title" className="od-h2-sm" style={{ maxWidth: "16ch" }}>
-          Light on your PC. Easy to leave.
+          {t.trust.title}
         </h2>
         <RevealGroup stagger={0.1}>
         <ul className="od-trust">
           {[
-            { t: "Free to start. Pro once.", d: `The free version is yours to keep. Pro is ${PRICE}, one time. No subscription, no ads.`, ico: <TagIco /> },
+            { ico: <TagIco /> },
             {
-              t: "Updates for life.",
-              d: "New widgets and fixes install on their own, at no extra cost.",
               ico: (
                 <>
                   <path d="M20 11a8 8 0 0 0-14.3-4.9L4 8" />
@@ -351,8 +365,6 @@ export function Trust() {
               ),
             },
             {
-              t: "Leaves no trace.",
-              d: "Quit Glint and the Windows taskbar comes back exactly as it was.",
               ico: (
                 <>
                   <path d="M9 14L4 9l5-5" />
@@ -360,7 +372,7 @@ export function Trust() {
                 </>
               ),
             },
-          ].map((x) => (
+          ].map((x, i) => ({ ...x, t: t.trust.items[i]?.t ?? "", d: f(t.trust.items[i]?.d ?? "") })).map((x) => (
             <RevealItem as="li" key={x.t}>
               <Ico size={32} style={{ color: "#0D1B3E" }}>
                 {x.ico}
@@ -381,37 +393,42 @@ export function Trust() {
 /* ───────── FAQ ───────── */
 
 export function FaqSection({ mobile }: { mobile: boolean }) {
+  const { t, f, r } = useSite();
+  const q = t.faq;
+  const github = (label: string) => (
+    <a key="github" href={ISSUES}>
+      {label}
+    </a>
+  );
   return (
     <section id="faq" aria-labelledby="faq-title" className="od-white od-sec-sm">
       <div className="od-wrap" style={{ display: "flex", flexWrap: "wrap", gap: mobile ? 24 : "32px 64px" }}>
         <div style={{ flex: "1 1 280px", minWidth: 0 }}>
           <h2 id="faq-title" className="od-h2-sm">
-            Questions.
+            {q.title}
           </h2>
           {!mobile && (
             <p style={{ margin: "18px 0 0", maxWidth: "28ch", fontSize: 17, lineHeight: 1.5, color: "#6E6E73" }}>
-              Something else? <a href={ISSUES}>Ask on GitHub</a>.
+              {r(q.else, { github: github(q.askGithub) })}
             </p>
           )}
         </div>
         <div className="od-acc-group" style={{ flex: "2 1 520px", minWidth: 0 }}>
-          {FAQS.filter((f) => mobile || !f.mobileOnly).map((f) => (
-            <details key={f.q} className="od-faq">
+          {q.items.filter((x) => mobile || !x.mobileOnly).map((x) => (
+            <details key={x.q} className="od-faq">
               <summary>
-                {f.q}
+                {x.q}
                 <span className="od-plus" aria-hidden="true" />
               </summary>
-              <p>{f.a}</p>
+              <p>{f(x.a)}</p>
             </details>
           ))}
           <details className="od-faq">
             <summary>
-              I found a bug. Where do I report it?
+              {q.bugQ}
               <span className="od-plus" aria-hidden="true" />
             </summary>
-            <p>
-              Open an issue on <a href={ISSUES}>GitHub</a>.
-            </p>
+            <p>{r(q.bugA, { github: github("GitHub") })}</p>
           </details>
         </div>
       </div>
@@ -422,44 +439,46 @@ export function FaqSection({ mobile }: { mobile: boolean }) {
 /* ───────── Final CTA ───────── */
 
 export function Cta({ mobile, platform }: { mobile: boolean; platform: Platform }) {
+  const { t, f } = useSite();
+  const c = t.cta;
   return (
     <section aria-labelledby="cta-title" className="od-dark od-cta">
       <Reveal className="od-wrap od-center">
-        <span role="img" aria-label="Glint app icon" className="od-cta-icon">
+        <span role="img" aria-label={t.hero.appIcon} className="od-cta-icon">
           <Spark size={48} />
         </span>
         <h2 id="cta-title" className="od-h2" style={{ maxWidth: "13ch" }}>
-          Start free tonight. Go Pro whenever.
+          {c.title}
         </h2>
         <p className="od-lead" style={{ marginTop: mobile ? 18 : 24, maxWidth: "38ch" }}>
-          Try the whole dock for free. Unlock everything for {PRICE}, once.{mobile ? "" : " Quit any time and your taskbar comes right back."}
+          {f(mobile ? c.lead : c.leadLong)}
         </p>
         <div style={{ marginTop: mobile ? 28 : 36, display: "flex", flexDirection: "column", alignItems: mobile ? "stretch" : "center", gap: mobile ? 12 : 14, width: mobile ? "100%" : undefined }}>
           <div className={mobile ? undefined : "od-row-cta"} style={mobile ? { display: "flex", flexDirection: "column", gap: 12 } : undefined}>
             {platform.isWin ? (
               <a className="od-btn od-btn-block-m" href={DOWNLOAD}>
-                <DownloadIco /> Download free
+                <DownloadIco /> {t.hero.downloadFree}
               </a>
             ) : (
               <button className="od-btn od-btn-block-m" type="button" onClick={sendLink}>
-                Send me the link
+                {t.hero.sendLink}
               </button>
             )}
             <a href={CHECKOUT} className="od-link-cta" style={{ justifyContent: "center" }}>
-              Get Pro for {PRICE} <span aria-hidden="true">&nbsp;›</span>
+              {f(t.hero.getProFor)} <span aria-hidden="true">&nbsp;›</span>
             </a>
           </div>
           <p className="od-fine" style={{ lineHeight: 1.6 }}>
-            Requires Windows 11 · WebView2 included · Version {VERSION}
+            {f(c.fine)}
           </p>
         </div>
         {!mobile && (
           <div style={{ marginTop: 40, display: "flex", flexWrap: "wrap", justifyContent: "center", gap: "12px 36px", fontSize: 17, fontWeight: 500 }}>
             <a href={RELEASES} className="od-link-cta">
-              Release notes <span aria-hidden="true">&nbsp;›</span>
+              {t.nav.releaseNotes} <span aria-hidden="true">&nbsp;›</span>
             </a>
             <a href={ISSUES} className="od-link-cta">
-              Report an issue <span aria-hidden="true">&nbsp;›</span>
+              {c.reportIssue} <span aria-hidden="true">&nbsp;›</span>
             </a>
           </div>
         )}
@@ -470,20 +489,21 @@ export function Cta({ mobile, platform }: { mobile: boolean; platform: Platform 
 
 /* ───────── Footer ───────── */
 
-const LEGAL = "Not affiliated with Apple Inc. or Microsoft Corporation. Windows is a trademark of Microsoft Corporation.";
-
 export function Footer({ mobile }: { mobile: boolean }) {
+  const { t, f } = useSite();
+  const ft = t.footer;
+  const copyright = f("© 2026 · Glint {version}");
   if (mobile) {
     return (
       <footer className="od-footer">
         <div className="od-wrap" style={{ paddingTop: 28 }}>
           <ul style={{ flexDirection: "row", flexWrap: "wrap", gap: "4px 20px", paddingBottom: 16, borderBottom: "1px solid rgba(0,0,0,0.1)" }}>
             {[
-              [CHECKOUT, "Get Pro"],
-              [RELEASES, "Release notes"],
-              [ISSUES, "Issues"],
-              ["#faq", "FAQ"],
-              ["legal.html", "Legal"],
+              [CHECKOUT, t.nav.getPro],
+              [RELEASES, t.nav.releaseNotes],
+              [ISSUES, ft.issues],
+              ["#faq", t.nav.faq],
+              ["legal.html", ft.legalPage],
             ].map(([h, l]) => (
               <li key={l}>
                 <a href={h} style={{ display: "inline-flex", alignItems: "center", minHeight: 36 }}>
@@ -492,17 +512,17 @@ export function Footer({ mobile }: { mobile: boolean }) {
               </li>
             ))}
           </ul>
-          <p style={{ margin: "14px 0 0" }}>{LEGAL}</p>
-          <p style={{ margin: "8px 0 0", fontWeight: 600, color: "#0D1B3E" }}>© 2026 · Glint {VERSION}</p>
+          <p style={{ margin: "14px 0 0" }}>{ft.legal}</p>
+          <p style={{ margin: "8px 0 0", fontWeight: 600, color: "#0D1B3E" }}>{copyright}</p>
         </div>
       </footer>
     );
   }
   const cols: [string, [string, string][]][] = [
-    ["Product", [["#glass", "Clear Glass"], ["#widgets", "Widgets"], ["#launcher", "Launcher"], ["#personalize", "Personalize"]]],
-    ["Get it", [[DOWNLOAD, "Download free"], [CHECKOUT, "Get Pro"], ["#pricing", "Free vs Pro"], [RELEASES, "Release notes"]]],
-    ["Support", [["#faq", "FAQ"], [ISSUES, "Report an issue"]]],
-    ["Legal", [["legal.html#imprint", "Legal notice"], ["legal.html#terms", "Terms of sale"], ["legal.html#withdrawal", "Refunds"], ["legal.html#privacy", "Privacy"]]],
+    [ft.product, [["#glass", t.nav.glass], ["#widgets", t.nav.widgets], ["#launcher", t.nav.launcher], ["#personalize", t.nav.personalize]]],
+    [ft.getIt, [[DOWNLOAD, t.hero.downloadFree], [CHECKOUT, t.nav.getPro], ["#pricing", t.nav.pricing], [RELEASES, t.nav.releaseNotes]]],
+    [ft.support, [["#faq", t.nav.faq], [ISSUES, t.cta.reportIssue]]],
+    [ft.legalPage, [["legal.html#imprint", ft.legalNotice], ["legal.html#terms", ft.terms], ["legal.html#withdrawal", ft.refunds], ["legal.html#privacy", ft.privacy]]],
   ];
   return (
     <footer className="od-footer">
@@ -522,8 +542,8 @@ export function Footer({ mobile }: { mobile: boolean }) {
           ))}
         </div>
         <div className="od-footer-base">
-          <p>{LEGAL}</p>
-          <span style={{ fontWeight: 600, color: "#0D1B3E" }}>© 2026 · Glint {VERSION}</span>
+          <p>{ft.legal}</p>
+          <span style={{ fontWeight: 600, color: "#0D1B3E" }}>{copyright}</span>
         </div>
       </div>
     </footer>
@@ -533,20 +553,21 @@ export function Footer({ mobile }: { mobile: boolean }) {
 /* ───────── Pinned phone bar ───────── */
 
 export function PinBar({ platform }: { platform: Platform }) {
+  const { t, f } = useSite();
   return (
     <div className="od-pin">
       <AppTile size={36} radius={10} spark={18} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <p style={{ fontSize: 14, fontWeight: 600, color: "#0D1B3E" }}>Glint</p>
-        <p style={{ fontSize: 12, color: "#6E6E73" }}>Free · Pro {PRICE} once</p>
+        <p style={{ fontSize: 12, color: "#6E6E73" }}>{f(t.pin.line)}</p>
       </div>
       {platform.isWin ? (
         <a className="od-pin-btn" href={DOWNLOAD}>
-          Download free
+          {t.hero.downloadFree}
         </a>
       ) : (
         <button className="od-pin-btn" type="button" onClick={sendLink}>
-          Send link
+          {t.pin.sendLink}
         </button>
       )}
     </div>

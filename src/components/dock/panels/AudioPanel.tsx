@@ -5,6 +5,8 @@ import { isTauri, mixer, radios, system, type AppVolume } from "../../../lib/tau
 import { Speaker } from "../../widget-kit/tiles/icons";
 import { AppImage } from "../AppIcon";
 import s from "./audioPanel.module.css";
+import { fmt, messages, useMessages } from "../../../i18n";
+import { percent } from "../../../i18n/intl";
 
 /** Peaks move fast: read often while the panel is open (it is cheap). */
 const REFRESH = 150;
@@ -75,22 +77,23 @@ export function AudioPanel() {
   const rows = apps ? withHeld(apps, held, now) : null;
   const masterValue = master && now - master.at < HOLD ? master.v : out ? out.percent : null;
   const masterMuted = !!out?.muted;
+  const t = useMessages().audio;
 
   return (
     <div className={s.panel}>
       <header className={s.head}>
         <div>
-          <h2 className={s.title}>Sound</h2>
-          <p className={s.sub}>{out?.name ?? (isTauri ? "No output device" : "Speakers")}</p>
+          <h2 className={s.title}>{t.title}</h2>
+          <p className={s.sub}>{out?.name ?? (isTauri ? t.noDevice : t.speakers)}</p>
         </div>
         <button className={s.link} onClick={() => void radios.openSettings("ms-settings:apps-volume").catch((e) => log.warn("open volume settings", e))} disabled={!isTauri}>
-          Sound Settings…
+          {t.settings}
         </button>
       </header>
 
       <Row
         icon={<Speaker size={15} muted={masterMuted} />}
-        name="Output"
+        name={t.output}
         volume={masterValue ?? 0}
         muted={masterMuted}
         disabled={masterValue === null}
@@ -104,17 +107,17 @@ export function AudioPanel() {
 
       <div className={s.divider} />
 
-      {rows === null && !error && <p className={s.empty}>Looking for apps…</p>}
-      {error && !rows?.length && <p className={s.empty}>{/no audio output/i.test(error) ? "No output device is connected." : "Couldn't read the apps' volume."}</p>}
-      {rows && rows.length === 0 && <p className={s.empty}>No app is playing sound right now.</p>}
+      {rows === null && !error && <p className={s.empty}>{t.looking}</p>}
+      {error && !rows?.length && <p className={s.empty}>{/no audio output/i.test(error) ? t.noOutput : t.readFailed}</p>}
+      {rows && rows.length === 0 && <p className={s.empty}>{t.silent}</p>}
       {rows && rows.length > 0 && (
-        <ul className={s.list} aria-label="Apps">
+        <ul className={s.list} aria-label={t.apps}>
           {rows.map((r) => (
             <li key={r.key}>
               <Row
                 icon={r.key === "system-sounds" || !r.path ? <Speaker size={14} /> : <AppImage path={r.path} name={r.name} className={s.appIcon} />}
                 iconIsApp={r.key !== "system-sounds" && !!r.path}
-                name={r.name}
+                name={r.key === "system-sounds" ? t.systemSounds : r.name}
                 volume={r.volume}
                 muted={r.muted}
                 peak={r.muted ? 0 : r.peak * (r.volume / 100) * ((masterMuted ? 0 : masterValue ?? 100) / 100)}
@@ -165,8 +168,8 @@ function Row({
         onClick={onMute}
         disabled={disabled}
         aria-pressed={muted}
-        aria-label={muted ? `Unmute ${name}` : `Mute ${name}`}
-        title={muted ? "Unmute" : "Mute"}
+        aria-label={fmt(muted ? messages().audio.unmuteApp : messages().audio.muteApp, { name })}
+        title={muted ? messages().audio.unmute : messages().audio.mute}
       >
         {icon}
         {muted && iconIsApp && <span className={s.muteBadge} aria-hidden />}
@@ -174,7 +177,7 @@ function Row({
       <div className={s.main}>
         <div className={s.label}>
           <span className={s.name}>{name}</span>
-          <span className={`${s.value} tnum`}>{disabled ? "—" : muted ? "Muted" : `${Math.round(volume)}%`}</span>
+          <span className={`${s.value} tnum`}>{disabled ? "—" : muted ? messages().audio.muted : percent(Math.round(volume) / 100)}</span>
         </div>
         <input
           className={s.range}
@@ -184,7 +187,7 @@ function Row({
           step={1}
           value={shown}
           disabled={disabled}
-          aria-label={`${name} volume`}
+          aria-label={fmt(messages().audio.volumeOf, { name })}
           style={{ "--p": `${shown}%` } as CSSProperties}
           onChange={(e) => onVolume(Number(e.target.value))}
         />

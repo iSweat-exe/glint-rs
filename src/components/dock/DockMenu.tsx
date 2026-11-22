@@ -7,6 +7,7 @@ import { useUi } from "../../store/ui";
 import { GlassLayer } from "./GlassLayer";
 import { useUpdates } from "../../lib/updates";
 import s from "./Menu.module.css";
+import { fmt, messages } from "../../i18n";
 import { arrowTarget, useDialogFocus } from "../../lib/a11y";
 
 const RADIUS = 12;
@@ -27,12 +28,13 @@ function close() {
  * follows, nothing in red (macOS menus never colour destructive items).
  */
 function buildEntries(update: string | null, insertAt: number | undefined): Entry[] {
+  const t = messages().dock;
   return [
     ...(insertAt !== undefined
       ? ([
           {
             id: "insert-separator",
-            label: "Insert Separator",
+            label: t.insertSeparator,
             run: () => {
               close();
               useLayout.getState().addSeparator(insertAt);
@@ -45,27 +47,27 @@ function buildEntries(update: string | null, insertAt: number | undefined): Entr
       ? ([
           {
             id: "update",
-            label: `Update to ${update}…`,
+            label: fmt(t.updateTo, { version: update }),
             accent: true,
             run: () => useUi.getState().set({ menu: null, settingsOpen: true, popover: null }),
           },
           { id: "sep-update", separator: true },
         ] satisfies Entry[])
       : []),
-    { id: "widgets", label: "Add Widgets…", run: () => useUi.getState().openGallery() },
+    { id: "widgets", label: t.addWidgets, run: () => useUi.getState().openGallery() },
     {
       id: "edit",
-      label: "Edit Dock",
+      label: t.editDock,
       run: () => {
         close();
         useUi.getState().enterEdit(false);
       },
     },
-    { id: "settings", label: "Settings…", run: () => useUi.getState().set({ menu: null, settingsOpen: true, popover: null }) },
+    { id: "settings", label: t.settings, run: () => useUi.getState().set({ menu: null, settingsOpen: true, popover: null }) },
     { id: "sep-quit", separator: true },
     {
       id: "close",
-      label: "Quit Glint",
+      label: t.quit,
       run: () => {
         close();
         void shell.quit();
@@ -137,7 +139,7 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
       }}
       className={s.menu}
       role="menu"
-      aria-label="Dock"
+      aria-label={messages().dock.dock}
       tabIndex={-1}
       data-shape-radius={RADIUS}
       data-shape-live

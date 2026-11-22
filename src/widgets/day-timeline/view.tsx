@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { SizeKey } from "../types";
 import { KINDS, type HourStack } from "./kinds";
 import s from "./styles.module.css";
+import { dateTime } from "../../i18n/intl";
 
 /** The line covers 6:00 to midnight. */
 const FROM = 6;
@@ -33,7 +34,7 @@ export const DayTimelineView = memo(function DayTimelineView({ size, date, now, 
   const base = 25;
   const maxBar = 17;
   const inRange = (h: number | null): h is number => h !== null && h >= FROM && h <= TO;
-  const label = `${date.toLocaleDateString("en-GB", { weekday: "short" })} ${date.getDate()} ${date.toLocaleDateString("en-GB", { month: "short" })}`;
+  const label = dateTime(date, { weekday: "short", day: "numeric", month: "short" });
 
   return (
     <div className={`surface ${s.root} ${s[size]}`}>

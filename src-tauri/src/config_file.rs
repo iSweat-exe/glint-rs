@@ -26,7 +26,7 @@ const MAX_BYTES: u64 = 1024 * 1024;
 /// Turns the bytes of a picked file into text, refusing what can't be a configuration.
 fn decode(bytes: Vec<u8>) -> Result<String, String> {
     if bytes.len() as u64 > MAX_BYTES {
-        return Err("This file is larger than 1 MB, so it isn't a Glint configuration.".into());
+        return Err(crate::i18n::tr(crate::i18n::Msg::ConfigTooLarge));
     }
     let text = String::from_utf8(bytes).map_err(|_| "This file isn't a Glint configuration (it isn't text).".to_string())?;
     Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
@@ -35,7 +35,7 @@ fn decode(bytes: Vec<u8>) -> Result<String, String> {
 fn read_capped(path: &Path) -> Result<String, String> {
     let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if len > MAX_BYTES {
-        return Err("This file is larger than 1 MB, so it isn't a Glint configuration.".into());
+        return Err(crate::i18n::tr(crate::i18n::Msg::ConfigTooLarge));
     }
     decode(std::fs::read(path).map_err(|e| e.to_string())?)
 }
@@ -107,7 +107,7 @@ fn owner_of(window: &tauri::WebviewWindow) -> isize {
 #[tauri::command]
 pub async fn config_export(window: tauri::WebviewWindow, contents: String, name: String) -> Result<Option<String>, String> {
     if contents.len() as u64 > MAX_BYTES {
-        return Err("The configuration is too large to export.".into());
+        return Err(crate::i18n::tr(crate::i18n::Msg::ConfigExportTooLarge));
     }
     // Only a plain file name is suggested: the folder is the user's choice.
     let name: String = name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c) && !c.is_control()).take(120).collect();

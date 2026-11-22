@@ -42,14 +42,14 @@ fn send(t: &dyn Transport, ip: &str, req: Req) -> Result<Value, String> {
     match r.status {
         200..=299 => {
             if body.is_null() {
-                return Err("The bridge sent an answer Glint doesn't understand".into());
+                return Err(crate::i18n::tr(crate::i18n::Msg::HueBadAnswer));
             }
             Ok(body)
         }
-        401 | 403 => Err("The bridge doesn't know Glint anymore. Pair it again.".into()),
+        401 | 403 => Err(crate::i18n::tr(crate::i18n::Msg::HuePairAgain)),
         404 => Err(described().unwrap_or_else(|| "Not found. If the bridge is old, update it in the Hue app (Glint needs its CLIP v2 API).".into())),
-        429 | 503 => Err("The bridge is busy, Glint will try again".into()),
-        s => Err(described().map(|d| format!("The bridge refused: {d}")).unwrap_or_else(|| format!("The bridge answered with error {s}"))),
+        429 | 503 => Err(crate::i18n::tr(crate::i18n::Msg::HueBusy)),
+        s => Err(described().map(|d| crate::i18n::tr(crate::i18n::Msg::HueRefused(&d))).unwrap_or_else(|| crate::i18n::tr(crate::i18n::Msg::HueError(s)))),
     }
 }
 
@@ -65,7 +65,7 @@ pub fn pair(t: &dyn Transport, ip: &str) -> Result<HueConfig, String> {
     let first = &answer[0];
     if let Some(err) = first.get("error") {
         // 101: "link button not pressed".
-        return Err(if err["type"].as_i64() == Some(101) { PRESS.into() } else { format!("The bridge refused: {}", err["description"].as_str().unwrap_or("unknown error")) });
+        return Err(if err["type"].as_i64() == Some(101) { PRESS.into() } else { crate::i18n::tr(crate::i18n::Msg::HueRefused(err["description"].as_str().unwrap_or("?"))) });
     }
     let key = first["success"]["username"].as_str().filter(|k| !k.is_empty() && k.len() <= 64).ok_or("The bridge didn't give Glint a key")?;
     let fp = t.learned(ip).ok_or("Couldn't read the bridge's certificate")?;

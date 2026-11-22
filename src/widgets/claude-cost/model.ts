@@ -1,4 +1,5 @@
 import type { ClaudeCost } from "../../data/types";
+import { number } from "../../i18n/intl";
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -38,6 +39,6 @@ export function usd(v: number, compact = false): string {
   if (compact && v >= 1000) return `$${(v / 1000).toFixed(1).replace(/\.0$/, "")}K`;
   if (compact && v >= 10) return `$${Math.round(v)}`;
   if (v >= 10_000) return `$${(v / 1000).toFixed(1).replace(/\.0$/, "")}K`;
-  if (v >= 100) return `$${Math.round(v).toLocaleString("en-US")}`;
+  if (v >= 100) return `$${number(Math.round(v))}`;
   return `$${v.toFixed(2)}`;
 }

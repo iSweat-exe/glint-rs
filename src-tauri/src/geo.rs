@@ -14,7 +14,7 @@ pub struct Position {
 fn locate() -> windows::core::Result<Result<Position, String>> {
     let access = Geolocator::RequestAccessAsync()?.get()?;
     if access != GeolocationAccessStatus::Allowed {
-        return Ok(Err("Location access is off for desktop apps (Settings › Privacy & security › Location)".into()));
+        return Ok(Err(crate::i18n::tr(crate::i18n::Msg::LocationOff)));
     }
     let locator = Geolocator::new()?;
     locator.SetDesiredAccuracy(PositionAccuracy::Default)?;

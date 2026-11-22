@@ -10,6 +10,7 @@ import { AppImage } from "./AppIcon";
 import { GlassLayer } from "./GlassLayer";
 import s from "./Launcher.module.css";
 import { log, logged } from "../../lib/log";
+import { fmt, messages } from "../../i18n";
 
 interface Item extends Entry {
   kind: "app" | "command";
@@ -35,10 +36,15 @@ function loadInstalled(): Promise<PinnedApp[]> {
 
 const fileKey = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
 
-const COMMANDS: Item[] = [
-  { id: "cmd:settings", kind: "command", name: "Glint Settings", keywords: ["preferences", "options"], hint: "Command", run: () => useUi.getState().set({ settingsOpen: true }) },
-  { id: "cmd:edit", kind: "command", name: "Edit Dock", keywords: ["widgets", "gallery", "customize"], hint: "Command", run: () => useUi.getState().openGallery() },
-];
+/** Glint's own commands, named in the language in use (English words still find them). */
+function commands(): Item[] {
+  const t = messages().launcher;
+  const words = (s: string) => s.split(",").map((w) => w.trim());
+  return [
+    { id: "cmd:settings", kind: "command", name: t.settings, keywords: [...words(t.settingsKeywords), "settings", "preferences", "options"], hint: t.command, run: () => useUi.getState().set({ settingsOpen: true }) },
+    { id: "cmd:edit", kind: "command", name: t.edit, keywords: [...words(t.editKeywords), "edit", "widgets", "gallery", "customize"], hint: t.command, run: () => useUi.getState().openGallery() },
+  ];
+}
 
 /** Alt+Space anywhere toggles it (see src-tauri/src/launcher.rs). */
 export function useLauncherHotkey() {
@@ -84,7 +90,7 @@ const LauncherPanel = forwardRef<HTMLDivElement>(function LauncherPanel(_, ref) 
     const rest: Item[] = list
       .filter((a) => !seen.has(a.name.toLowerCase()))
       .map((a) => ({ id: a.path, kind: "app" as const, name: a.name, app: a, keywords: (a.match ?? []).map(fileKey) }));
-    return [...pinned, ...rest, ...COMMANDS];
+    return [...pinned, ...rest, ...commands()];
   }, [items, list]);
 
   const results = useMemo(() => (query.trim() ? rank(query, entries) : entries.filter((e) => e.kind === "app").slice(0, 8)), [query, entries]);
@@ -106,7 +112,7 @@ const LauncherPanel = forwardRef<HTMLDivElement>(function LauncherPanel(_, ref) 
       data-shape-live
       style={{ borderRadius: radii.panel }}
       role="dialog"
-      aria-label="Launcher"
+      aria-label={messages().launcher.label}
       initial={{ opacity: 0, scale: 0.96, y: -8 }}
       animate={{ opacity: 1, scale: 1, y: 0, transition: { ...m.springPanel, opacity: { duration: m.duration.fast } } }}
       exit={{ opacity: 0, scale: 0.97, transition: { duration: m.duration.fast, ease: m.ease } }}
@@ -121,10 +127,10 @@ const LauncherPanel = forwardRef<HTMLDivElement>(function LauncherPanel(_, ref) 
           ref={input}
           className={s.input}
           value={query}
-          placeholder="Search apps and commands"
+          placeholder={messages().launcher.search}
           spellCheck={false}
           autoComplete="off"
-          aria-label="Search apps and commands"
+          aria-label={messages().launcher.search}
           aria-activedescendant={results[active] ? `launch-${active}` : undefined}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -147,8 +153,8 @@ const LauncherPanel = forwardRef<HTMLDivElement>(function LauncherPanel(_, ref) 
         />
       </div>
       {results.length > 0 ? (
-        <ul className={s.results} role="listbox" aria-label="Results">
-          {!query.trim() && <li className={s.section}>In your dock</li>}
+        <ul className={s.results} role="listbox" aria-label={messages().launcher.results}>
+          {!query.trim() && <li className={s.section}>{messages().launcher.inDock}</li>}
           {results.map((r, i) => (
             <li
               key={r.id}
@@ -167,7 +173,7 @@ const LauncherPanel = forwardRef<HTMLDivElement>(function LauncherPanel(_, ref) 
           ))}
         </ul>
       ) : (
-        <p className={s.empty}>No app or command named “{query.trim()}”</p>
+        <p className={s.empty}>{fmt(messages().launcher.none, { query: query.trim() })}</p>
       )}
     </motion.div>
   );

@@ -8,6 +8,7 @@ import type { SizeKey, WidgetProps } from "../types";
 const WALLPAPER_CHANGED = "glint:wallpaper-changed";
 import { Mist } from "./Mist";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 import { useWallpaperEngine } from "./useWallpaperEngine";
 
 export function WallpaperView({
@@ -16,7 +17,7 @@ export function WallpaperView({
   busy,
   onNext,
   still,
-  badge = "Picture of the day",
+  badge = messages().wallpaper.ofTheDay,
 }: {
   size: SizeKey;
   src: string | null;
@@ -26,7 +27,7 @@ export function WallpaperView({
   badge?: string;
 }) {
   return (
-    <Press still={still} className={`surface ${s.root} ${s[size]} ${busy ? s.busy : ""}`} label="Wallpaper Gallery" onClick={onNext}>
+    <Press still={still} className={`surface ${s.root} ${s[size]} ${busy ? s.busy : ""}`} label={messages().widgets.wallpaperGallery} onClick={onNext}>
       {src ? <img src={src} alt="" draggable={false} /> : <Mist />}
       {size !== "small" && <span className={s.badge}>{badge}</span>}
     </Press>

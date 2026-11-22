@@ -5,6 +5,7 @@ import { UsageView, type UsageRow } from "../../components/widget-kit/usage/Usag
 import type { AiUsageData } from "../../data/types";
 import { useWidgetData } from "../../data/useWidgetData";
 import type { SizeKey, WidgetProps } from "../types";
+import { messages } from "../../i18n";
 
 export function aiLimitsRows(data: AiUsageData, now: number): UsageRow[] {
   return [
@@ -21,6 +22,6 @@ export function AiLimitsView({ rows }: { size: SizeKey; rows: UsageRow[] }) {
 export default function AiLimitsWidget({ size }: WidgetProps) {
   const { data } = useWidgetData("ai-usage");
   const now = useNow("minute").getTime();
-  if (!data) return <UsageView size="xlarge" primary={{ label: "", value: "", fraction: null }} rows={[]} empty="Reading logs…" />;
+  if (!data) return <UsageView size="xlarge" primary={{ label: "", value: "", fraction: null }} rows={[]} empty={messages().widgets.readingLogs} />;
   return <AiLimitsView size={size} rows={aiLimitsRows(data, now)} />;
 }

@@ -3,7 +3,9 @@ import { stateText, type HomeDevice } from "../../components/widget-kit/home/api
 import { DeviceIcon, House, onColor, onInk } from "../../components/widget-kit/home/icons";
 import { StaleMark } from "../../components/widget-kit/Freshness";
 import { editing, Press } from "../../components/widget-kit/tiles/Press";
+import { fmt, useStrings } from "../../i18n";
 import type { SizeKey } from "../types";
+import { ui } from "./i18n";
 import s from "./styles.module.css";
 
 /** Devices shown per size: about one per grid unit. */
@@ -46,6 +48,7 @@ export function HomeTiles({
 
 function Cell({ slot, still, onToggle, onBrightness }: { slot: Slot; still?: boolean; onToggle?: (d: HomeDevice) => void; onBrightness?: (d: HomeDevice, value: number) => void }) {
   const root = useRef<HTMLDivElement | null>(null);
+  const t = useStrings(ui);
   const latest = useRef({ slot, onBrightness });
   latest.current = { slot, onBrightness };
   const dimmable = !("missing" in slot) && slot.dimmable && slot.controllable && slot.reachable;
@@ -68,11 +71,11 @@ function Cell({ slot, still, onToggle, onBrightness }: { slot: Slot; still?: boo
 
   if ("missing" in slot) {
     return (
-      <div className={`${s.cell} ${s.dim}`} title="This device is gone from Home Assistant or Hue. Choose devices again in the panel.">
+      <div className={`${s.cell} ${s.dim}`} title={t.gone}>
         <span className={s.disc}>
           <House size={16} />
         </span>
-        <span className={s.name}>Missing</span>
+        <span className={s.name}>{t.missing}</span>
         <span className={s.state}>—</span>
       </div>
     );
@@ -83,7 +86,12 @@ function Cell({ slot, still, onToggle, onBrightness }: { slot: Slot; still?: boo
   const state = stateText(d);
   const reading = d.kind === "sensor" && d.reachable && d.value !== null;
   const style = on ? ({ "--home-on": onColor(d.kind), "--home-ink": onInk(d.kind) } as CSSProperties) : undefined;
-  const label = `${d.name}: ${state}${d.controllable ? (on ? ". Click to turn off" : ". Click to turn on") : ""}${dimmable ? ", scroll to dim" : ""}`;
+  const label = fmt(t.label, {
+    name: d.name,
+    state,
+    action: d.controllable ? (on ? t.turnOff : t.turnOn) : "",
+    dim: dimmable ? t.scrollDim : "",
+  });
   const glyph = reading ? <span className={`${s.reading} tnum`}>{shortValue(d.value!)}</span> : <DeviceIcon kind={d.kind} size={16} />;
 
   return (

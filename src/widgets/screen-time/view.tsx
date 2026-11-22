@@ -1,5 +1,6 @@
 import { hm } from "../../components/widget-kit/format";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 const Watch = () => (
   <svg viewBox="0 0 28 40" width="24" height="34" aria-hidden>
@@ -17,7 +18,7 @@ export function ScreenTimeView({ total, hours }: { total: number | null; hours: 
     <div className={`surface ${s.root}`}>
       <Watch />
       <div className={s.text}>
-        <span className={s.label}>App Usage</span>
+        <span className={s.label}>{messages().screenTime.title}</span>
         <span className={`${s.value} tnum`}>{total === null ? "—" : hm(total)}</span>
       </div>
       <div className={s.chart} aria-hidden>

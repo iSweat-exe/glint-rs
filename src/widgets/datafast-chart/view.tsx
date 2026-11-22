@@ -3,6 +3,8 @@ import { dayAgo, lerpAt, samplePos, TipText, useChartTip } from "../../component
 import { BarsDisc } from "../../components/widget-kit/online/logos";
 import { Delta } from "../../components/widget-kit/tiles/Tiles";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
+import { number } from "../../i18n/intl";
 
 /** Smooth line over a fading area, a dot on the last day. */
 function Area({ values, width, height, color, unit }: { values: number[]; width: number; height: number; color: string; unit: string }) {
@@ -28,7 +30,7 @@ function Area({ values, width, height, color, unit }: { values: number[]; width:
       onMouseMove={(e) => {
         const p = samplePos(e, values.length);
         const i = Math.round(p);
-        tip.show(e, <TipText title={i === values.length - 1 ? "Today" : dayAgo(values.length - 1 - i)} value={`${Math.round(lerpAt(values, p)).toLocaleString("en-US")} ${unit}`} />);
+        tip.show(e, <TipText title={i === values.length - 1 ? messages().common.today : dayAgo(values.length - 1 - i)} value={`${number(Math.round(lerpAt(values, p)))} ${unit ?? messages().widgets.visitorsUnit}`} />);
       }}
       onMouseLeave={tip.hide}
     >
@@ -52,7 +54,7 @@ export function DataFastView({
   delta,
   days,
   logo = <BarsDisc size={17} />,
-  title = "Visitors",
+  title,
   unit = "visitors",
   color = "#ff7a3d",
 }: {
@@ -72,7 +74,7 @@ export function DataFastView({
           {title}
         </span>
         <span className={s.total}>
-          <strong className="tnum">{total.toLocaleString("en-US")}</strong>
+          <strong className="tnum">{number(total)}</strong>
           <Delta value={delta} />
         </span>
       </div>

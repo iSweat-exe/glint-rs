@@ -2,6 +2,8 @@ import { relative } from "../../components/widget-kit/format";
 import { FailureLine, StaleMark } from "../../components/widget-kit/Freshness";
 import type { CalSource } from "./data";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
+import { time as clockTime } from "../../i18n/intl";
 
 const DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
@@ -64,8 +66,8 @@ export function SourceIcon({ source, size = 24 }: { source: CalSource; size?: nu
 }
 
 function time(e: ViewEvent) {
-  if (e.allDay) return "All day";
-  return new Date(e.start).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (e.allDay) return messages().calendar.allDay;
+  return clockTime(e.start);
 }
 
 export function CalendarView({

@@ -3,6 +3,8 @@ import { useLayout } from "../../../store/layout";
 import { PullDownButton } from "../../ui/PopUpButton";
 import { useNow } from "../../widget-kit/useNow";
 import s from "./panels.module.css";
+import { fmt, messages, useMessages } from "../../../i18n";
+import { capitalize, dateTime } from "../../../i18n/intl";
 
 /** Offered when adding a world clock (IANA zone, city shown). */
 const ZONES: [string, string][] = [
@@ -30,7 +32,12 @@ const ZONES: [string, string][] = [
 
 const DEFAULT_CLOCKS = ["America/New_York", "Europe/London", "Asia/Tokyo"];
 
-const cityOf = (zone: string) => ZONES.find(([z]) => z === zone)?.[1] ?? zone.split("/").pop()!.replace(/_/g, " ");
+const cityOf = (zone: string) => {
+  const names: Record<string, string | undefined> = messages().clock.cities;
+  return names[zone] ?? ZONES.find(([z]) => z === zone)?.[1] ?? zone.split("/").pop()!.replace(/_/g, " ");
+};
+/** Hours and minutes on a 24-hour clock, in the language's digits and separator. */
+const clock24 = (d: Date, timeZone?: string) => dateTime(d, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(timeZone ? { timeZone } : {}) });
 
 /** Minutes the zone is ahead of local time at `now`. */
 function offsetMinutes(zone: string, now: Date): number {
@@ -53,10 +60,11 @@ export function dayOfYear(d: Date): number {
 }
 
 const fmtOffset = (mins: number) => {
-  if (mins === 0) return "Same time";
+  const t = messages().clock;
+  if (mins === 0) return t.sameTime;
   const h = Math.trunc(Math.abs(mins) / 60);
   const m = Math.abs(mins) % 60;
-  return `${mins > 0 ? "+" : "−"}${h}h${m ? ` ${m}m` : ""}`;
+  return fmt(m ? t.offsetMinutes : t.offset, { sign: mins > 0 ? "+" : "−", h, m });
 };
 
 /**
@@ -76,6 +84,7 @@ export function ClockPanel() {
   const yearPct = ((doy - 1 + dayPct / 100) / daysInYear) * 100;
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+  const t = useMessages();
   const remove = (z: string) => setSettings({ worldClocks: zones.filter((x) => x !== z) });
   const add = (z: string) => {
     if (z && !zones.includes(z)) setSettings({ worldClocks: [...zones, z] });
@@ -86,18 +95,18 @@ export function ClockPanel() {
       <section className={s.clockMain}>
         <span className={s.kicker}>{cityOf(localZone)}</span>
         <div className={`${s.bigTime} tnum`}>
-          {now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+          {clock24(now)}
           <span className={s.seconds}>:{String(now.getSeconds()).padStart(2, "0")}</span>
         </div>
-        <span className={s.longDate}>{now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</span>
+        <span className={s.longDate}>{capitalize(dateTime(now, { weekday: "long", month: "long", day: "numeric", year: "numeric" }))}</span>
 
         <dl className={s.factGrid}>
           <div>
-            <dt>Week</dt>
+            <dt>{t.clock.week}</dt>
             <dd className="tnum">{isoWeek(now)}</dd>
           </div>
           <div>
-            <dt>Day of year</dt>
+            <dt>{t.clock.dayOfYear}</dt>
             <dd className="tnum">
               {doy}
               <small> / {daysInYear}</small>
@@ -106,39 +115,39 @@ export function ClockPanel() {
           {weather && (
             <>
               <div>
-                <dt>Sunrise</dt>
+                <dt>{t.clock.sunrise}</dt>
                 <dd className="tnum">{weather.sunrise}</dd>
               </div>
               <div>
-                <dt>Sunset</dt>
+                <dt>{t.clock.sunset}</dt>
                 <dd className="tnum">{weather.sunset}</dd>
               </div>
             </>
           )}
         </dl>
 
-        <Progress label="Day" pct={dayPct} />
+        <Progress label={t.clock.day} pct={dayPct} />
         <Progress label={String(year)} pct={yearPct} />
       </section>
 
       <section className={s.clockSide}>
         <div className={s.sectionHead}>
-          <span>World clocks</span>
+          <span>{t.clock.worldClocks}</span>
           <span />
           {zones.length < 8 && (
-            <PullDownButton plain label="Add a world clock" options={ZONES.filter(([z]) => !zones.includes(z)).map(([value, label]) => ({ value, label }))} onPick={add}>
-              Add City
+            <PullDownButton plain label={t.clock.addClock} options={ZONES.filter(([z]) => !zones.includes(z)).map(([value]) => ({ value, label: cityOf(value) }))} onPick={add}>
+              {t.clock.addCity}
             </PullDownButton>
           )}
         </div>
-        {zones.length === 0 && <p className={s.muted}>Add a city to see its time here.</p>}
+        {zones.length === 0 && <p className={s.muted}>{t.clock.empty}</p>}
         <ul className={s.worldList}>
           {zones.map((z) => {
             let label = "";
             let off = 0;
             let hour = 12;
             try {
-              label = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: z });
+              label = clock24(now, z);
               hour = Number(now.toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: z }));
               off = offsetMinutes(z, now);
             } catch {
@@ -149,15 +158,15 @@ export function ClockPanel() {
             const day = hour >= 7 && hour < 19;
             return (
               <li key={z} className={s.worldRow}>
-                <span className={`${s.dayDot} ${day ? s.dayDotSun : s.dayDotMoon}`} title={day ? "Daytime" : "Night"} />
+                <span className={`${s.dayDot} ${day ? s.dayDotSun : s.dayDotMoon}`} title={day ? t.clock.daytime : t.clock.night} />
                 <span className={s.worldText}>
                   <strong>{cityOf(z)}</strong>
                   <span>
-                    {dayDiff === 0 ? "Today" : dayDiff > 0 ? "Tomorrow" : "Yesterday"}, {fmtOffset(off)}
+                    {dayDiff === 0 ? t.common.today : dayDiff > 0 ? t.common.tomorrow : t.common.yesterday}, {fmtOffset(off)}
                   </span>
                 </span>
                 <span className={`${s.worldTime} tnum`}>{label}</span>
-                <button className={s.remove} aria-label={`Remove ${cityOf(z)}`} title="Remove" onClick={() => remove(z)}>
+                <button className={s.remove} aria-label={fmt(t.clock.removeCity, { city: cityOf(z) })} title={t.common.remove} onClick={() => remove(z)}>
                   {/* xmark.circle.fill */}
                   <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden>
                     <circle cx="10" cy="10" r="9" fill="currentColor" />

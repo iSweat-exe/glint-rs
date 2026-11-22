@@ -4,6 +4,7 @@ import { motion as m } from "../../styles/tokens";
 import type { SizeKey } from "../types";
 import type { Phase } from "./model";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 interface Props {
   size: SizeKey;
@@ -28,7 +29,7 @@ const fmt = (ms: number) => {
 export function PomodoroView({ size, phase, round, rounds, ms, progress, running, onPlay, onSkip, still }: Props) {
   const B = still ? motion.span : motion.button;
   const focus = phase === "focus";
-  const label = focus ? "Focus" : phase === "long" ? "Long break" : "Break";
+  const label = focus ? messages().widgets.focus : phase === "long" ? messages().widgets.longBreak : messages().widgets.break;
   return (
     <div className={`surface ${s.root} ${focus ? s.focus : s.rest} ${running ? s.running : ""} ${size === "medium" ? s.compact : ""}`}>
       <ProgressBorder progress={progress} />
@@ -45,14 +46,14 @@ export function PomodoroView({ size, phase, round, rounds, ms, progress, running
       </div>
       <div className={s.buttons}>
         {size !== "medium" && (
-          <B className={s.skip} aria-label="Skip to next phase" title="Skip" whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onSkip}>
+          <B className={s.skip} aria-label={messages().widgets.skipPhase} title={messages().widgets.skip} whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onSkip}>
             <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden>
               <path d="M6 5.5v13l9-6.5z" />
               <rect x="16.5" y="5.5" width="2.5" height="13" rx="1" />
             </svg>
           </B>
         )}
-        <B className={s.play} aria-label={running ? "Pause" : "Start"} title={running ? "Pause" : "Start"} whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onPlay}>
+        <B className={s.play} aria-label={running ? messages().media.pause : messages().widgets.start} title={running ? messages().media.pause : messages().widgets.start} whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onPlay}>
           {running ? (
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden>
               <rect x="6.5" y="5" width="4" height="14" rx="1.2" />

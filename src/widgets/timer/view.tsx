@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { ProgressBorder } from "../../components/widget-kit/ProgressBorder";
 import { motion as m } from "../../styles/tokens";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 const fmt = (ms: number) => {
   const t = Math.ceil(ms / 1000);
@@ -27,12 +28,12 @@ export function TimerView({ ms, progress, running, onPlay, onReset, still }: Pro
     <div className={`surface ${s.root} ${running ? s.running : ""}`}>
       <ProgressBorder progress={progress} />
       <div className={s.text}>
-        <span className={s.label}>Timer</span>
-        <span className={`${s.time} tnum`} onDoubleClick={onReset} title={onReset ? "Double-click to reset" : undefined}>
+        <span className={s.label}>{messages().widgets.timer}</span>
+        <span className={`${s.time} tnum`} onDoubleClick={onReset} title={onReset ? messages().common.doubleClickReset : undefined}>
           {fmt(ms)}
         </span>
       </div>
-      <B className={s.play} aria-label={running ? "Pause" : "Start"} title={running ? "Pause" : "Start"} whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onPlay}>
+      <B className={s.play} aria-label={running ? messages().media.pause : messages().widgets.start} title={running ? messages().media.pause : messages().widgets.start} whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onPlay}>
         {running ? (
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden>
             <rect x="6.5" y="5" width="4" height="14" rx="1.2" />

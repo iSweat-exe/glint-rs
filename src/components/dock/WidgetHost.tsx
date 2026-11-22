@@ -6,6 +6,8 @@ import { getWidget } from "../../widgets/registry";
 import { resolveSettings, sharedKey, type SizeKey } from "../../widgets/types";
 import s from "./WidgetHost.module.css";
 import { describe, log } from "../../lib/log";
+import { fmt, messages } from "../../i18n";
+import { widgetName } from "../../widgets/i18n";
 
 interface BoundaryProps {
   name: string;
@@ -85,7 +87,7 @@ export const WidgetHost = memo(function WidgetHost({ instanceId, widgetId, size,
 
   if (!reg?.implemented || !reg.Widget || !reg.Preview) {
     return (
-      <div className={`surface ${s.error}`} title={`Unknown widget "${widgetId}"`}>
+      <div className={`surface ${s.error}`} title={fmt(messages().dock.unknownWidget, { id: widgetId })}>
         <span className={s.errorGlyph}>?</span>
       </div>
     );
@@ -93,7 +95,7 @@ export const WidgetHost = memo(function WidgetHost({ instanceId, widgetId, size,
   const View = preview ? reg.Preview : reg.Widget;
   return (
     <WidgetRuntimeContext.Provider value={runtime}>
-      <WidgetErrorBoundary name={reg.manifest.name} resetKey={`${size}|${JSON.stringify(settings)}`}>
+      <WidgetErrorBoundary name={widgetName(reg.manifest.id)} resetKey={`${size}|${JSON.stringify(settings)}`}>
         <View instanceId={instanceId} size={size} variant={variant} settings={resolved} />
       </WidgetErrorBoundary>
     </WidgetRuntimeContext.Provider>

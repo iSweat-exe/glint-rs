@@ -28,9 +28,15 @@ import { layoutStorage } from "../store/storage";
 import { allWidgets, getWidget } from "../widgets/registry";
 import { invoke, isTauri, secrets } from "./tauri";
 import { log } from "./log";
+import { messages } from "../i18n";
+import { localizeManifest } from "../widgets/i18n";
 
 export const registryLookup: WidgetLookup = {
-  manifest: (id) => getWidget(id)?.manifest,
+  // Localized: these names and labels end up in the import summary.
+  manifest: (id) => {
+    const m = getWidget(id)?.manifest;
+    return m && localizeManifest(m);
+  },
   available: (id) => !!getWidget(id)?.implemented,
   sourceSecret: (src) => {
     const def = SOURCES[src];
@@ -68,7 +74,7 @@ function pickInBrowser(): Promise<string | null> {
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) return resolve(null);
-      if (file.size > MAX_CONFIG_BYTES) return reject(new Error("This file is larger than 1 MB, so it isn't a Glint configuration."));
+      if (file.size > MAX_CONFIG_BYTES) return reject(new Error(messages().config.tooLarge));
       void file.text().then(resolve, reject);
     };
     input.oncancel = () => resolve(null);

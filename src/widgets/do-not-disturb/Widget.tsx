@@ -3,6 +3,7 @@ import { IconTile } from "../../components/widget-kit/tiles/Tiles";
 import { useWidgetData } from "../../data/useWidgetData";
 import { system } from "../../lib/tauri";
 import type { WidgetProps } from "../types";
+import { messages } from "../../i18n";
 
 export default function Widget({ size }: WidgetProps) {
   const { data } = useWidgetData("controls");
@@ -11,8 +12,8 @@ export default function Widget({ size }: WidgetProps) {
     <IconTile
       size={size}
       icon={<Moon size={20} filled={active} />}
-      label="Do Not Disturb"
-      status={active ? "On" : "Off"}
+      label={messages().widgets.dnd}
+      status={active ? messages().common.on : messages().common.off}
       active={active}
       activeColor="var(--sys-indigo)"
       onClick={() => void system.act("dnd-toggle")}

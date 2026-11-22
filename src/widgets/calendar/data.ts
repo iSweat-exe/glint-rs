@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { usePoll } from "../../components/widget-kit/usePoll";
 import { isTauri, web, type CalendarEvent } from "../../lib/tauri";
 import type { WidgetSettings } from "../types";
+import { messages } from "../../i18n";
 
 /** Fetched calendars, plus "local": events added from the panel, stored in the widget's settings. */
 export type CalSource = CalendarEvent["source"] | "local";
@@ -25,13 +26,11 @@ export interface LocalEvent {
   allDay?: boolean;
 }
 
-export const SOURCE_NAME: Record<CalSource, string> = {
-  google: "Google Calendar",
-  outlook: "Outlook",
-  icloud: "iCloud",
-  ics: "Calendar",
-  local: "This PC",
-};
+/** Where an event comes from, as the agenda names it. */
+export function sourceName(source: CalSource): string {
+  const t = messages().calendar;
+  return { google: t.google, outlook: "Outlook", icloud: "iCloud", ics: t.ics, local: t.thisPc }[source];
+}
 
 export function parseUrls(settings: WidgetSettings): string[] {
   return String(settings.urls ?? "")
@@ -56,19 +55,20 @@ function browserSample(): CalEvent[] {
     return d.getTime();
   };
   const day = (dayOffset: number) => at(dayOffset, 0);
+  const ev = messages().samples.events.split("|");
   const rows: Omit<CalEvent, "id">[] = [
-    { title: "Standup", start: at(0, 10), end: at(0, 10, 15), allDay: false, source: "google", location: "Zoom" },
-    { title: "Design review", start: at(0, 16, 5), end: at(0, 17), allDay: false, source: "google", location: "Room 4" },
-    { title: "1:1 with Alex", start: at(-6, 11), end: at(-6, 11, 30), allDay: false, source: "outlook", location: "Teams" },
-    { title: "Dentist", start: at(-3, 9, 30), end: at(-3, 10, 15), allDay: false, source: "icloud" },
-    { title: "Sprint planning", start: at(1, 9), end: at(1, 10), allDay: false, source: "google", location: "Zoom" },
-    { title: "Quarterly review", start: at(2, 14), end: at(2, 15, 30), allDay: false, source: "outlook", location: "Board room" },
-    { title: "Team offsite", start: day(3), end: day(4), allDay: true, source: "ics" },
-    { title: "Dinner with Léa", start: at(5, 20), end: at(5, 22), allDay: false, source: "icloud" },
-    { title: "Release day", start: day(8), end: day(9), allDay: true, source: "ics" },
-    { title: "Product sync", start: at(8, 15), end: at(8, 15, 45), allDay: false, source: "google", location: "Meet" },
+    { title: ev[0] ?? "", start: at(0, 10), end: at(0, 10, 15), allDay: false, source: "google", location: "Zoom" },
+    { title: ev[1] ?? "", start: at(0, 16, 5), end: at(0, 17), allDay: false, source: "google", location: messages().samples.room },
+    { title: ev[2] ?? "", start: at(-6, 11), end: at(-6, 11, 30), allDay: false, source: "outlook", location: "Teams" },
+    { title: ev[3] ?? "", start: at(-3, 9, 30), end: at(-3, 10, 15), allDay: false, source: "icloud" },
+    { title: ev[4] ?? "", start: at(1, 9), end: at(1, 10), allDay: false, source: "google", location: "Zoom" },
+    { title: ev[5] ?? "", start: at(2, 14), end: at(2, 15, 30), allDay: false, source: "outlook", location: messages().samples.boardRoom },
+    { title: ev[6] ?? "", start: day(3), end: day(4), allDay: true, source: "ics" },
+    { title: ev[7] ?? "", start: at(5, 20), end: at(5, 22), allDay: false, source: "icloud" },
+    { title: ev[8] ?? "", start: day(8), end: day(9), allDay: true, source: "ics" },
+    { title: ev[9] ?? "", start: at(8, 15), end: at(8, 15, 45), allDay: false, source: "google", location: "Meet" },
   ];
-  return rows.map((r) => ({ ...r, id: `sample:${r.title}` }));
+  return rows.map((r, i) => ({ ...r, id: `sample:${i}` }));
 }
 
 /**
@@ -98,7 +98,7 @@ export function useCalendarEvents(settings: WidgetSettings) {
 
   const sources = useMemo(() => [...new Set(events.map((e) => e.source))], [events]);
   const hasRemote = !isTauri || urls.length > 0;
-  const status = !hasRemote && !local.length ? "Add an iCal link in the widget settings" : error && !data ? "Couldn't load the calendar" : data || !isTauri || !key ? "No upcoming events" : "Loading…";
+  const status = !hasRemote && !local.length ? messages().widgets.addIcal : error && !data ? messages().widgets.calendarFailed : data || !isTauri || !key ? messages().widgets.noUpcoming : messages().common.loading;
 
   return { events, local, sources, status, error, updatedAt, retry };
 }

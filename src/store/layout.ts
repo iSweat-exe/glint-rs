@@ -29,6 +29,7 @@ import {
   type LayoutData,
 } from "./layoutModel";
 import { layoutStorage } from "./storage";
+import { messages } from "../i18n";
 
 interface LayoutActions {
   addWidget: (widgetId: string, index?: number) => string | null;
@@ -95,7 +96,7 @@ export const useLayout = create<LayoutStore>()(
       addApp: (app, index) => set({ items: ensureAppsMarker(addItem(get().items, makeApp(app), index)) }),
       addSeparator: (index) => set({ items: addItem(get().items, makeSeparator(), index) }),
       addFolder(index) {
-        const f = makeFolder();
+        const f = makeFolder(messages().dock.folder);
         set({ items: ensureAppsMarker(addItem(get().items, f, index)) });
         return f.instanceId;
       },

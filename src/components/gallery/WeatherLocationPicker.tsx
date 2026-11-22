@@ -5,6 +5,7 @@ import { geo, isTauri } from "../../lib/tauri";
 import { useLayout } from "../../store/layout";
 import { motion as m } from "../../styles/tokens";
 import s from "./Gallery.module.css";
+import { getLocale, messages } from "../../i18n";
 
 /** Location chip in the Weather section: city search or Windows location. */
 export function WeatherLocationPicker() {
@@ -31,9 +32,9 @@ export function WeatherLocationPicker() {
     }
     let alive = true;
     const t = setTimeout(() => {
-      searchCities(query, navigator.language.slice(0, 2) || "en")
-        .then((r) => alive && (setResults(r), setResultsFor(query), setError(r.length ? null : "No city found")))
-        .catch(() => alive && setError("Search unavailable (offline?)"));
+      searchCities(query, getLocale())
+        .then((r) => alive && (setResults(r), setResultsFor(query), setError(r.length ? null : messages().gallery.noCity)))
+        .catch(() => alive && setError(messages().gallery.searchOffline));
     }, 250);
     return () => {
       alive = false;
@@ -53,7 +54,7 @@ export function WeatherLocationPicker() {
     setError(null);
     try {
       const p = await geo.locate();
-      choose({ name: "My Location", lat: p.lat, lon: p.lon });
+      choose({ name: messages().gallery.myLocation, lat: p.lat, lon: p.lon });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -67,7 +68,7 @@ export function WeatherLocationPicker() {
         <svg viewBox="0 0 12 12" width="9" height="9" fill="currentColor" aria-hidden>
           <path d="M11 1 1 5.2l4.3 1.5L6.8 11Z" />
         </svg>
-        {location ? location.name : "Set location"}
+        {location ? location.name : messages().gallery.setLocation}
       </button>
       <AnimatePresence>
         {open && (
@@ -82,7 +83,7 @@ export function WeatherLocationPicker() {
               ref={input}
               className={s.locInput}
               value={query}
-              placeholder="Search a city"
+              placeholder={messages().gallery.searchCity}
               spellCheck={false}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -102,10 +103,10 @@ export function WeatherLocationPicker() {
             {error && <p className={s.locError}>{error}</p>}
             {isTauri && (
               <button className={s.locMine} onClick={useMine} disabled={busy}>
-                {busy ? "Locating…" : "Use My Location"}
+                {busy ? messages().gallery.locating : messages().gallery.useMyLocation}
               </button>
             )}
-            <p className={s.locNote}>Weather by Open-Meteo. Only the city coordinates (≈1 km) are sent.</p>
+            <p className={s.locNote}>{messages().gallery.weatherNote}</p>
           </motion.div>
         )}
       </AnimatePresence>

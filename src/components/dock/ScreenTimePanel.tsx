@@ -8,12 +8,14 @@ import { useChartTip } from "../widget-kit/ChartTip";
 import { hm } from "../widget-kit/format";
 import { AppImage } from "./AppIcon";
 import s from "./ScreenTimePanel.module.css";
+import { fmt, messages } from "../../i18n";
+import { number, percent, weekday } from "../../i18n/intl";
 
 /** Colours of the three biggest apps in the chart, then everything else. */
 const COLORS = ["var(--sys-blue)", "var(--sys-teal)", "var(--sys-orange)"];
 const OTHER_COLOR = "var(--c-fill-strong)";
 
-const WEEKDAY = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+const WEEKDAY = (iso: string) => weekday(new Date(`${iso}T12:00:00`));
 
 /** Older shells (or no data yet) send today only: one day, no history. */
 function daysOf(data: ScreenTimeData | undefined): ScreenTimeDay[] {
@@ -79,29 +81,30 @@ export function ScreenTimePanel() {
   const busyDay = peak(days.map((d) => d.seconds));
   const vsAvg = mode === "day" ? change(day.seconds, avg) : null;
 
+  const t = messages().screenTime;
   const stats: [string, string][] =
     mode === "day"
       ? [
-          ["First use", span ? hourLabel(span.first) : "—"],
-          ["Last use", span ? hourLabel(span.last) : "—"],
-          ["Busiest hour", busyHour === null ? "—" : hourLabel(busyHour)],
-          ["Apps used", String(day.apps.length)],
+          [t.firstUse, span ? hourLabel(span.first) : "—"],
+          [t.lastUse, span ? hourLabel(span.last) : "—"],
+          [t.busiestHour, busyHour === null ? "—" : hourLabel(busyHour)],
+          [t.appsUsed, number(day.apps.length)],
         ]
       : [
-          ["Daily average", hm(avg)],
-          ["Busiest day", busyDay === null ? "—" : WEEKDAY(days[busyDay]!.date)],
-          ["Days used", `${days.filter((d) => d.seconds > 0).length} of ${days.length}`],
-          ["Apps used", String(apps.length)],
+          [t.dailyAverage, hm(avg)],
+          [t.busiestDay, busyDay === null ? "—" : WEEKDAY(days[busyDay]!.date)],
+          [t.daysUsed, fmt(t.daysOf, { n: days.filter((d) => d.seconds > 0).length, total: days.length })],
+          [t.appsUsed, number(apps.length)],
         ];
 
   const pick = (key: string) => setOnly((o) => (o === key ? null : key));
-  const title = mode === "day" ? dayLabel(day.date, todayIso) : "Last 7 days";
+  const title = mode === "day" ? dayLabel(day.date, todayIso) : t.last7;
 
   return (
     <div className={s.panel}>
       <header className={s.head}>
         <div className={s.heading}>
-          <h2>App Usage</h2>
+          <h2>{t.title}</h2>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.span
               key={title}
@@ -118,18 +121,18 @@ export function ScreenTimePanel() {
         <div className={s.controls}>
           {mode === "day" && (
             <>
-              <button className={s.icon} aria-label="Previous day" disabled={at === 0} onClick={() => setIndex(at - 1)}>
+              <button className={s.icon} aria-label={t.prevDay} disabled={at === 0} onClick={() => setIndex(at - 1)}>
                 <Chevron dir="left" />
               </button>
-              <button className={s.icon} aria-label="Next day" disabled={at === days.length - 1} onClick={() => setIndex(at + 1)}>
+              <button className={s.icon} aria-label={t.nextDay} disabled={at === days.length - 1} onClick={() => setIndex(at + 1)}>
                 <Chevron dir="right" />
               </button>
             </>
           )}
-          <div className={s.segmented} role="tablist" aria-label="Period">
+          <div className={s.segmented} role="tablist" aria-label={t.period}>
             {(["day", "week"] as const).map((k) => (
               <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? s.segOn : undefined} onClick={() => setMode(k)}>
-                {k === "day" ? "Day" : "Week"}
+                {k === "day" ? t.day : t.week}
               </button>
             ))}
           </div>
@@ -143,21 +146,21 @@ export function ScreenTimePanel() {
             {only ? (
               <>
                 {info(only).name}
-                {total > 0 && <span className="tnum"> · {Math.round((shown / total) * 100)}% of the {mode === "day" ? "day" : "week"}</span>}
+                {total > 0 && <span className="tnum">{fmt(mode === "day" ? t.shareOfDay : t.shareOfWeek, { pct: percent(shown / total) })}</span>}
               </>
             ) : mode === "day" ? (
               vsAvg === null ? (
-                "No other day to compare with yet"
+                t.noCompare
               ) : (
                 <>
                   <span className={vsAvg > 0 ? s.more : s.less}>
-                    {vsAvg > 0 ? "▲" : "▼"} {Math.abs(Math.round(vsAvg))}%
+                    {vsAvg > 0 ? "▲" : "▼"} {percent(Math.abs(Math.round(vsAvg)) / 100)}
                   </span>{" "}
-                  vs. your daily average ({hm(avg)})
+                  {fmt(t.vsAvg, { avg: hm(avg) })}
                 </>
               )
             ) : (
-              <>Daily average {hm(avg)}</>
+              <>{fmt(t.dailyAvgLine, { avg: hm(avg) })}</>
             )}
           </span>
         </div>
@@ -165,7 +168,7 @@ export function ScreenTimePanel() {
         <div className={`${s.chart} ${mode === "week" ? s.chartWeek : ""}`} role="img" aria-label={`${title}: ${hm(shown)}`}>
           {mode === "week" && !only && avg > 0 && (
             <span className={s.avgLine} style={{ bottom: `${(avg / chartMax) * 100}%` }}>
-              <span>avg</span>
+              <span>{t.avg}</span>
             </span>
           )}
           {bars.map((b, i) => {
@@ -176,7 +179,7 @@ export function ScreenTimePanel() {
                 <span style={{ display: "grid", gap: 8, minWidth: 150 }}>
                   <span style={{ display: "grid", gap: 1 }}>
                     <span style={{ fontSize: 11, fontWeight: 500, color: "var(--c-text-secondary)" }}>{mode === "day" ? hourLabel(i) : dayLabel(days[i]!.date, todayIso)}</span>
-                    <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{b.total ? hm(b.total) : "No activity"}</span>
+                    <span style={{ fontSize: 20, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.1 }}>{b.total ? hm(b.total) : t.noActivity}</span>
                   </span>
                   {b.segments.some((g) => g.seconds >= 30) && (
                     <span style={{ display: "grid", gap: 5, paddingTop: 8, borderTop: "0.5px solid color-mix(in srgb, var(--c-text) 14%, transparent)" }}>
@@ -186,7 +189,7 @@ export function ScreenTimePanel() {
                         .map((g) => (
                           <span key={g.key} style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 400 }}>
                             <i style={{ width: 8, height: 8, borderRadius: "50%", flex: "none", background: only ? "var(--sys-blue)" : colorOf(g.key) }} />
-                            <span>{isOther(g.key) ? "Other" : info(g.key).name}</span>
+                            <span>{isOther(g.key) ? t.other : info(g.key).name}</span>
                             <span style={{ marginLeft: "auto", paddingLeft: 14, color: "var(--c-text-secondary)" }}>{hm(g.seconds)}</span>
                           </span>
                         ))}
@@ -210,7 +213,7 @@ export function ScreenTimePanel() {
               <button
                 key={i}
                 className={`${s.col} ${s.colButton} ${i === at ? s.colSelected : ""}`}
-                aria-label={`${label}, show this day`}
+                aria-label={fmt(t.showDay, { label })}
                 onMouseMove={hover}
                 onMouseLeave={tip.hide}
                 onClick={() => {
@@ -249,7 +252,7 @@ export function ScreenTimePanel() {
             {apps.length > 3 && (
               <span>
                 <i style={{ background: OTHER_COLOR }} />
-                Other
+                {t.other}
               </span>
             )}
           </div>
@@ -267,17 +270,17 @@ export function ScreenTimePanel() {
 
       <aside className={s.side}>
         <div className={s.sideHead}>
-          <span>Most used</span>
+          <span>{t.mostUsed}</span>
           {only ? (
             <button className={s.clear} onClick={() => setOnly(null)}>
-              Show All
+              {t.showAll}
             </button>
           ) : (
-            <span className="tnum">{apps.length} apps</span>
+            <span className="tnum">{fmt(t.apps, { n: apps.length })}</span>
           )}
         </div>
         {apps.length === 0 ? (
-          <p className={s.empty}>{data ? "Nothing recorded for this period yet." : "App usage is recorded by the Glint app."}</p>
+          <p className={s.empty}>{data ? t.nothing : t.appOnly}</p>
         ) : (
           <ul className={s.list}>
             {apps.map((a) => {

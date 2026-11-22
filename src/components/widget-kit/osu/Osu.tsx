@@ -7,6 +7,7 @@ import { Sparkline } from "../Sparkline";
 import { fmtCount } from "../tiles/Tiles";
 import { ago, fmtAcc, fmtPp, fmtRank, gradeOf, MODE_LABEL, modsOf, rankClimb, rankCurve, type OsuAnswer, type OsuMode, type OsuScore } from "./model";
 import s from "./osu.module.css";
+import { fmt, messages } from "../../../i18n";
 
 /** Settings shared by every osu! widget. The OAuth client is stored once for all of them. */
 export const osuSettings: SettingField[] = [
@@ -115,7 +116,7 @@ export function OsuRankView({ size, data }: { size: SizeKey; data: OsuAnswer }) 
   const climb = rankClimb(rank_history);
   if (size === "small") {
     return (
-      <div className={`surface ${s.rankSmall}`} title={`Global rank, ${MODE_LABEL[data.mode]}`}>
+      <div className={`surface ${s.rankSmall}`} title={fmt(messages().osu.globalRankMode, { mode: MODE_LABEL[data.mode] })}>
         <span className={s.kicker}>{MODE_LABEL[data.mode]}</span>
         <strong className="tnum">{fmtRank(stats.global_rank)}</strong>
         <Climb value={climb} />
@@ -126,7 +127,7 @@ export function OsuRankView({ size, data }: { size: SizeKey; data: OsuAnswer }) 
   return (
     <div className={`surface ${s.rankMedium}`}>
       <span className={s.rankText}>
-        <span className={`${s.kicker} tnum`} title="Change over 30 days">
+        <span className={`${s.kicker} tnum`} title={messages().osu.change30}>
           {MODE_LABEL[data.mode]}
           <Climb value={climb} />
         </span>
@@ -175,14 +176,14 @@ export function OsuPlaysView({ size, plays, kind, now }: { size: SizeKey; plays:
     return (
       <div className={`surface ${s.plays} ${s.empty}`}>
         <OsuLogo size={30} />
-        <span className={s.sub}>{kind === "recent" ? "No plays in the last 24 hours" : "No ranked plays yet"}</span>
+        <span className={s.sub}>{kind === "recent" ? messages().osu.noRecent : messages().osu.noRanked}</span>
       </div>
     );
   }
   return (
     <div className={`surface ${s.plays}`}>
       {shown.map((score, i) => (
-        <Play key={i} score={score} label={kind === "best" ? `Top play #${i + 1}` : ago(score.created_at, now) || "Recent"} />
+        <Play key={i} score={score} label={kind === "best" ? fmt(messages().osu.topPlay, { n: i + 1 }) : ago(score.created_at, now) || messages().osu.recent} />
       ))}
     </div>
   );

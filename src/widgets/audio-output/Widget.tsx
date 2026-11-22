@@ -3,6 +3,7 @@ import { useWidgetData } from "../../data/useWidgetData";
 import { system } from "../../lib/tauri";
 import type { WidgetProps } from "../types";
 import { SpeakerView } from "./view";
+import { messages } from "../../i18n";
 
 export default function Widget({ size }: WidgetProps) {
   const { data } = useWidgetData("controls");
@@ -14,7 +15,7 @@ export default function Widget({ size }: WidgetProps) {
   return (
     <SpeakerView
       size={size}
-      name={out?.name ?? "No output"}
+      name={out?.name ?? messages().widgets.noOutput}
       value={shown}
       muted={!!out?.muted && !(local && Date.now() - local.at < 1500 && local.v > 0)}
       onChange={(v) => {

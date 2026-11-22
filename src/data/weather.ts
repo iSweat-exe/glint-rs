@@ -4,6 +4,7 @@
  * coordinates rounded to 2 decimals (~1 km) are sent.
  */
 import type { WeatherCondition, WeatherData, WeatherDay, WeatherHour } from "./types";
+import { messages } from "../i18n";
 
 export interface WeatherLocation {
   name: string;
@@ -33,27 +34,28 @@ export function conditionFromCode(code: number): WeatherCondition {
 }
 
 export function conditionLabel(c: WeatherCondition, isDay: boolean): string {
+  const t = messages().weather.conditions;
   switch (c) {
     case "clear":
-      return isDay ? "Sunny" : "Clear";
+      return isDay ? t.sunny : t.clear;
     case "mostly-clear":
-      return isDay ? "Mostly Sunny" : "Mostly Clear";
+      return isDay ? t.mostlySunny : t.mostlyClear;
     case "partly-cloudy":
-      return "Partly Cloudy";
+      return t.partlyCloudy;
     case "cloudy":
-      return "Cloudy";
+      return t.cloudy;
     case "fog":
-      return "Foggy";
+      return t.fog;
     case "drizzle":
-      return "Drizzle";
+      return t.drizzle;
     case "rain":
-      return "Rain";
+      return t.rain;
     case "heavy-rain":
-      return "Heavy Rain";
+      return t.heavyRain;
     case "snow":
-      return "Snow";
+      return t.snow;
     case "storm":
-      return "Thunderstorms";
+      return t.storm;
   }
 }
 

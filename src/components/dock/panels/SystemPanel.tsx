@@ -6,6 +6,8 @@ import { useHistory } from "../../widget-kit/Meter";
 import { Sparkline } from "../../widget-kit/Sparkline";
 import { AppImage } from "../AppIcon";
 import s from "./panels.module.css";
+import { fmt, fmt as fmtMsg, messages } from "../../../i18n";
+import { percent, unit } from "../../../i18n/intl";
 
 const size = (n: number) => {
   const b = bytes(n);
@@ -27,73 +29,75 @@ export function SystemPanel() {
 
   const bat = data?.battery?.present ? data.battery : null;
   const disk = data?.disk ?? null;
+  const t = messages().system;
+  const pc = (v: number) => percent(Math.round(v) / 100);
 
   return (
     <div className={`${s.panel} ${s.system}`}>
       <section className={s.meters}>
-        <MeterCard label="CPU" value={data ? `${Math.round(data.cpu)}%` : "—"} sub={data?.temp ? `${Math.round(data.temp)}°C` : "Processor load"} hist={cpuHist} max={100} color="var(--sys-blue)" fmt={(v) => `${Math.round(v)}%`} />
+        <MeterCard label="CPU" value={data ? pc(data.cpu) : "—"} sub={data?.temp ? unit(Math.round(data.temp), "celsius") : t.processorLoad} hist={cpuHist} max={100} color="var(--sys-blue)" fmt={pc} />
         {gpu && (
           <MeterCard
             label="GPU"
-            value={`${Math.round(gpu.load)}%`}
-            sub={[gpu.memoryUsed != null ? `${size(gpu.memoryUsed)} of ${size(gpu.memoryTotal)}` : gpu.name, gpu.temp != null ? `${Math.round(gpu.temp)}°C` : null].filter(Boolean).join(" · ")}
+            value={pc(gpu.load)}
+            sub={[gpu.memoryUsed != null ? fmt(t.of, { used: size(gpu.memoryUsed), total: size(gpu.memoryTotal) }) : gpu.name, gpu.temp != null ? unit(Math.round(gpu.temp), "celsius") : null].filter(Boolean).join(" · ")}
             hist={gpuHist}
             max={100}
             color="var(--sys-orange)"
-            fmt={(v) => `${Math.round(v)}%`}
+            fmt={pc}
             title={gpu.name}
           />
         )}
         <MeterCard
-          label="Memory"
-          value={data?.memory ? `${Math.round(data.memory.percent)}%` : "—"}
-          sub={data?.memory ? `${size(data.memory.used)} of ${size(data.memory.total)}` : "—"}
+          label={t.memory}
+          value={data?.memory ? pc(data.memory.percent) : "—"}
+          sub={data?.memory ? fmt(t.of, { used: size(data.memory.used), total: size(data.memory.total) }) : "—"}
           hist={ramHist}
           max={100}
           color="var(--sys-purple)"
-          fmt={(v) => `${Math.round(v)}%`}
+          fmt={pc}
         />
         <MeterCard
-          label="Network"
+          label={t.network}
           value={data?.net ? speed(data.net.down) : "—"}
-          sub={data?.net ? `↑ ${speed(data.net.up)}` : "No adapter"}
+          sub={data?.net ? `↑ ${speed(data.net.up)}` : t.noAdapter}
           hist={netHist}
           max={Math.max(1, ...netHist) * 1.1}
           color="var(--sys-green)"
           fmt={speed}
         />
         <div className={s.meterCard}>
-          <span className={s.meterLabel}>{disk ? `Disk ${disk.drive}` : "Disk"}</span>
-          <strong className="tnum">{disk ? `${size(disk.free)} free` : "—"}</strong>
+          <span className={s.meterLabel}>{disk ? fmt(t.diskOf, { drive: disk.drive }) : t.disk}</span>
+          <strong className="tnum">{disk ? fmt(t.free, { size: size(disk.free) }) : "—"}</strong>
           {disk && (
             <>
               <span className={s.bar}>
                 <span style={{ width: `${((disk.total - disk.free) / disk.total) * 100}%`, background: (disk.total - disk.free) / disk.total > 0.9 ? "var(--sys-red)" : "var(--sys-orange)" }} />
               </span>
               <span className={s.muted}>
-                {size(disk.total - disk.free)} used of {size(disk.total)}
+                {fmt(t.usedOf, { used: size(disk.total - disk.free), total: size(disk.total) })}
               </span>
             </>
           )}
         </div>
         {bat && (
           <div className={s.meterCard}>
-            <span className={s.meterLabel}>Battery</span>
-            <strong className="tnum">{bat.percent === null ? "—" : `${Math.round(bat.percent)}%`}</strong>
+            <span className={s.meterLabel}>{t.battery}</span>
+            <strong className="tnum">{bat.percent === null ? "—" : pc(bat.percent)}</strong>
             <span className={s.bar}>
               <span style={{ width: `${bat.percent ?? 0}%`, background: bat.charging ? "var(--sys-green)" : (bat.percent ?? 100) <= 20 ? "var(--sys-red)" : "var(--sys-green)" }} />
             </span>
             <span className={s.muted}>
-              {bat.charging ? "Charging" : bat.acOnline ? "Plugged in" : bat.secondsLeft ? `${hm(bat.secondsLeft)} left` : "On battery"}
-              {bat.saver ? " · Saver on" : ""}
+              {bat.charging ? t.charging : bat.acOnline ? t.pluggedIn : bat.secondsLeft ? fmt(t.left, { time: hm(bat.secondsLeft) }) : t.onBattery}
+              {bat.saver ? t.saver : ""}
             </span>
           </div>
         )}
       </section>
 
       <section className={s.procs}>
-        <ProcList title="Using the most CPU" rows={procs?.ready ? procs.cpu : []} format={(v) => `${v.toFixed(1)}%`} total={100} empty={procs ? "Measuring…" : "Runs in the Glint app."} />
-        <ProcList title="Using the most memory" rows={procs?.ram ?? []} format={size} total={data?.memory?.total ?? 0} empty={procs ? "Measuring…" : "Runs in the Glint app."} />
+        <ProcList title={t.topCpu} rows={procs?.ready ? procs.cpu : []} format={(v) => percent(v / 100, 1)} total={100} empty={procs ? t.measuring : t.appOnly} />
+        <ProcList title={t.topMemory} rows={procs?.ram ?? []} format={size} total={data?.memory?.total ?? 0} empty={procs ? t.measuring : t.appOnly} />
       </section>
     </div>
   );
@@ -111,7 +115,7 @@ function MeterCard({ label, value, sub, hist, max, color, fmt, title }: { label:
           height={34}
           max={max}
           color={color}
-          tip={(v, i) => <TipText title={i === hist.length - 1 || hist.length < 2 ? "Now" : `${hist.length - 1 - i}s ago`} value={fmt(v)} />}
+          tip={(v, i) => <TipText title={i === hist.length - 1 || hist.length < 2 ? messages().system.now : fmtMsg(messages().system.secondsAgo, { n: hist.length - 1 - i })} value={fmt(v)} />}
         />
       </span>
       <span className={`${s.muted} tnum`}>{sub}</span>

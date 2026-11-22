@@ -4,8 +4,10 @@ import { log } from "../../lib/log";
 import { Press } from "../../components/widget-kit/tiles/Press";
 import { StaleMark } from "../../components/widget-kit/Freshness";
 import type { SizeKey } from "../types";
-import { fmtPlaytime, friendLine, launchUrl, presence, PRIVACY, type SteamAnswer, type SteamGame, type SteamPlayer } from "./model";
+import { fmtPlaytime, friendLine, launchUrl, presence, type SteamAnswer, type SteamGame, type SteamPlayer } from "./model";
 import s from "./styles.module.css";
+import { fmt, useStrings } from "../../i18n";
+import { ui } from "./i18n";
 
 /** A plain controller glyph: the widget names no brand and shows no third-party logo. */
 export function GamepadIcon({ size = 20 }: { size?: number }) {
@@ -42,8 +44,9 @@ const DOT = { game: s.inGame, online: s.online, away: s.away };
 
 function Avatar({ player }: { player: SteamPlayer }) {
   const [broken, setBroken] = useState(false);
+  const t = useStrings(ui);
   return (
-    <span className={`${s.avatar} ${DOT[presence(player)]}`} title={friendLine(player)}>
+    <span className={`${s.avatar} ${DOT[presence(player)]}`} title={friendLine(player, t)}>
       {player.avatar && !broken ? <img src={player.avatar} alt="" draggable={false} onError={() => setBroken(true)} /> : player.name.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -54,12 +57,13 @@ const play = (game: SteamGame) =>
 
 /** One recent game; a click starts it in Steam. */
 function Game({ game, still }: { game: SteamGame; still?: boolean }) {
+  const t = useStrings(ui);
   return (
-    <Press still={still} className={s.game} label={`Play ${game.name} · ${fmtPlaytime(game.minutes_total)} in total`} onClick={() => play(game)}>
+    <Press still={still} className={s.game} label={fmt(t.playLabel, { name: game.name, time: fmtPlaytime(game.minutes_total, t) })} onClick={() => play(game)}>
       <GameIcon game={game} size={34} />
       <span className={s.text}>
         <span className={s.title}>{game.name}</span>
-        <span className={`${s.sub} tnum`}>{fmtPlaytime(game.minutes_2weeks)} in 2 weeks</span>
+        <span className={`${s.sub} tnum`}>{fmt(t.twoWeeks, { time: fmtPlaytime(game.minutes_2weeks, t) })}</span>
       </span>
     </Press>
   );
@@ -87,14 +91,15 @@ function Note({ title, hint, bare }: { title: string; hint: string; bare?: boole
  * plays what one hover away. Full (alone on a medium tile): a line of text.
  */
 function Friends({ friends, compact }: { friends: SteamPlayer[] | null; compact: boolean }) {
+  const t = useStrings(ui);
   if (friends === null) {
     return compact ? (
-      <div className={`${s.friends} ${s.compact}`} title={PRIVACY.friends}>
-        <span className={s.count}>Friends</span>
-        <span className={s.count}>hidden</span>
+      <div className={`${s.friends} ${s.compact}`} title={t.friendsPrivacy}>
+        <span className={s.count}>{t.friends}</span>
+        <span className={s.count}>{t.hidden}</span>
       </div>
     ) : (
-      <Note title="Friends hidden" hint={PRIVACY.friends} />
+      <Note title={t.friendsHidden} hint={t.friendsPrivacy} />
     );
   }
   const avatars = friends.length > 0 && (
@@ -104,17 +109,17 @@ function Friends({ friends, compact }: { friends: SteamPlayer[] | null; compact:
       ))}
     </span>
   );
-  const tip = friends.map(friendLine).join("\n") || "No friends online";
+  const tip = friends.map((f) => friendLine(f, t)).join("\n") || t.noFriendsOnline;
   if (compact) {
     return (
       <div className={`${s.friends} ${s.compact}`} title={tip}>
         {avatars}
         {friends.length ? (
-          <span className={`${s.count} tnum`}>{friends.length} online</span>
+          <span className={`${s.count} tnum`}>{fmt(t.nOnline, { n: friends.length })}</span>
         ) : (
           <>
-            <span className={s.count}>No one</span>
-            <span className={s.count}>online</span>
+            <span className={s.count}>{t.noOne}</span>
+            <span className={s.count}>{t.online}</span>
           </>
         )}
       </div>
@@ -124,8 +129,8 @@ function Friends({ friends, compact }: { friends: SteamPlayer[] | null; compact:
     <div className={s.friends} title={tip}>
       {avatars}
       <span className={s.text}>
-        <span className={`${s.title} tnum`}>{friends.length ? `${friends.length} online` : "No friends online"}</span>
-        <span className={s.sub}>{friends[0] ? friendLine(friends[0]) : "Nobody to play with right now"}</span>
+        <span className={`${s.title} tnum`}>{friends.length ? fmt(t.nOnline, { n: friends.length }) : t.noFriendsOnline}</span>
+        <span className={s.sub}>{friends[0] ? friendLine(friends[0], t) : t.nobodyToPlay}</span>
       </span>
     </div>
   );
@@ -133,9 +138,10 @@ function Friends({ friends, compact }: { friends: SteamPlayer[] | null; compact:
 
 /** The whole profile is private: nothing to show but what to change. */
 export function SteamPrivateView({ size }: { size: SizeKey }) {
+  const t = useStrings(ui);
   return (
     <div className={`surface ${s.root}`}>
-      <Note title="Profile is private" hint={PRIVACY.profile} bare={size === "medium"} />
+      <Note title={t.profilePrivate} hint={t.profilePrivacy} bare={size === "medium"} />
     </div>
   );
 }
@@ -149,14 +155,15 @@ export function SteamView({ size, data, still, updatedAt, error }: { size: SizeK
   const games = data.games;
   const shown = games?.slice(0, size === "xlarge" ? 2 : 1) ?? [];
   const alone = size === "medium" && games?.length === 0;
+  const t = useStrings(ui);
   return (
     <div className={`surface ${s.root}`}>
       {games === null ? (
-        <Note title="Games hidden" hint={PRIVACY.games} bare={size === "medium"} />
+        <Note title={t.gamesHidden} hint={t.gamesPrivacy} bare={size === "medium"} />
       ) : shown.length > 0 ? (
         shown.map((g) => <Game key={g.appid} game={g} still={still} />)
       ) : size !== "medium" ? (
-        <Note title="No recent games" hint="Nothing played in the last 2 weeks" />
+        <Note title={t.noRecentGames} hint={t.nothingRecent} />
       ) : null}
       {(size !== "medium" || alone) && <Friends friends={data.friends} compact={!alone} />}
       <StaleMark updatedAt={updatedAt} error={error} />

@@ -1,6 +1,7 @@
 import { PencilSquare } from "../../components/widget-kit/tiles/icons";
 import { Press } from "../../components/widget-kit/tiles/Press";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 /** A notepad: yellow header band over lined paper. */
 export function NotesIcon({ size = 44 }: { size?: number }) {
@@ -42,10 +43,10 @@ export function NotesView({ text, onEdit, still }: { text: string; onEdit?: () =
     <div className={`surface ${s.root}`}>
       <NotesIcon />
       <div className={s.text}>
-        <strong className={title ? undefined : s.muted}>{title || "New note"}</strong>
-        <span>{body || (title ? "No additional text" : "Click the pencil to write")}</span>
+        <strong className={title ? undefined : s.muted}>{title || messages().widgets.newNote}</strong>
+        <span>{body || (title ? messages().widgets.noText : messages().widgets.clickPencil)}</span>
       </div>
-      <Press still={still} className={s.edit} label="Edit note" onClick={onEdit}>
+      <Press still={still} className={s.edit} label={messages().widgets.editNote} onClick={onEdit}>
         <PencilSquare size={15} />
       </Press>
     </div>

@@ -5,6 +5,7 @@ import { Press } from "../tiles/Press";
 import { SetupTile } from "../tiles/Tiles";
 import { failureText, RetryButton } from "../Freshness";
 import { usePoll } from "../usePoll";
+import { fmt, messages } from "../../../i18n";
 
 /** One service's answer, polled while the widget is shown (null params = not set up). */
 export function useOnline<T>(service: string, params: Record<string, string> | null, interval = 15 * 60_000) {
@@ -19,16 +20,16 @@ export function useOnline<T>(service: string, params: Record<string, string> | n
 export function OnlineState({ instanceId, logo, title, error, missing, retry }: { instanceId: string; logo: ReactNode; title: string; error: string | null; missing?: string | null; retry?: () => void }) {
   const open = () => useUi.getState().set({ popover: { kind: "settings", anchorId: instanceId }, tip: null });
   const hint = !isTauri
-    ? "Runs in the Glint app"
+    ? messages().kit.appOnly
     : missing
       ? missing
       : error === "unconfigured"
-        ? "Add your key in settings"
+        ? messages().kit.addKey
         : error
           ? failureText(title, error)
-          : "Loading…";
+          : messages().common.loading;
   return (
-    <Press className="" label={`${title} settings`} onClick={open} style={{ display: "block", width: "100%", height: "100%" }}>
+    <Press className="" label={fmt(messages().kit.serviceSettings, { service: title })} onClick={open} style={{ display: "block", width: "100%", height: "100%" }}>
       {/* The raw error stays one hover away for whoever needs it. */}
       <SetupTile
         logo={logo}

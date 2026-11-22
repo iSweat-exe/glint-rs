@@ -1,5 +1,7 @@
 import type { ClaudeUsage, CodexUsage } from "../../../data/types";
 import { tokens, until, type UsageRow } from "./UsageView";
+import { fmt, messages } from "../../../i18n";
+import { percent } from "../../../i18n/intl";
 
 interface Window {
   usedPercent: number;
@@ -30,24 +32,26 @@ export function claudeRows(c: ClaudeUsage, now: number): { primary: UsageRow; ro
   const stale = (w: { resetsAt: number | null } | null | undefined) =>
     !!w && w.resetsAt !== null && w.resetsAt <= now && (lim?.updatedAt ?? 0) < w.resetsAt && (c.lastActivity ?? 0) > w.resetsAt;
   if (lim?.fiveHour && !stale(lim.fiveHour)) {
-    const session = windowRow("Session", lim.fiveHour, now);
+    const t = messages().kit;
+    const session = windowRow(t.session, lim.fiveHour, now);
     const rows = [session];
-    if (lim.sevenDay && !stale(lim.sevenDay)) rows.push(windowRow("Weekly", lim.sevenDay, now));
+    if (lim.sevenDay && !stale(lim.sevenDay)) rows.push(windowRow(t.weekly, lim.sevenDay, now));
     return { primary: session, rows: [...rows, ...model] };
   }
 
   const live = c.session.resetsAt !== null && c.session.resetsAt > now;
   const sessionTokens = live ? c.session.tokens : 0;
+  const t = messages().kit;
   const session: UsageRow = {
-    label: "Session",
-    detail: live ? until(c.session.resetsAt, now) : "idle",
+    label: t.session,
+    detail: live ? until(c.session.resetsAt, now) : t.idle,
     value: tokens(sessionTokens),
     fraction: c.sessionPeak > 0 ? sessionTokens / c.sessionPeak : 0,
   };
   const delta = c.week.previous > 0 ? Math.round(((c.week.tokens - c.week.previous) / c.week.previous) * 100) : null;
   const week: UsageRow = {
-    label: "7 days",
-    detail: delta === null ? "" : `${delta >= 0 ? "+" : "−"}${Math.abs(delta)}% wk`,
+    label: t.sevenDays,
+    detail: delta === null ? "" : fmt(t.weekDelta, { sign: delta >= 0 ? "+" : "−", pct: percent(Math.abs(delta) / 100) }),
     value: tokens(c.week.tokens),
     fraction: c.week.tokens / Math.max(1, c.week.tokens, c.week.previous),
   };
@@ -55,16 +59,17 @@ export function claudeRows(c: ClaudeUsage, now: number): { primary: UsageRow; ro
 }
 
 export function windowLabel(minutes: number): string {
-  if (minutes === 300) return "Session";
-  if (minutes === 10_080) return "Weekly";
-  if (minutes === 43_200) return "Monthly";
-  return minutes % 1440 === 0 ? `${minutes / 1440} days` : `${Math.round(minutes / 60)} hours`;
+  const t = messages().kit;
+  if (minutes === 300) return t.session;
+  if (minutes === 10_080) return t.weekly;
+  if (minutes === 43_200) return t.monthly;
+  return minutes % 1440 === 0 ? fmt(t.nDays, { n: minutes / 1440 }) : fmt(t.nHours, { n: Math.round(minutes / 60) });
 }
 
 /** Codex / ChatGPT: the plan's real rate-limit windows, plus the plan name. */
 export function codexRows(c: CodexUsage, now: number): { primary: UsageRow; rows: UsageRow[] } {
   const rows = c.limits.map((l) => windowRow(windowLabel(l.windowMinutes), l, now));
-  if (c.plan) rows.push({ label: "Plan", detail: "", value: c.plan[0]!.toUpperCase() + c.plan.slice(1), fraction: null });
+  if (c.plan) rows.push({ label: messages().kit.plan, detail: "", value: c.plan[0]!.toUpperCase() + c.plan.slice(1), fraction: null });
   return { primary: rows[0]!, rows };
 }
 

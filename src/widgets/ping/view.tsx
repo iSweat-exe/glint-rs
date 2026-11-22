@@ -5,6 +5,8 @@ import type { SizeKey } from "../types";
 import { KEEP, PERIOD } from "./pinger";
 import { average, jitter, loss, ms, pct, quality, type Quality, type Sample } from "./stats";
 import s from "./styles.module.css";
+import { fmt, strings, useStrings } from "../../i18n";
+import { ui } from "./i18n";
 
 const W = 180;
 const H = 22;
@@ -14,7 +16,8 @@ const GRADE_WINDOW = 10;
 /** The scale never zooms in below this, so a calm 8 ms line stays flat. */
 const MIN_SCALE = 50;
 
-const LABEL: Record<Quality, string> = { good: "Good", fair: "Fair", poor: "Poor", down: "No reply" };
+/** The connection grade, in the language in use. */
+const label = (q: Quality): string => strings(ui)[q];
 
 export interface PingViewProps {
   samples: Sample[];
@@ -43,21 +46,21 @@ function lines(samples: Sample[], max: number): string {
 }
 
 /** Rust's short reasons, in words a player understands. */
-const REASONS: Record<string, string> = {
-  "no gateway": "No router found",
-  "invalid host": "Check the host",
-  "host not found": "Host not found",
-  "host has no IPv4 address": "Host has no IPv4",
-};
-const friendly = (e: string) => REASONS[e] ?? (e.includes("Tauri shell") ? "Desktop app only" : e.charAt(0).toUpperCase() + e.slice(1));
+function friendly(e: string): string {
+  const t = strings(ui);
+  const reasons: Record<string, string> = { "no gateway": t.noGateway, "invalid host": t.invalidHost, "host not found": t.hostNotFound, "host has no IPv4 address": t.noIpv4 };
+  return reasons[e] ?? (e.includes("Tauri shell") ? t.appOnly : e.charAt(0).toUpperCase() + e.slice(1));
+}
 
 function ago(i: number, n: number): string {
   const sec = Math.round(((n - 1 - i) * PERIOD) / 1000);
-  return sec === 0 ? "Now" : sec < 60 ? `${sec}s ago` : `${Math.floor(sec / 60)}m ${sec % 60}s ago`;
+  const t = strings(ui);
+  return sec === 0 ? t.now : sec < 60 ? fmt(t.secondsAgo, { s: sec }) : fmt(t.minutesAgo, { m: Math.floor(sec / 60), s: sec % 60 });
 }
 
 export function PingView({ samples, target, error, size, net }: PingViewProps) {
   const tip = useChartTip();
+  const t = useStrings(ui);
   const recent = samples.slice(-STATS_WINDOW);
   const jit = jitter(recent);
   const lost = loss(recent);
@@ -73,31 +76,31 @@ export function PingView({ samples, target, error, size, net }: PingViewProps) {
     const i = Math.round(n - 1 - (W - x) / step);
     if (i < 0 || i >= n) return tip.hide();
     const rtt = samples[i]!.rtt;
-    tip.show(e, <TipText title={`${target} · ${ago(i, n)}`} value={rtt === null ? "Lost" : ms(rtt)} />);
+    tip.show(e, <TipText title={`${target} · ${ago(i, n)}`} value={rtt === null ? strings(ui).lost : ms(rtt)} />);
   };
 
   return (
     <div className={`surface ${s.root}`} data-quality={grade ?? undefined}>
       <div className={s.row}>
-        <span className={s.side} title={grade ? `${LABEL[grade]} connection to ${target}` : target}>
+        <span className={s.side} title={grade ? fmt(t.connection, { quality: label(grade).toLocaleLowerCase(), target }) : target}>
           <span className={s.dot} aria-hidden />
           {error && !n ? (
             <span className={s.error}>{friendly(error)}</span>
           ) : (
-            <span className={`tnum ${s.latency}`}>{!last ? "—" : last.rtt === null ? "Lost" : ms(last.rtt)}</span>
+            <span className={`tnum ${s.latency}`}>{!last ? "—" : last.rtt === null ? t.lost : ms(last.rtt)}</span>
           )}
         </span>
         <span className={`${s.side} ${s.stats}`}>
           {size !== "medium" && (
-            <span className="tnum" title="Jitter: how much the latency varies (last minute)">
+            <span className="tnum" title={t.jitter}>
               ±{jit === null ? "—" : ms(jit).replace(" ms", "")}
             </span>
           )}
-          <span className="tnum" title="Packet loss (last minute)">
-            {pct(lost)} loss
+          <span className="tnum" title={t.lossTitle}>
+            {fmt(t.loss, { pct: pct(lost) })}
           </span>
           {size === "xlarge" && net && (
-            <span className={`tnum ${s.net}`} title="Current download and upload">
+            <span className={`tnum ${s.net}`} title={t.net}>
               ↓ {speed(net.down)} ↑ {speed(net.up)}
             </span>
           )}

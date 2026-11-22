@@ -7,6 +7,7 @@ import { motion as m } from "../../styles/tokens";
 import { getWidget } from "../registry";
 import { resolveSettings, type WidgetProps } from "../types";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 /** Pages of a stack set up before they could be chosen. */
 const DEFAULT_PAGES = ["today", "now-playing", "weather", "screen-time"];
@@ -70,7 +71,7 @@ export function StackView({ instanceId, size, settings, preview = false }: Widge
   const y = reduce ? 0 : 64;
 
   return (
-    <div className={s.root} onWheel={onWheel} title={pages.length > 1 ? "Scroll to see the other widgets" : undefined}>
+    <div className={s.root} onWheel={onWheel} title={pages.length > 1 ? messages().widgets.stackHint : undefined}>
       <AnimatePresence initial={false} custom={dir} mode="popLayout">
         <motion.div
           key={page.manifest.id}

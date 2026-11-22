@@ -2,6 +2,7 @@ import { Pause, Play, Flag } from "../../components/widget-kit/tiles/icons";
 import { Press } from "../../components/widget-kit/tiles/Press";
 import type { SizeKey } from "../types";
 import s from "./styles.module.css";
+import { fmt as msg, messages } from "../../i18n";
 
 /** 0:00, 12:34, 1:02:03 — tenths only in lap times. */
 export function fmt(ms: number, tenths = false): string {
@@ -30,11 +31,11 @@ export function StopwatchView({ size, ms, running, laps, onPlay, onLap, onReset,
   const last = splits.length;
   const second = running ? onLap : ms > 0 ? onReset : undefined;
   return (
-    <div className={`surface ${s.root} ${running ? s.running : ""}`} title={splits.map((x, i) => `Lap ${i + 1}  ${fmt(x, true)}`).join("\n") || undefined}>
+    <div className={`surface ${s.root} ${running ? s.running : ""}`} title={splits.map((x, i) => `${msg(messages().widgets.lapN, { n: i + 1 })}  ${fmt(x, true)}`).join("\n") || undefined}>
       <div className={s.text}>
         <span className={s.label}>
-          Stopwatch
-          {last > 0 && size !== "xlarge" && <span className={`${s.lap} tnum`}>Lap {last} · {fmt(splits[last - 1]!, true)}</span>}
+          {messages().widgets.stopwatch}
+          {last > 0 && size !== "xlarge" && <span className={`${s.lap} tnum`}>{msg(messages().widgets.lapN, { n: last })} · {fmt(splits[last - 1]!, true)}</span>}
         </span>
         <span className={`${s.time} tnum`}>{fmt(ms)}</span>
       </div>
@@ -54,7 +55,7 @@ export function StopwatchView({ size, ms, running, laps, onPlay, onLap, onReset,
       )}
       <div className={s.buttons}>
         {second && (
-          <Press still={still} className={s.secondary} label={running ? "Lap" : "Reset"} onClick={second}>
+          <Press still={still} className={s.secondary} label={running ? messages().widgets.lap : messages().common.reset} onClick={second}>
             {running ? (
               <Flag size={16} />
             ) : (
@@ -65,7 +66,7 @@ export function StopwatchView({ size, ms, running, laps, onPlay, onLap, onReset,
             )}
           </Press>
         )}
-        <Press still={still} className={s.play} label={running ? "Pause" : "Start"} onClick={onPlay}>
+        <Press still={still} className={s.play} label={running ? messages().media.pause : messages().widgets.start} onClick={onPlay}>
           {running ? <Pause /> : <Play />}
         </Press>
       </div>

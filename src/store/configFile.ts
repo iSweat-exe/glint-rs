@@ -27,6 +27,7 @@ import {
   type LayoutData,
   type WidgetItem,
 } from "./layoutModel";
+import { fmt, messages } from "../i18n";
 
 /** Marks the JSON as ours, so a random file is refused with a clear message. */
 export const CONFIG_FORMAT = "glint-config";
@@ -252,7 +253,7 @@ export function keyRequests(items: DockItem[], lookup: WidgetLookup): KeyRequest
     }
     for (const src of man.dataSources ?? []) {
       const secret = lookup.sourceSecret?.(src);
-      if (secret && !out.has(`s:${secret}`)) out.set(`s:${secret}`, { widget: man.name, label: "API key", secret });
+      if (secret && !out.has(`s:${secret}`)) out.set(`s:${secret}`, { widget: man.name, label: messages().config.apiKey, secret });
     }
   }
   return [...out.values()];
@@ -264,24 +265,24 @@ export function keyRequests(items: DockItem[], lookup: WidgetLookup): KeyRequest
  * has, and secrets stripped once more. Never throws.
  */
 export function parseConfig(text: string, lookup: WidgetLookup): ParseResult {
-  if (byteLength(text) > MAX_CONFIG_BYTES) return fail("This file is larger than 1 MB, so it isn't a Glint configuration.");
+  if (byteLength(text) > MAX_CONFIG_BYTES) return fail(messages().config.tooLarge);
   let raw: unknown;
   try {
     raw = JSON.parse(text.replace(/^﻿/, ""));
   } catch {
-    return fail("This file isn't a Glint configuration (it isn't valid JSON).");
+    return fail(messages().config.notJson);
   }
-  if (!isObject(raw) || raw.format !== CONFIG_FORMAT) return fail("This file isn't a Glint configuration.");
+  if (!isObject(raw) || raw.format !== CONFIG_FORMAT) return fail(messages().config.notConfig);
   const version = raw.version;
-  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) return fail("This configuration is damaged: its version is missing.");
-  if (version > CONFIG_VERSION) return fail("This configuration comes from a newer version of Glint. Update Glint, then import it again.");
+  if (typeof version !== "number" || !Number.isInteger(version) || version < 1) return fail(messages().config.noVersion);
+  if (version > CONFIG_VERSION) return fail(messages().config.newer);
   const layoutVersion = raw.layoutVersion;
-  if (typeof layoutVersion !== "number" || !Number.isInteger(layoutVersion) || layoutVersion < 1) return fail("This configuration is damaged: its layout version is missing.");
-  if (layoutVersion > LAYOUT_VERSION) return fail("This configuration comes from a newer version of Glint. Update Glint, then import it again.");
+  if (typeof layoutVersion !== "number" || !Number.isInteger(layoutVersion) || layoutVersion < 1) return fail(messages().config.noLayoutVersion);
+  if (layoutVersion > LAYOUT_VERSION) return fail(messages().config.newer);
   const layout = raw.layout;
-  if (!isObject(layout) || !Array.isArray(layout.items)) return fail("This configuration is damaged: its dock layout is missing.");
-  if (layout.items.length > MAX_ITEMS) return fail(`This configuration has more than ${MAX_ITEMS} dock items.`);
-  if (layout.items.some((i) => isObject(i) && Array.isArray(i.apps) && i.apps.length > MAX_FOLDER_APPS)) return fail(`A folder in this configuration has more than ${MAX_FOLDER_APPS} apps.`);
+  if (!isObject(layout) || !Array.isArray(layout.items)) return fail(messages().config.noLayout);
+  if (layout.items.length > MAX_ITEMS) return fail(fmt(messages().config.tooManyItems, { n: MAX_ITEMS }));
+  if (layout.items.some((i) => isObject(i) && Array.isArray(i.apps) && i.apps.length > MAX_FOLDER_APPS)) return fail(fmt(messages().config.tooManyApps, { n: MAX_FOLDER_APPS }));
 
   // The layout migrations validate every item and bring old files up to date.
   const migrated = migrateLayout({ items: layout.items, seeded: true, settings: {} }, layoutVersion);

@@ -4,6 +4,7 @@ import type { ProcessRow } from "../../data/types";
 import { Press } from "../../components/widget-kit/tiles/Press";
 import s from "../top-cpu/styles.module.css";
 import { logged } from "../../lib/log";
+import { messages } from "../../i18n";
 
 export interface TopRow extends Pick<ProcessRow, "name" | "path" | "value"> {
   /** Sample colour shown instead of the app's icon (gallery). */
@@ -15,7 +16,7 @@ export function TopView({ rows, format, still, empty }: { rows: TopRow[]; format
     if (isTauri) void apps.activate({ name: "Task Manager", path: "taskmgr.exe" }).catch(logged("open Task Manager"));
   };
   return (
-    <Press still={still} className={`surface ${s.root}`} label="Open Task Manager" onClick={open}>
+    <Press still={still} className={`surface ${s.root}`} label={messages().widgets.openTaskManager} onClick={open}>
       {rows.length === 0 && <span className={s.empty}>{empty}</span>}
       {rows.map((r) => (
         <span key={r.path || r.name} className={s.row}>

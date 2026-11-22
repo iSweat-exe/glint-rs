@@ -2,6 +2,7 @@ import { memo } from "react";
 import { useNow } from "../../components/widget-kit/useNow";
 import type { SizeKey, WidgetProps } from "../types";
 import { DotGrid } from "../../components/widget-kit/tiles/Tiles";
+import { dateTime } from "../../i18n/intl";
 
 export interface DayProgressViewProps {
   size: SizeKey;
@@ -15,7 +16,7 @@ export function dayFraction(d: Date): number {
 /** 30 dots (48 minutes each), filling row by row, like the reference. */
 export const DayProgressView = memo(function DayProgressView({ size, date }: DayProgressViewProps) {
   const fraction = dayFraction(date);
-  const label = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const label = dateTime(date, { month: "short", day: "numeric" });
   const lit = Math.floor(fraction * 30);
   return size === "large" ? (
     <DotGrid total={30} lit={lit} cols={15} dot={10} gap={3.6} label={label} pct={fraction} />

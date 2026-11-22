@@ -4,6 +4,9 @@
  * tokens and talks to Home Assistant and the Hue bridge on the LAN.
  */
 import { invoke } from "../../../lib/tauri";
+import { fmt, strings } from "../../../i18n";
+import { percent } from "../../../i18n/intl";
+import { ui } from "../../dock/panels/homePanel.i18n";
 
 export type HomeSource = "ha" | "hue";
 export type DeviceKind = "light" | "plug" | "switch" | "sensor" | "binary";
@@ -134,19 +137,21 @@ export function pick(snapshot: HomeSnapshot, ids: string[]): (HomeDevice | { id:
 
 /** One line for a device's state ("On · 60%", "21.5 °C", "Open", "Offline"). */
 export function stateText(d: HomeDevice): string {
-  if (!d.reachable) return "Offline";
+  const t = strings(ui);
+  if (!d.reachable) return t.offline;
   if (d.kind === "sensor") return d.value === null ? "—" : d.unit ? `${d.value} ${d.unit}` : d.value;
   if (d.kind === "binary") return d.value ?? "—";
-  if (d.on === null) return "Unknown";
-  if (!d.on) return "Off";
-  return d.brightness !== null && d.dimmable ? `${d.brightness}%` : "On";
+  if (d.on === null) return t.unknown;
+  if (!d.on) return t.off;
+  return d.brightness !== null && d.dimmable ? percent(d.brightness / 100) : t.on;
 }
 
 /** Plain words for a Rust error, by service. */
 export function homeError(source: HomeSource | null, message: string): string {
-  if (message === "unconfigured") return "Connect Home Assistant or Hue";
-  if (message === "press") return "Press the button on the bridge";
-  return message || `Can't reach ${source ? SOURCE_NAME[source] : "your devices"}`;
+  const t = strings(ui);
+  if (message === "unconfigured") return t.connectFirst;
+  if (message === "press") return t.pressBridge;
+  return message || fmt(t.cantReach, { name: source ? SOURCE_NAME[source] : t.yourDevices });
 }
 
 // ---- browser preview ---------------------------------------------------------

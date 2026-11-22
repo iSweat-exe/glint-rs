@@ -5,6 +5,8 @@ import { SliderCard } from "../../components/widget-kit/tiles/Tiles";
 import { editing } from "../../components/widget-kit/tiles/Press";
 import type { SizeKey } from "../types";
 import s from "./styles.module.css";
+import { fmt, messages } from "../../i18n";
+import { percent } from "../../i18n/intl";
 
 /** Wheel step (percent) on the small and medium sizes. */
 const STEP = 2;
@@ -51,8 +53,8 @@ export function SpeakerView({
     return () => el.removeEventListener("wheel", onWheel);
   }, [size, still]);
 
-  const pct = value === null ? "—" : muted ? "Muted" : `${value}%`;
-  const label = `${name}: ${pct}. Scroll to change the volume.`;
+  const pct = value === null ? "—" : muted ? messages().audio.muted : percent(value / 100);
+  const label = fmt(messages().widgets.scrollVolume, { name, pct });
 
   if (size === "small") {
     return (

@@ -172,6 +172,16 @@ Rules of thumb:
 
 **A new data source** (Rust side): implement the `Provider` trait in `src-tauri/src/providers/<name>.rs`, add it to `Registry::new`, and add the id to `DataSourceId` and `SOURCES` in `src/data/`. It is polled only while a visible widget uses it. Secrets for network services go through `secrets.set()` into the Windows Credential Manager, and only Rust reads them (`secrets::get`). The JS side can store, test and delete a secret, never read it.
 
+## Translations
+
+English is the reference; French, German, Spanish and Italian must have exactly the same keys. Everything is plain typed objects, no library (see `src/i18n/index.ts` for why).
+
+- **Interface strings** live in `src/i18n/en.ts`, one section per area. Add the key there, then the same key in `fr.ts`, `de.ts`, `es.ts` and `it.ts`: `tsc` fails while one is missing. In a component, `const m = useMessages()` (or `messages()` outside React) then `fmt(m.dock.updateTo, { version })`. Values use `{name}` and `{n, plural, one {# app} other {# apps}}` (`src/i18n/format.ts`).
+- **Dates, times, numbers, units**: `src/i18n/intl.ts` (`time`, `weekday`, `number`, `percent`, `unit`...), never a hard-coded `"en-US"`.
+- **A new widget brings its own translations**: its manifest stays in English, and `src/widgets/<id>/i18n.ts` exports `manifestText` (name, description, keywords, settings labels) for `fr`, `de`, `es`, `it`. The strings its views show can sit in the same file with `localStrings({ en: {...}, fr: {...}, ... })` and `useStrings()`, so the PR never edits a shared file. `src/i18n/i18n.test.ts` fails, naming the widget, until every language is there. Widget PRs merged after the translation work must add these files.
+- **Rust**: the few messages Rust shows as they are live in `src-tauri/src/i18n.rs`; the front end tells it the language (`i18n_set_locale`).
+- **Website**: `site/src/i18n/<lang>.ts` (same rule, checked by `site/src/i18n/site.test.ts`), legal texts in `site/src/legal/bodies/<lang>.tsx`. English is at `/`, the others at `/fr/`, `/de/`... (`pagePath`); the prerender writes every page in every language with `hreflang` links and a sitemap listing all of them. The non-English legal texts are machine-assisted translations: have them reviewed by a lawyer or a professional translator before publishing.
+
 ## Layout
 
 ```

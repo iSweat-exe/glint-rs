@@ -3,6 +3,7 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 // Just what the middleware below uses (the site has no Node type definitions).
 interface Req {
   url?: string;
+  originalUrl?: string;
   headers: { host?: string };
 }
 interface Res {
@@ -14,22 +15,47 @@ interface Middlewares {
 }
 import react from "@vitejs/plugin-react";
 import { headTags, pagesSeo } from "./src/seo";
+import { LOCALES, localeOfPath } from "./src/i18n";
 
 /**
- * Writes each page's SEO head (title, description, Open Graph, structured
- * data) into its HTML, where the `<!-- seo -->` marker sits. SITE_URL /
- * VITE_SITE_URL is the public origin, for canonical and absolute image URLs.
+ * Writes each page's SEO head (title, description, Open Graph, hreflang,
+ * structured data) into its HTML, where the `<!-- seo -->` marker sits,
+ * between `<!--seo:start-->` and `<!--seo:end-->` so the prerender can swap
+ * in each language's (site/scripts/prerender.mjs). SITE_URL / VITE_SITE_URL
+ * is the public origin, for canonical and absolute image URLs.
  */
 function seoHead(site: string): Plugin {
-  const pages = pagesSeo(site);
   return {
     name: "glint-seo-head",
     transformIndexHtml(html, ctx) {
-      const file = ctx.path.replace(/^\//, "") || "index.html";
-      const page = pages[file] ?? pages["index.html"]!;
-      return html.replace("<!-- seo -->", headTags(page, site));
+      const locale = localeOfPath(ctx.originalUrl ?? ctx.path);
+      const file = ctx.path.endsWith("legal.html") ? "legal.html" : "index.html";
+      const page = pagesSeo(site, locale)[file]!;
+      return html.replace("<!-- seo -->", `<!--seo:start-->${headTags(page, site)}<!--seo:end-->`).replace('<html lang="en">', `<html lang="${locale}">`);
     },
   };
+}
+
+/**
+ * The other languages' pages (/fr/, /de/legal.html...) are written by the
+ * prerender; the dev server answers those addresses with the English HTML,
+ * and the page takes its language from the address.
+ */
+function localizedPages(): Plugin {
+  const serve = (server: Middlewares): void => {
+    server.middlewares.use((rawReq, _res, next) => {
+      const req = rawReq as Req;
+      const [path = "/", query] = (req.url ?? "/").split("?");
+      const m = /^\/([a-z]{2})(\/.*)?$/.exec(path);
+      if (m && m[1] !== "en" && (LOCALES as readonly string[]).includes(m[1]!)) {
+        const rest = m[2] ?? "/";
+        const target = rest === "/" || rest === "/index.html" ? "/index.html" : rest === "/legal.html" ? "/legal.html" : null;
+        if (target) req.url = target + (query ? "?" + query : "");
+      }
+      next();
+    });
+  };
+  return { name: "glint-localized-pages", configureServer: serve };
 }
 
 /**
@@ -59,7 +85,10 @@ function agentManifests(site: string): Plugin {
 }
 
 /** The site's real pages; any other page address is a 404. */
-const PAGES = new Set(["/", "/index.html", "/legal.html", "/400.html", "/404.html", "/500.html", "/offline.html"]);
+const PAGES = new Set([
+  ...["/", "/index.html", "/legal.html", "/400.html", "/404.html", "/500.html", "/offline.html"],
+  ...LOCALES.filter((l) => l !== "en").flatMap((l) => [`/${l}`, `/${l}/`, `/${l}/index.html`, `/${l}/legal.html`]),
+]);
 
 /**
  * Unknown page addresses get 404.html with a 404 status in dev and preview, as
@@ -92,7 +121,7 @@ export default defineConfig(({ mode }) => {
   const site = (env.SITE_URL || env.VITE_SITE_URL || "").replace(/\/$/, "");
   return {
     root: "site", // scripts run from the repo root
-    plugins: [react(), seoHead(site), agentManifests(site), notFoundPage()],
+    plugins: [react(), localizedPages(), seoHead(site), agentManifests(site), notFoundPage()],
     server: { port: 1430, strictPort: true },
     build: {
       outDir: "dist",

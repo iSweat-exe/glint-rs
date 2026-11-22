@@ -7,6 +7,7 @@ import { useUi } from "../../store/ui";
 import { motion as m, radii } from "../../styles/tokens";
 import { GlassLayer } from "./GlassLayer";
 import s from "./WhatsNew.module.css";
+import { fmt, messages } from "../../i18n";
 
 /** Wait for the dock to settle after a restart before saying hello. */
 const DELAY_MS = 1200;
@@ -46,7 +47,7 @@ export const WhatsNew = forwardRef<HTMLDivElement>(function WhatsNew(_, ref) {
           data-shape-radius={radii.panel}
           data-shape-live
           role="dialog"
-          aria-label={`What's new in Glint ${notes.version}`}
+          aria-label={fmt(messages().whatsNew.label, { version: notes.version })}
           style={{ borderRadius: radii.panel, ...(top ? { top: offset } : { bottom: offset }), transformOrigin: top ? "50% 0%" : "50% 100%" }}
           initial={{ opacity: 0, scale: 0.9, y: top ? -12 : 12 }}
           animate={{ opacity: 1, scale: 1, y: 0, transition: { ...m.springPanel, opacity: { duration: m.duration.base } } }}
@@ -54,11 +55,11 @@ export const WhatsNew = forwardRef<HTMLDivElement>(function WhatsNew(_, ref) {
         >
           <GlassLayer radius={radii.panel} />
           <div className={s.body}>
-            <p className={s.eyebrow}>Updated</p>
-            <h2 className={s.title}>What's new in Glint {notes.version}</h2>
+            <p className={s.eyebrow}>{messages().whatsNew.eyebrow}</p>
+            <h2 className={s.title}>{fmt(messages().whatsNew.label, { version: notes.version })}</h2>
             <NotesBody text={notes.notes} />
             <button className={s.button} onClick={dismiss} autoFocus>
-              Continue
+              {messages().whatsNew.continue}
             </button>
           </div>
         </motion.div>
@@ -69,7 +70,7 @@ export const WhatsNew = forwardRef<HTMLDivElement>(function WhatsNew(_, ref) {
 
 function NotesBody({ text }: { text: string | null }) {
   const lines = (text ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (!lines.length) return <p className={s.para}>Fixes and improvements throughout.</p>;
+  if (!lines.length) return <p className={s.para}>{messages().whatsNew.fallback}</p>;
   const out: ReactNode[] = [];
   let list: string[] = [];
   const flush = () => {

@@ -14,6 +14,8 @@ import { FolderTile } from "./FolderTile";
 import { WidgetHost } from "./WidgetHost";
 import s from "./Dock.module.css";
 import { logged } from "../../lib/log";
+import { fmt, messages } from "../../i18n";
+import { widgetName } from "../../widgets/i18n";
 import { announce, dockItemFor, focusDockItem } from "../../lib/a11y";
 
 /** Width of a separator's slot content (the line sits in the middle). */
@@ -53,10 +55,11 @@ export function itemLabel(item: DockItem): string | undefined {
  * "folder, 3 apps"). Widgets add their live content as a description.
  */
 export function itemAccessibleName(item: DockItem, running: boolean): string {
-  if (item.kind === "app") return running ? `${item.app.name}, running` : item.app.name;
-  if (item.kind === "folder") return `${item.name}, folder, ${item.apps.length} ${item.apps.length === 1 ? "app" : "apps"}`;
-  if (item.kind === "separator") return "Separator";
-  return getWidget(item.widgetId)?.manifest.name ?? "Widget";
+  const t = messages().dock;
+  if (item.kind === "app") return running ? fmt(t.appRunning, { name: item.app.name }) : item.app.name;
+  if (item.kind === "folder") return fmt(t.folderApps, { name: item.name, n: item.apps.length });
+  if (item.kind === "separator") return t.separator;
+  return getWidget(item.widgetId) ? widgetName(item.widgetId) : t.widget;
 }
 
 /**
@@ -168,7 +171,10 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
       if (item.kind === "widget") {
         cycleSize(item.instanceId);
         const now = useLayout.getState().items.find((i) => i.instanceId === item.instanceId);
-        if (now) announce(`${name}, ${effectiveSize(now)} size`);
+        if (now) {
+          const size = effectiveSize(now);
+          announce(fmt(messages().dock.sizeNow, { name, size: size ? messages().dock.sizes[size] : "" }));
+        }
       }
       return;
     }
@@ -213,15 +219,15 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
       const at = all.indexOf(e.currentTarget);
       focusDockItem(all[at + 1] ?? all[at - 1]);
       remove(item.instanceId);
-      announce(`${name} removed`);
+      announce(fmt(messages().dock.removed, { name }));
     } else if (editMode && e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
       const dir = e.key === "ArrowLeft" ? -1 : 1;
       const layout = useLayout.getState();
       const other = keyboardNeighbour(layout.items, item.instanceId, dir);
-      if (!other) return announce(`${name} is already ${dir < 0 ? "first" : "last"}`);
+      if (!other) return announce(fmt(dir < 0 ? messages().dock.alreadyFirst : messages().dock.alreadyLast, { name }));
       layout.move(item.instanceId, other.instanceId);
-      announce(`${name} moved ${dir < 0 ? "left" : "right"}`);
+      announce(fmt(dir < 0 ? messages().dock.movedLeft : messages().dock.movedRight, { name }));
       // React moves the node in the DOM, which drops its focus: take it back.
       requestAnimationFrame(() => focusDockItem(dockItemFor(item.instanceId)));
     }
@@ -282,7 +288,7 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
           whileTap={editMode || item.kind === "separator" ? undefined : { scale: 0.92 }}
           transition={m.spring}
           onClick={onClick}
-          title={editMode && item.kind === "widget" ? "Click to change size, drag to move" : undefined}
+          title={editMode && item.kind === "widget" ? messages().dock.resizeHint : undefined}
         >
           {item.kind === "app" && <AppIcon app={item.app} running={running} scale={mag.scale} />}
           {item.kind === "folder" && <FolderTile folder={item} open={open} scale={mag.scale} />}
@@ -301,8 +307,8 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
               <motion.button
                 key="settings"
                 className={s.gear}
-                aria-label={`${name} settings`}
-                title="Settings"
+                aria-label={fmt(messages().dock.widgetSettingsOf, { name })}
+                title={messages().dock.settingsShort}
                 initial={{ scale: 0, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0, opacity: 0 }}
@@ -323,7 +329,7 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
               <motion.button
                 key="remove"
                 className={`${s.remove} ${item.kind === "separator" ? s.removeSmall : ""}`}
-                aria-label={`Remove ${name} from dock`}
+                aria-label={fmt(messages().dock.removeFromDockOf, { name })}
                 initial={{ scale: 0, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0, opacity: 0 }}

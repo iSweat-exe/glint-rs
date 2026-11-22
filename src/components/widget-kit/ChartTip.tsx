@@ -1,5 +1,6 @@
 import { useCallback, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { dateTime } from "../../i18n/intl";
 
 interface Tip {
   x: number;
@@ -33,7 +34,7 @@ const KEYFRAMES = "@keyframes chart-tip-in{from{opacity:0}to{opacity:1}}@media (
 export function dayAgo(back: number): string {
   const d = new Date();
   d.setDate(d.getDate() - back);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return dateTime(d, { month: "short", day: "numeric" });
 }
 
 /** A two-line tooltip body: a dim title over the value. */

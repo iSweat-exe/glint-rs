@@ -6,6 +6,7 @@ import { useLayout } from "../../../store/layout";
 import { motion as m } from "../../../styles/tokens";
 import { useNowPlaying } from "../../widget-kit/media/useNowPlaying";
 import s from "./panels.module.css";
+import { fmt, messages } from "../../../i18n";
 
 /** Stable fallback: a fresh [] in a store selector re-renders forever. */
 const NO_SOURCES: string[] = [];
@@ -24,6 +25,7 @@ const time = (ms: number) => {
  * some of them.
  */
 export function MediaPanel() {
+  const t = messages().media;
   const { session, art, playing, position, control } = useNowPlaying();
   const { data } = useWidgetData("media");
   const sources = useLayout((l) => l.settings.mediaSources ?? NO_SOURCES);
@@ -51,18 +53,18 @@ export function MediaPanel() {
           <div className={s.track}>
             <span className={s.pill}>
               {playing && <i className={s.liveDot} />}
-              {session.app || "Media"}
+              {session.app || t.media}
             </span>
             <h2 className={s.trackTitle} title={session.title}>
-              {session.title || "Unknown title"}
+              {session.title || t.unknownTitle}
             </h2>
-            <span className={s.trackArtist}>{session.artist || "Unknown artist"}</span>
+            <span className={s.trackArtist}>{session.artist || t.unknownArtist}</span>
             {session.album && <span className={s.trackAlbum}>{session.album}</span>}
 
             <div
               className={`${s.seek} ${session.canSeek ? s.seekable : ""}`}
               role={session.canSeek ? "slider" : undefined}
-              aria-label="Position"
+              aria-label={t.position}
               aria-valuemin={0}
               aria-valuemax={Math.round(duration / 1000)}
               aria-valuenow={Math.round(position / 1000)}
@@ -76,13 +78,13 @@ export function MediaPanel() {
             </div>
 
             <div className={s.transport}>
-              <TransportButton label="Previous" disabled={!session.canPrevious} onClick={() => control("previous")}>
+              <TransportButton label={t.previous} disabled={!session.canPrevious} onClick={() => control("previous")}>
                 <path d="M6 5h2v14H6zM20 5v14L9.5 12z" />
               </TransportButton>
-              <TransportButton big label={playing ? "Pause" : "Play"} disabled={!session.canPlayPause} onClick={() => control("play-pause")}>
+              <TransportButton big label={playing ? t.pause : t.play} disabled={!session.canPlayPause} onClick={() => control("play-pause")}>
                 {playing ? <path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z" /> : <path d="M7 4.5v15l12.5-7.5z" />}
               </TransportButton>
-              <TransportButton label="Next" disabled={!session.canNext} onClick={() => control("next")}>
+              <TransportButton label={t.next} disabled={!session.canNext} onClick={() => control("next")}>
                 <path d="M16 5h2v14h-2zM4 5v14l10.5-7z" />
               </TransportButton>
             </div>
@@ -92,24 +94,24 @@ export function MediaPanel() {
         <div className={s.nothing}>
           <span className={s.coverEmpty}>♪</span>
           <div>
-            <strong>Nothing playing</strong>
-            <p>{sources.length ? "None of the apps Now Playing follows is playing." : "Play something in Spotify, a browser or any media app."}</p>
+            <strong>{t.nothing}</strong>
+            <p>{sources.length ? t.noneFollowed : t.playSomething}</p>
           </div>
         </div>
       )}
 
       <section className={s.sources}>
         <div className={s.sectionHead}>
-          <span>Follow</span>
-          <span className={s.muted}>{sources.length ? `Only ${sources.length === 1 ? "this app" : `these ${sources.length} apps`}` : "Any app (Windows picks)"}</span>
+          <span>{t.follow}</span>
+          <span className={s.muted}>{sources.length ? fmt(t.onlyThese, { n: sources.length }) : t.anyApp}</span>
           {sources.length > 0 && (
             <button className={s.textButton} onClick={() => setSettings({ mediaSources: [] })}>
-              Any App
+              {t.anyAppButton}
             </button>
           )}
         </div>
         {all.length === 0 ? (
-          <p className={s.muted}>No app is playing media right now. Apps show up here once they do.</p>
+          <p className={s.muted}>{t.noPlayers}</p>
         ) : (
           <ul className={s.playerList}>
             {all.map((p) => {
@@ -117,7 +119,7 @@ export function MediaPanel() {
               const current = session && session.app.toLowerCase() === p.key;
               return (
                 <li key={p.key}>
-                  <button className={`${s.playerRow} ${on ? s.playerOn : ""}`} onClick={() => toggle(p.key)} aria-pressed={on} title={on ? `Stop following ${p.app} only` : `Follow ${p.app}`}>
+                  <button className={`${s.playerRow} ${on ? s.playerOn : ""}`} onClick={() => toggle(p.key)} aria-pressed={on} title={fmt(on ? t.stopFollowing : t.followApp, { app: p.app })}>
                     <span className={s.check} aria-hidden>
                       {on && (
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
@@ -128,9 +130,9 @@ export function MediaPanel() {
                     <span className={s.playerText}>
                       <strong>
                         {p.app}
-                        {current && <em> · shown</em>}
+                        {current && <em>{t.shown}</em>}
                       </strong>
-                      <span>{p.title ? `${p.title}${p.artist ? ` – ${p.artist}` : ""}` : players.some((x) => x.key === p.key) ? "Idle" : "Not open"}</span>
+                      <span>{p.title ? `${p.title}${p.artist ? ` – ${p.artist}` : ""}` : players.some((x) => x.key === p.key) ? t.idle : t.notOpen}</span>
                     </span>
                     {p.playing && <i className={s.liveDot} />}
                   </button>

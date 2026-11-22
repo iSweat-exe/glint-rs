@@ -496,7 +496,7 @@ pub async fn clipboard_use(id: String) -> Result<(), String> {
         match Clipboard::SetHistoryItemAsContent(&item) {
             Ok(SetStatus::Success) => Ok(()),
             Ok(SetStatus::ItemDeleted) => Err("this item is no longer in the history".into()),
-            _ => Err("Windows refused to copy this item".into()),
+            _ => Err(crate::i18n::tr(crate::i18n::Msg::ClipCopyRefused)),
         }
     })
     .await
@@ -557,7 +557,7 @@ pub async fn clipboard_delete(id: String) -> Result<(), String> {
         let item = items.into_iter().find(|i| has_id(i, &id)).ok_or("this item is no longer in the history")?;
         match Clipboard::DeleteItemFromHistory(&item) {
             Ok(true) => Ok(()),
-            _ => Err("Windows refused to delete this item".into()),
+            _ => Err(crate::i18n::tr(crate::i18n::Msg::ClipDeleteRefused)),
         }
     })
     .await

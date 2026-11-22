@@ -1,3 +1,10 @@
+import { fmt } from "../../i18n";
+import { number } from "../../i18n/intl";
+import { ui } from "./i18n";
+
+/** The strings this module words, in the language in use (English by default, for tests). */
+export type Words = typeof ui.en;
+
 /** What the `steam` online service returns (shaped in src-tauri/src/online/steam.rs). */
 export interface SteamPlayer {
   steamid: string;
@@ -29,13 +36,6 @@ export interface SteamAnswer {
   friend_count: number | null;
 }
 
-/** Where each hidden part is made public, in Steam's own words. */
-export const PRIVACY = {
-  profile: "Steam > Edit Profile > Privacy Settings: set My profile and Game details to Public",
-  games: "In Steam's Privacy Settings, set Game details to Public",
-  friends: "In Steam's Privacy Settings, set Friends List to Public",
-};
-
 /**
  * The SteamID64 from what was pasted: the number itself or a profile link
  * (steamcommunity.com/profiles/<id>). Empty when it is neither, the same
@@ -46,11 +46,11 @@ export function steamId(raw: unknown): string {
   return /^7656119\d{10}$/.test(last) ? last : "";
 }
 
-/** "45 min", "3.5 h", "120 h". */
-export function fmtPlaytime(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+/** "45 min", "3.5 h", "120 h" (the decimal and the unit in the language in use). */
+export function fmtPlaytime(minutes: number, t: Words = ui.en): string {
+  if (minutes < 60) return `${number(minutes)} ${t.min}`;
   const h = minutes / 60;
-  return h < 10 ? `${h.toFixed(1).replace(/\.0$/, "")} h` : `${Math.round(h).toLocaleString("en-US")} h`;
+  return h < 10 ? `${number(Math.round(h * 10) / 10)} ${t.hour}` : `${number(Math.round(h))} ${t.hour}`;
 }
 
 /** In game, online, away/busy: the colour of the dot on a friend's avatar. */
@@ -59,11 +59,14 @@ export function presence(p: Pick<SteamPlayer, "state" | "game">): "game" | "onli
   return p.state === 1 || p.state === 5 || p.state === 6 ? "online" : "away";
 }
 
-export const STATE_LABEL: Record<number, string> = { 1: "Online", 2: "Busy", 3: "Away", 4: "Snooze", 5: "Online", 6: "Online" };
+/** Steam's state as a word: busy, away and snooze keep theirs, the other online states read "Online". */
+export function stateLabel(state: number, t: Words = ui.en): string {
+  return state === 2 ? t.stateBusy : state === 3 ? t.stateAway : state === 4 ? t.stateSnooze : t.stateOnline;
+}
 
-/** "Bob in Portal 2", "Bob online", for tooltips and the friends line. */
-export function friendLine(p: SteamPlayer): string {
-  return p.game ? `${p.name} in ${p.game}` : `${p.name} · ${STATE_LABEL[p.state] ?? "Online"}`;
+/** "Bob in Portal 2", "Bob · Away", for tooltips and the friends line. */
+export function friendLine(p: SteamPlayer, t: Words = ui.en): string {
+  return p.game ? fmt(t.inGame, { name: p.name, game: p.game }) : fmt(t.withState, { name: p.name, state: stateLabel(p.state, t) });
 }
 
 export const launchUrl = (appid: number) => `steam://rungameid/${appid}`;

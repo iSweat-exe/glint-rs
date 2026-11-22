@@ -11,14 +11,17 @@ import { motion as m } from "../../styles/tokens";
 import g from "../gallery/Gallery.module.css";
 import s from "./Popover.module.css";
 import { log } from "../../lib/log";
+import { fmt, messages } from "../../i18n";
+import { useLocalizedManifest, widgetName } from "../../widgets/i18n";
 
 /** Form generated from a widget's `settingsSchema` (opened with the gear in edit mode). */
 export function WidgetSettings({ item }: { item: WidgetItem }) {
   const set = useLayout((l) => l.setWidgetSettings);
   const setSettings = useLayout((l) => l.setSettings);
   const shared = useLayout((l) => l.settings.shared);
-  const man = getWidget(item.widgetId)?.manifest;
-  if (!man?.settingsSchema?.length) return null;
+  const english = getWidget(item.widgetId)?.manifest;
+  const man = useLocalizedManifest(english);
+  if (!english || !man?.settingsSchema?.length) return null;
   const values = resolveSettings(man, item.settings, shared);
   const put = (f: SettingField, v: unknown) => {
     const name = sharedKey(f);
@@ -33,7 +36,7 @@ export function WidgetSettings({ item }: { item: WidgetItem }) {
         <Field key={f.key} field={f} size={item.size} value={values[f.key]} onChange={(v) => put(f, v)} />
       ))}
       {man.settingsSchema.some((f) => sharedKey(f) || f.type === "secret") && (
-        <p className={s.sharedNote}>Account details are shared by every {man.name.replace(/\s.*$/, "")} widget.</p>
+        <p className={s.sharedNote}>{fmt(messages().widgetSettings.sharedNote, { service: english.name.replace(/\s.*$/, "") })}</p>
       )}
     </div>
   );
@@ -99,7 +102,7 @@ function Field({ field: f, size, value, onChange }: { field: SettingField; size:
 function stackable(size: SizeKey) {
   return allWidgets
     .filter((w) => w.implemented && w.manifest.sizes[size] && w.manifest.id !== "smart-stack" && w.manifest.id !== "apps")
-    .sort((a, b) => a.manifest.name.localeCompare(b.manifest.name));
+    .sort((a, b) => widgetName(a.manifest.id).localeCompare(widgetName(b.manifest.id)));
 }
 
 /** The pages of a widget stack: reorder, remove, add any widget that fits. */
@@ -118,14 +121,14 @@ function WidgetListField({ field: f, size, value, onChange }: { field: Extract<S
       <ol className={s.stackList}>
         {pages.map((id, i) => (
           <li key={id} className={s.stackRow}>
-            <span className={s.stackName}>{getWidget(id)?.manifest.name ?? id}</span>
-            <button className={s.stackBtn} aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+            <span className={s.stackName}>{widgetName(id)}</span>
+            <button className={s.stackBtn} aria-label={messages().widgetSettings.moveUp} disabled={i === 0} onClick={() => move(i, -1)}>
               ↑
             </button>
-            <button className={s.stackBtn} aria-label="Move down" disabled={i === pages.length - 1} onClick={() => move(i, 1)}>
+            <button className={s.stackBtn} aria-label={messages().widgetSettings.moveDown} disabled={i === pages.length - 1} onClick={() => move(i, 1)}>
               ↓
             </button>
-            <button className={s.stackBtn} aria-label="Remove" disabled={pages.length <= 1} onClick={() => onChange(pages.filter((p) => p !== id))}>
+            <button className={s.stackBtn} aria-label={messages().common.remove} disabled={pages.length <= 1} onClick={() => onChange(pages.filter((p) => p !== id))}>
               ✕
             </button>
           </li>
@@ -134,9 +137,9 @@ function WidgetListField({ field: f, size, value, onChange }: { field: Extract<S
       {free.length > 0 && (
         <PopUpButton
           value=""
-          placeholder="Add a widget…"
-          label="Add a widget to the stack"
-          options={free.map((w) => ({ value: w.manifest.id, label: w.manifest.name }))}
+          placeholder={messages().widgetSettings.add}
+          label={messages().widgetSettings.addLabel}
+          options={free.map((w) => ({ value: w.manifest.id, label: widgetName(w.manifest.id) }))}
           onChange={(id) => onChange([...pages, id])}
         />
       )}
@@ -171,14 +174,14 @@ function SecretField({ field: f }: { field: Extract<SettingField, { type: "secre
     <label className={s.field}>
       <span className={s.fieldLabel}>
         {f.label}
-        {saved && <span className={s.saved}> · saved</span>}
+        {saved && <span className={s.saved}>{messages().widgetSettings.saved}</span>}
       </span>
       <span className={s.secretRow}>
         <input
           className={s.input}
           type="password"
           value={draft}
-          placeholder={saved ? "Replace the saved key" : f.placeholder ?? "Paste the key"}
+          placeholder={saved ? messages().widgetSettings.replaceKey : f.placeholder ?? messages().widgetSettings.pasteKey}
           spellCheck={false}
           autoComplete="off"
           disabled={!isTauri}
@@ -187,7 +190,7 @@ function SecretField({ field: f }: { field: Extract<SettingField, { type: "secre
         />
         {draft ? (
           <button className={s.secretBtn} onClick={(e) => (e.preventDefault(), void save())}>
-            Save
+            {messages().widgetSettings.save}
           </button>
         ) : saved ? (
           <button
@@ -197,7 +200,7 @@ function SecretField({ field: f }: { field: Extract<SettingField, { type: "secre
               void secrets.remove(f.secret).then(() => (setSaved(false), refreshPolls()));
             }}
           >
-            Remove
+            {messages().common.remove}
           </button>
         ) : null}
       </span>

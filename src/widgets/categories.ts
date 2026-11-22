@@ -1,4 +1,5 @@
 import type { CategoryId } from "./types";
+import { messages } from "../i18n";
 
 export interface CategoryInfo {
   id: CategoryId;
@@ -24,3 +25,6 @@ export const CATEGORIES: CategoryInfo[] = [
 ];
 
 export const categoryById = Object.fromEntries(CATEGORIES.map((c) => [c.id, c])) as Record<CategoryId, CategoryInfo>;
+
+/** A category's name in the language in use. */
+export const categoryName = (id: CategoryId): string => messages().gallery.categories[id];

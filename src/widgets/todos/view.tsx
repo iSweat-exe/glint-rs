@@ -3,6 +3,7 @@ import { Ring } from "../../components/widget-kit/Ring";
 import { Press } from "../../components/widget-kit/tiles/Press";
 import { motion as m } from "../../styles/tokens";
 import s from "./styles.module.css";
+import { fmt, messages } from "../../i18n";
 
 interface Props {
   open: string[];
@@ -26,17 +27,17 @@ export function TodosView({ open, total, onTick, onEdit, showNext, still }: Prop
         <AnimatePresence initial={false} mode="popLayout">
           {first !== undefined ? (
             <motion.div key={first} className={s.row} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={m.spring}>
-              <Press still={still} className={s.check} label={`Done: ${first}`} onClick={onTick && (() => onTick(first))}>
+              <Press still={still} className={s.check} label={fmt(messages().widgets.todoDone, { task: first })} onClick={onTick && (() => onTick(first))}>
                 <span />
               </Press>
-              <Press still={still} className={s.title} label="Edit to-dos" onClick={onEdit}>
+              <Press still={still} className={s.title} label={messages().widgets.editTodos} onClick={onEdit}>
                 {first}
               </Press>
             </motion.div>
           ) : (
             <motion.div key="empty" className={s.row} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <Press still={still} className={`${s.title} ${s.muted}`} label="Add to-dos" onClick={onEdit}>
-                {total ? "All done" : "Add a to-do"}
+              <Press still={still} className={`${s.title} ${s.muted}`} label={messages().widgets.addTodos} onClick={onEdit}>
+                {total ? messages().widgets.allDone : messages().widgets.addTodo}
               </Press>
             </motion.div>
           )}

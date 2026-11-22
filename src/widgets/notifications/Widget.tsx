@@ -3,6 +3,7 @@ import { IconTile } from "../../components/widget-kit/tiles/Tiles";
 
 import { system } from "../../lib/tauri";
 import type { WidgetProps } from "../types";
+import { messages } from "../../i18n";
 
 export default function Widget({ size }: WidgetProps) {
   
@@ -11,8 +12,8 @@ export default function Widget({ size }: WidgetProps) {
     <IconTile
       size={size}
       icon={<Bell size={20} />}
-      label="Notifications"
-      status={"Notification Center"}
+      label={messages().widgets.notifications}
+      status={messages().widgets.notificationCenter}
       active={active}
       activeColor="var(--c-accent)"
       onClick={() => void system.act("notifications")}

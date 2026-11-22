@@ -39,7 +39,8 @@ export const CHECKOUT_PROVIDER = {
   privacy: "[Provider privacy policy URL]",
 };
 
-/** Refunds beyond the law (a goodwill window), or remove the paragraph. */
-export const REFUND_WINDOW = "[14] days";
+/** Refunds beyond the law (a goodwill window, in days), or remove the paragraph. */
+export const REFUND_DAYS = "[14]";
 
-export const UPDATED = "November 20, 2026";
+/** ISO date; each language writes it its own way. */
+export const UPDATED = "2026-11-20";

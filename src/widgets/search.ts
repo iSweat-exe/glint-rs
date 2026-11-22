@@ -1,5 +1,6 @@
-import { CATEGORIES, categoryById } from "./categories";
+import { CATEGORIES, categoryById, categoryName } from "./categories";
 import type { CategoryId, RegisteredWidget } from "./types";
+import { localizeManifest } from "./i18n";
 
 const norm = (s: string) =>
   s
@@ -12,7 +13,9 @@ export function matches(w: RegisteredWidget, query: string): boolean {
   const words = norm(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const m = w.manifest;
-  const hay = norm([m.name, m.id, categoryById[m.category].name, ...(m.keywords ?? [])].join(" "));
+  // English and the language in use both match: people type either.
+  const local = localizeManifest(m);
+  const hay = norm([m.name, m.id, categoryById[m.category].name, ...(m.keywords ?? []), local.name, categoryName(m.category), ...(local.keywords ?? [])].join(" "));
   return words.every((word) => hay.includes(word));
 }
 

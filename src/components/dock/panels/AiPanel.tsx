@@ -7,10 +7,15 @@ import { Sparkline } from "../../widget-kit/Sparkline";
 import { AiLogo } from "../../widget-kit/usage/AiLogo";
 import { tokens, until } from "../../widget-kit/usage/UsageView";
 import s from "./aiPanel.module.css";
+import { fmt, messages, useMessages } from "../../../i18n";
+import { capitalize, percent, relativeTime } from "../../../i18n/intl";
 
-const pct = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? "—" : percent(Math.round(v) / 100));
 const tone = (v: number | null | undefined) => (v === null || v === undefined ? "var(--c-text-tertiary)" : v >= 90 ? "var(--sys-red)" : v >= 70 ? "var(--sys-orange)" : "var(--sys-green)");
-const windowName = (m: number) => (m >= 10_080 ? "Weekly" : m >= 1440 ? `${Math.round(m / 1440)}-day` : `${Math.round(m / 60)}-hour`);
+const windowName = (m: number) => {
+  const t = messages().ai;
+  return m >= 10_080 ? t.weekly : m >= 1440 ? fmt(t.days, { n: Math.round(m / 1440) }) : fmt(t.hours, { n: Math.round(m / 60) });
+};
 
 /**
  * Claude and Codex in full, opened from any AI widget: plan limits and when
@@ -24,15 +29,17 @@ export function AiPanel() {
   const t = useMemo(() => totals(data?.claudeCost), [data?.claudeCost]);
   const models = data?.claudeCost?.byModel ?? [];
   const topUsd = Math.max(0.01, ...models.map((m) => m.usd));
+  const tr = useMessages().ai;
+  const c = useMessages().common;
 
-  if (!data) return <div className={`${s.panel} ${s.empty}`}>{status === "loading" ? "Reading usage…" : "AI usage runs in the Glint app."}</div>;
-  if (!claude && !data.codex) return <div className={`${s.panel} ${s.empty}`}>No Claude Code or Codex activity found on this PC.</div>;
+  if (!data) return <div className={`${s.panel} ${s.empty}`}>{status === "loading" ? tr.reading : tr.appOnly}</div>;
+  if (!claude && !data.codex) return <div className={`${s.panel} ${s.empty}`}>{tr.none}</div>;
 
   return (
     <div className={s.panel}>
       <header className={s.head}>
-        <h2>AI Usage</h2>
-        {claude?.limits?.source && <span className={s.sub}>Plan limits from {claude.limits.source === "anthropic" ? "Anthropic" : "Claude Code"}</span>}
+        <h2>{tr.title}</h2>
+        {claude?.limits?.source && <span className={s.sub}>{fmt(tr.limitsFrom, { source: claude.limits.source === "anthropic" ? "Anthropic" : "Claude Code" })}</span>}
       </header>
 
       {claude && (
@@ -40,13 +47,13 @@ export function AiPanel() {
           <div className={s.blockHead}>
             <AiLogo app="claude" mini />
             <strong>Claude</strong>
-            {claude.topModel && <span className={s.sub}>mostly {claude.topModel.name}</span>}
+            {claude.topModel && <span className={s.sub}>{fmt(tr.mostly, { model: claude.topModel.name })}</span>}
           </div>
           <div className={s.cards}>
-            <Limit label="5-hour limit" value={claude.limits?.fiveHour?.usedPercent} reset={claude.limits?.fiveHour?.resetsAt} now={now} />
-            <Limit label="Weekly limit" value={claude.limits?.sevenDay?.usedPercent} reset={claude.limits?.sevenDay?.resetsAt} now={now} />
-            <Card k="This session" v={tokens(claude.session.tokens)} sub={claude.sessionPeak ? `peak ${tokens(claude.sessionPeak)}` : undefined} />
-            <Card k="This week" v={tokens(claude.week.tokens)} sub={claude.week.previous ? `last week ${tokens(claude.week.previous)}` : undefined} />
+            <Limit label={tr.fiveHour} value={claude.limits?.fiveHour?.usedPercent} reset={claude.limits?.fiveHour?.resetsAt} now={now} />
+            <Limit label={tr.weeklyLimit} value={claude.limits?.sevenDay?.usedPercent} reset={claude.limits?.sevenDay?.resetsAt} now={now} />
+            <Card k={tr.session} v={tokens(claude.session.tokens)} sub={claude.sessionPeak ? fmt(tr.peak, { n: tokens(claude.sessionPeak) }) : undefined} />
+            <Card k={tr.week} v={tokens(claude.week.tokens)} sub={claude.week.previous ? fmt(tr.lastWeek, { n: tokens(claude.week.previous) }) : undefined} />
           </div>
         </section>
       )}
@@ -54,14 +61,14 @@ export function AiPanel() {
       {data.claudeCost && (
         <section className={s.block}>
           <div className={s.blockHead}>
-            <strong>Estimated API cost</strong>
-            <span className={s.sub}>list prices, not a bill</span>
+            <strong>{tr.cost}</strong>
+            <span className={s.sub}>{tr.costNote}</span>
           </div>
           <div className={s.cards}>
-            <Card k="Today" v={usd(t.today)} />
-            <Card k="This week" v={usd(t.week)} />
-            <Card k="This month" v={usd(t.month)} />
-            <Card k="All time" v={usd(t.all)} />
+            <Card k={c.today} v={usd(t.today)} />
+            <Card k={tr.week} v={usd(t.week)} />
+            <Card k={tr.month} v={usd(t.month)} />
+            <Card k={tr.allTime} v={usd(t.all)} />
           </div>
           <div className={s.chart}>
             <Sparkline
@@ -70,12 +77,12 @@ export function AiPanel() {
               height={70}
               max={Math.max(0.01, ...t.days) * 1.15}
               color="var(--sys-orange)"
-              tip={(v, i) => <TipText title={i === t.days.length - 1 ? "Today" : dayAgo(t.days.length - 1 - i)} value={usd(v)} />}
+              tip={(v, i) => <TipText title={i === t.days.length - 1 ? c.today : dayAgo(t.days.length - 1 - i)} value={usd(v)} />}
             />
             <div className={s.axis}>
-              <span>30 days ago</span>
+              <span>{capitalize(relativeTime(-30, "day"))}</span>
               <span className="tnum">peak {usd(Math.max(...t.days))}/day</span>
-              <span>Today</span>
+              <span>{c.today}</span>
             </div>
           </div>
           {models.length > 0 && (
@@ -103,9 +110,9 @@ export function AiPanel() {
           </div>
           <div className={s.cards}>
             {data.codex.limits.map((l: CodexLimit) => (
-              <Limit key={l.windowMinutes} label={`${windowName(l.windowMinutes)} limit`} value={l.usedPercent} reset={l.resetsAt} now={now} />
+              <Limit key={l.windowMinutes} label={fmt(tr.limit, { window: windowName(l.windowMinutes) })} value={l.usedPercent} reset={l.resetsAt} now={now} />
             ))}
-            {data.codex.limits.length === 0 && <span className={s.sub}>No limits reported yet.</span>}
+            {data.codex.limits.length === 0 && <span className={s.sub}>{tr.noLimits}</span>}
           </div>
         </section>
       )}
@@ -133,7 +140,7 @@ function Limit({ label, value, reset, now }: { label: string; value: number | nu
       <span className={s.meter}>
         <span style={{ width: `${Math.min(100, Math.max(0, value ?? 0))}%`, background: tone(value) }} />
       </span>
-      <span className={`${s.k} tnum`}>{reset ? `resets in ${until(reset, now)}` : "—"}</span>
+      <span className={`${s.k} tnum`}>{reset ? fmt(messages().ai.resetsIn, { time: until(reset, now) }) : "—"}</span>
     </div>
   );
 }

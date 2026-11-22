@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { DOWNLOAD } from "./data";
+import { localeOfPath, SITE_TEXT } from "./i18n";
 
 /**
  * A media query. The page is prerendered as desktop, so during hydration this
@@ -67,11 +68,12 @@ export function usePlatform(): Platform {
 }
 
 export function sendLink(): void {
-  const text = "Glint, a glass dock for Windows 11";
+  const t = SITE_TEXT[localeOfPath(location.pathname)].share;
+  const text = t.text;
   if (navigator.share) {
     navigator.share({ title: "Glint", text, url: DOWNLOAD }).catch(() => {});
     return;
   }
   window.location.href =
-    "mailto:?subject=" + encodeURIComponent("Glint for Windows 11") + "&body=" + encodeURIComponent(text + "\n" + DOWNLOAD);
+    "mailto:?subject=" + encodeURIComponent(t.subject) + "&body=" + encodeURIComponent(text + "\n" + DOWNLOAD);
 }

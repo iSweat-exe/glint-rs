@@ -7,7 +7,9 @@ import { isTauri } from "../../../lib/tauri";
 import { log } from "../../../lib/log";
 import { useLayout } from "../../../store/layout";
 import type { WidgetItem } from "../../../store/layoutModel";
+import { fmt, useStrings } from "../../../i18n";
 import s from "./homePanel.module.css";
+import { ui } from "./homePanel.i18n";
 
 /** More than the widget can show: the panel lists them all. */
 const MAX_CHOSEN = 12;
@@ -28,6 +30,7 @@ export function HomePanel({ item }: { item: WidgetItem }) {
   const ids = chosenIds(own?.settings ?? {});
   const [status, setStatus] = useState<HomeStatus | null>(isTauri ? null : BROWSER_STATUS);
   const [manage, setManage] = useState<boolean | null>(null);
+  const t = useStrings(ui);
 
   useEffect(() => {
     if (isTauri) void home.status().then(setStatus).catch((e) => log.warn("smart home status", e));
@@ -42,11 +45,11 @@ export function HomePanel({ item }: { item: WidgetItem }) {
     <div className={s.panel}>
       <header className={s.head}>
         <div>
-          <h2 className={s.title}>Home</h2>
-          <p className={s.sub}>{status === null ? "…" : services || "Not connected"} · local network only</p>
+          <h2 className={s.title}>{t.title}</h2>
+          <p className={s.sub}>{status === null ? "…" : fmt(t.sub, { services: services || t.notConnected })}</p>
         </div>
         <button className={s.link} onClick={() => setManage(!managing)} disabled={status === null}>
-          {managing ? "Done" : "Manage…"}
+          {managing ? t.done : t.manage}
         </button>
       </header>
       {managing && status ? (
@@ -64,13 +67,14 @@ function Devices({ ids, onManage }: { ids: string[]; onManage: () => void }) {
   const poll = useHomeDevices(ids.length ? ids : null);
   const devices = useHeld(isTauri ? poll.data?.devices : SAMPLE);
   const [error, setError] = useState<string | null>(null);
+  const t = useStrings(ui);
 
   if (!ids.length && isTauri) {
     return (
       <p className={s.empty}>
-        No devices chosen yet.{" "}
+        {t.noDevices}{" "}
         <button className={s.inline} onClick={onManage}>
-          Choose devices
+          {t.chooseDevices}
         </button>
       </p>
     );
@@ -78,10 +82,10 @@ function Devices({ ids, onManage }: { ids: string[]; onManage: () => void }) {
   if (!devices) {
     return (
       <p className={s.empty}>
-        {poll.error ? homeError(null, poll.error) : "Asking your devices…"}{" "}
+        {poll.error ? homeError(null, poll.error) : t.asking}{" "}
         {poll.error && poll.retry && (
           <button className={s.inline} onClick={poll.retry}>
-            Retry
+            {t.retry}
           </button>
         )}
       </p>
@@ -99,7 +103,7 @@ function Devices({ ids, onManage }: { ids: string[]; onManage: () => void }) {
       ))}
       {poll.error && poll.data && (
         <p className={s.error} role="status">
-          Couldn't refresh: {homeError(null, poll.error)}
+          {fmt(t.couldntRefresh, { error: homeError(null, poll.error) })}
         </p>
       )}
       {error && (
@@ -107,7 +111,7 @@ function Devices({ ids, onManage }: { ids: string[]; onManage: () => void }) {
           {error}
         </p>
       )}
-      <ul className={s.list} aria-label="Devices">
+      <ul className={s.list} aria-label={t.devices}>
         {rows.map((d) =>
           "missing" in d ? (
             <li key={d.id} className={`${s.row} ${s.dim}`}>
@@ -117,9 +121,9 @@ function Devices({ ids, onManage }: { ids: string[]; onManage: () => void }) {
               <span className={s.main}>
                 <span className={s.label}>
                   <span className={s.name}>{d.id.replace(/^(ha|hue):/, "")}</span>
-                  <span className={s.value}>Missing</span>
+                  <span className={s.value}>{t.missing}</span>
                 </span>
-                <span className={s.note}>No longer in {SOURCE_NAME[d.id.startsWith("hue:") ? "hue" : "ha"]}. Choose it again in Manage.</span>
+                <span className={s.note}>{fmt(t.missingNote, { source: SOURCE_NAME[d.id.startsWith("hue:") ? "hue" : "ha"] })}</span>
               </span>
             </li>
           ) : (
@@ -138,10 +142,18 @@ function DeviceRow({ d, onToggle, onBrightness }: { d: HomeDevice; onToggle: () 
   const canSwitch = d.controllable && d.reachable;
   const level = on ? (d.brightness ?? 100) : 0;
   const style = on ? ({ "--home-on": onColor(d.kind), "--home-ink": onInk(d.kind) } as CSSProperties) : undefined;
+  const t = useStrings(ui);
   return (
     <div className={`${s.row} ${d.reachable ? "" : s.dim}`}>
       {canSwitch ? (
-        <button className={`${s.disc} ${on ? s.on : ""}`} style={style} onClick={onToggle} aria-pressed={on} aria-label={`${on ? "Turn off" : "Turn on"} ${d.name}`} title={on ? "Turn off" : "Turn on"}>
+        <button
+          className={`${s.disc} ${on ? s.on : ""}`}
+          style={style}
+          onClick={onToggle}
+          aria-pressed={on}
+          aria-label={fmt(on ? t.turnOffName : t.turnOnName, { name: d.name })}
+          title={on ? t.turnOff : t.turnOn}
+        >
           <DeviceIcon kind={d.kind} size={15} />
         </button>
       ) : (
@@ -162,7 +174,7 @@ function DeviceRow({ d, onToggle, onBrightness }: { d: HomeDevice; onToggle: () 
             max={100}
             step={1}
             value={level}
-            aria-label={`${d.name} brightness`}
+            aria-label={fmt(t.brightnessOf, { name: d.name })}
             style={{ "--p": `${level}%` } as CSSProperties}
             onChange={(e) => onBrightness(Number(e.target.value))}
           />
@@ -196,6 +208,7 @@ function HaSection({ status, onStatus }: { status: HomeStatus; onStatus: (s: Hom
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useStrings(ui);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -216,26 +229,26 @@ function HaSection({ status, onStatus }: { status: HomeStatus; onStatus: (s: Hom
     <section className={s.section}>
       <div className={s.sectionHead}>
         <h3 className={s.sectionTitle}>Home Assistant</h3>
-        {status.ha && <Forget onForget={() => home.forget("ha").then(onStatus)} label="Disconnect" />}
+        {status.ha && <Forget onForget={() => home.forget("ha").then(onStatus)} label={t.disconnect} />}
       </div>
-      {status.ha && <p className={s.ok}>Connected to {status.ha}</p>}
+      {status.ha && <p className={s.ok}>{fmt(t.connectedTo, { address: status.ha })}</p>}
       <form className={s.form} onSubmit={submit}>
-        <input className={s.input} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" aria-label="Home Assistant address" spellCheck={false} />
+        <input className={s.input} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://homeassistant.local:8123" aria-label={t.haAddress} spellCheck={false} />
         <input
           className={s.input}
           type="password"
           value={token}
           onChange={(e) => setToken(e.target.value)}
-          placeholder={status.ha ? "Token saved · paste a new one to replace it" : "Long-lived access token"}
-          aria-label="Long-lived access token"
+          placeholder={status.ha ? t.tokenSaved : t.tokenPlaceholder}
+          aria-label={t.tokenPlaceholder}
           autoComplete="off"
         />
         <button className={s.primary} type="submit" disabled={busy || !url.trim() || (!token.trim() && !status.ha)}>
-          {busy ? "Connecting…" : status.ha ? "Save" : "Connect"}
+          {busy ? t.connecting : status.ha ? t.save : t.connect}
         </button>
       </form>
       {error && <p className={s.error}>{error}</p>}
-      <p className={s.hint}>Create the token in Home Assistant: your profile › Security › Long-lived access tokens. It is kept in the Windows Credential Manager and only sent to this address.</p>
+      <p className={s.hint}>{t.haHint}</p>
     </section>
   );
 }
@@ -248,13 +261,14 @@ function HueSection({ status, onStatus }: { status: HomeStatus; onStatus: (s: Ho
   const [, tick] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const run = useRef(0);
+  const t = useStrings(ui);
 
   // Stop any pairing loop when the panel closes.
   useEffect(() => () => void run.current++, []);
   useEffect(() => {
     if (!pairing) return;
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
   }, [pairing]);
 
   const search = () => {
@@ -293,7 +307,7 @@ function HueSection({ status, onStatus }: { status: HomeStatus; onStatus: (s: Ho
     }
     if (run.current === me) {
       setPairing(null);
-      setError("The bridge's button wasn't pressed in time. Try again.");
+      setError(t.pressTimeout);
     }
   };
 
@@ -306,35 +320,29 @@ function HueSection({ status, onStatus }: { status: HomeStatus; onStatus: (s: Ho
     <section className={s.section}>
       <div className={s.sectionHead}>
         <h3 className={s.sectionTitle}>Philips Hue</h3>
-        {status.hue && <Forget onForget={() => home.forget("hue").then(onStatus)} label="Unpair" />}
+        {status.hue && <Forget onForget={() => home.forget("hue").then(onStatus)} label={t.unpair} />}
       </div>
-      {status.hue && (
-        <p className={s.ok}>
-          Paired with {status.hue.name} at {status.hue.ip}
-        </p>
-      )}
+      {status.hue && <p className={s.ok}>{fmt(t.pairedWith, { name: status.hue.name, ip: status.hue.ip })}</p>}
       {pairing ? (
         <div className={s.pairing} role="status">
           <span className={s.pulse} aria-hidden />
-          <span>
-            Press the round button on the bridge at {pairing.ip} · {Math.max(0, Math.ceil((pairing.until - Date.now()) / 1000))} s
-          </span>
+          <span>{fmt(t.pressButton, { ip: pairing.ip, s: Math.max(0, Math.ceil((pairing.until - Date.now()) / 1000)) })}</span>
           <button className={s.inline} onClick={cancel}>
-            Cancel
+            {t.cancel}
           </button>
         </div>
       ) : (
         <>
           <div className={s.form}>
             <button className={s.secondary} onClick={search} disabled={searching}>
-              {searching ? "Searching…" : "Find bridges"}
+              {searching ? t.searching : t.findBridges}
             </button>
-            <input className={s.input} value={ip} onChange={(e) => setIp(e.target.value)} placeholder="Bridge IP, like 192.168.1.30" aria-label="Bridge IP address" spellCheck={false} />
+            <input className={s.input} value={ip} onChange={(e) => setIp(e.target.value)} placeholder={t.bridgeIp} aria-label={t.bridgeIpAria} spellCheck={false} />
             <button className={s.primary} onClick={() => void pair(ip.trim())} disabled={!ip.trim()}>
-              {status.hue ? "Pair again" : "Pair"}
+              {status.hue ? t.pairAgain : t.pair}
             </button>
           </div>
-          {found && found.length === 0 && <p className={s.hint}>No bridge answered. Check it's on the same network, or type its IP (shown in the Hue app › Settings › Bridges).</p>}
+          {found && found.length === 0 && <p className={s.hint}>{t.noBridge}</p>}
           {found && found.length > 0 && (
             <ul className={s.found}>
               {found.map((b) => (
@@ -349,7 +357,7 @@ function HueSection({ status, onStatus }: { status: HomeStatus; onStatus: (s: Ho
         </>
       )}
       {error && <p className={s.error}>{homeError("hue", error)}</p>}
-      <p className={s.hint}>Glint talks to the bridge directly over HTTPS and remembers its certificate when you pair, so another device can't pose as it later.</p>
+      <p className={s.hint}>{t.hueHint}</p>
     </section>
   );
 }
@@ -366,6 +374,7 @@ function Picker({ ids, own }: { ids: string[]; own: WidgetItem | undefined }) {
   const poll = useHomeDevices(isTauri ? "all" : null);
   const all = isTauri ? poll.data?.devices : SAMPLE;
   const setSettings = useLayout((l) => l.setWidgetSettings);
+  const t = useStrings(ui);
 
   const flip = (id: string) => {
     if (!own) return;
@@ -376,21 +385,19 @@ function Picker({ ids, own }: { ids: string[]; own: WidgetItem | undefined }) {
   return (
     <section className={s.section}>
       <div className={s.sectionHead}>
-        <h3 className={s.sectionTitle}>Devices</h3>
-        <span className={s.count}>
-          {ids.length}/{MAX_CHOSEN}
-        </span>
+        <h3 className={s.sectionTitle}>{t.devices}</h3>
+        <span className={s.count}>{fmt(t.count, { n: ids.length, max: MAX_CHOSEN })}</span>
       </div>
-      {!own && <p className={s.hint}>Add a Smart Home widget to the dock on its own to choose its devices.</p>}
+      {!own && <p className={s.hint}>{t.addOwn}</p>}
       {poll.data?.errors.map((e) => (
         <p key={e.source} className={s.error}>
           <strong>{SOURCE_NAME[e.source]}:</strong> {e.message}
         </p>
       ))}
-      {!all && <p className={s.hint}>{poll.error ? homeError(null, poll.error) : "Asking your devices…"}</p>}
-      {all && all.length === 0 && <p className={s.hint}>No lights, plugs or sensors found.</p>}
+      {!all && <p className={s.hint}>{poll.error ? homeError(null, poll.error) : t.asking}</p>}
+      {all && all.length === 0 && <p className={s.hint}>{t.noneFound}</p>}
       {all && all.length > 0 && (
-        <ul className={s.pick} aria-label="Choose devices">
+        <ul className={s.pick} aria-label={t.chooseDevices}>
           {all.map((d) => {
             const at = ids.indexOf(d.id);
             return (

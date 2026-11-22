@@ -4,6 +4,8 @@ import type { DataStatus, WeatherCondition } from "../../../data/types";
 import s from "./weather.module.css";
 import { getState, onChange, refreshSource } from "../../../data/store";
 import { FailureLine, RetryButton, StaleMark } from "../Freshness";
+import { messages } from "../../../i18n";
+import { weekday as weekdayName } from "../../../i18n/intl";
 
 /** Sky gradients per condition, day and night (Apple Weather widget feel). */
 const SKY: Record<WeatherCondition, [string, string, string, string]> = {
@@ -63,12 +65,12 @@ export function WeatherEmpty({ status, compact, error }: { status: DataStatus; c
   const text =
     status === "unconfigured"
       ? compact
-        ? "Set city"
-        : "Choose a city in the gallery"
+        ? messages().kit.setCity
+        : messages().kit.chooseCity
       : status === "offline"
-        ? "Offline"
+        ? messages().kit.offline
         : status === "error"
-          ? "Retry"
+          ? messages().common.retry
           : "";
   return (
     <WeatherCard className={s.empty}>
@@ -86,9 +88,9 @@ export function WeatherEmpty({ status, compact, error }: { status: DataStatus; c
 export const deg = (v: number) => `${Math.round(v)}°`;
 
 export function weekday(date: string, index: number): string {
-  if (index === 0) return "Today";
+  if (index === 0) return messages().common.today;
   const [y, m, d] = date.split("-").map(Number);
-  return new Date(y!, (m ?? 1) - 1, d ?? 1).toLocaleDateString("en-US", { weekday: "short" });
+  return weekdayName(new Date(y!, (m ?? 1) - 1, d ?? 1));
 }
 
 /** Minutes since midnight of a local "HH:MM". */

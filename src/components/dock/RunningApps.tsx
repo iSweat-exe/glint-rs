@@ -11,6 +11,7 @@ import { AppIcon } from "./AppIcon";
 import { SEPARATOR_WIDTH } from "./DockItemView";
 import s from "./Dock.module.css";
 import { logged } from "../../lib/log";
+import { fmt, messages } from "../../i18n";
 import { announce } from "../../lib/a11y";
 
 const fileKey = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
@@ -127,7 +128,7 @@ function RunningApp({ app, editMode, center }: { app: OpenApp; editMode: boolean
             // Edit mode: Enter keeps the app in the dock, like its "+" badge.
             if (editMode) {
               addApp(ref);
-              announce(`${app.name} kept in the dock`);
+              announce(fmt(messages().dock.keptInDock, { name: app.name }));
             } else (e.currentTarget as HTMLElement).click();
           }
         }}
@@ -143,8 +144,8 @@ function RunningApp({ app, editMode, center }: { app: OpenApp; editMode: boolean
             <motion.button
               key="pin"
               className={`${s.remove} ${s.pin}`}
-              aria-label={`Keep ${app.name} in the dock`}
-              title="Keep in dock"
+              aria-label={fmt(messages().dock.keepInDock, { name: app.name })}
+              title={messages().dock.keepInDockShort}
               initial={{ scale: 0, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0, opacity: 0 }}

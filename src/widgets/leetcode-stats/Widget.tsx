@@ -4,6 +4,7 @@ import { LogoSquare } from "../../components/widget-kit/tiles/Tiles";
 import type { SizeKey, WidgetProps } from "../types";
 import { currentStreak, lastDays, level, type LeetAnswer } from "./model";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 /** SF Symbols' flame.fill, in LeetCode orange. */
 const Flame = () => (
@@ -57,7 +58,7 @@ export default function Widget({ instanceId, size, settings }: WidgetProps) {
   }, [u]);
   if (!u) {
     const logo = <LeetLogo />;
-    return <OnlineState instanceId={instanceId} logo={logo} title="LeetCode" error={data && !u ? "user not found" : error} retry={retry} missing={user ? null : "Add your user name in settings"} />;
+    return <OnlineState instanceId={instanceId} logo={logo} title="LeetCode" error={data && !u ? "user not found" : error} retry={retry} missing={user ? null : messages().widgets.addUser} />;
   }
   const solved = u.submitStatsGlobal.acSubmissionNum.find((d) => d.difficulty === "All")?.count ?? 0;
   // Columns are days: three rows, newest at the bottom right.

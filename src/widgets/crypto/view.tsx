@@ -3,6 +3,8 @@ import { lerpAt, samplePos, TipText, useChartTip } from "../../components/widget
 import { FailureLine, SkeletonText, StaleMark } from "../../components/widget-kit/Freshness";
 import { formatPrice, splitPair, type Quote } from "./model";
 import s from "./styles.module.css";
+import { fmt, messages } from "../../i18n";
+import { percent } from "../../i18n/intl";
 
 const COINS: Record<string, { color: string; glyph: string }> = {
   BTC: { color: "#f7931a", glyph: "₿" },
@@ -76,7 +78,7 @@ export function CryptoView({
           if (line.length < 2) return;
           const v = lerpAt(line, samplePos(e, line.length));
           const pct = ((v - line[0]!) / (line[0] || 1)) * 100;
-          tip.show(e, <TipText title={`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}% since start`} value={formatPrice(v)} />);
+          tip.show(e, <TipText title={fmt(messages().widgets.sinceStart, { pct: `${pct >= 0 ? "+" : ""}${percent(pct / 100, 2)}` })} value={formatPrice(v)} />);
         }}
         onMouseLeave={tip.hide}
       >

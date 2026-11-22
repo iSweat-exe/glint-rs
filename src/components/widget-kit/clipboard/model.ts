@@ -1,5 +1,7 @@
 import { invoke, radios } from "../../../lib/tauri";
 import type { ClipboardData, ClipboardItem } from "../../../data/types";
+import { fmt, strings } from "../../../i18n";
+import { ui } from "../../dock/panels/clipboardPanel.i18n";
 
 /**
  * Clipboard history commands (src-tauri/src/providers/clipboard.rs). Kept
@@ -21,32 +23,35 @@ export function oneLine(text: string): string {
 
 /** What a row says about an item when it has no text to show. */
 export function itemLabel(item: ClipboardItem): string {
-  if (item.kind === "image") return "Image";
+  const t = strings(ui);
+  if (item.kind === "image") return t.image;
   if (item.kind === "files") {
     const names = item.text.split("\n").filter(Boolean);
-    if (!names.length) return "Files";
+    if (!names.length) return t.files;
     return names.length === 1 ? names[0]! : `${names[0]} +${names.length - 1}`;
   }
-  if (item.kind === "other") return "Copied item";
-  if (item.kind === "html") return oneLine(item.text) || "Web content";
-  return oneLine(item.text) || "Blank text";
+  if (item.kind === "other") return t.other;
+  if (item.kind === "html") return oneLine(item.text) || t.html;
+  return oneLine(item.text) || t.blank;
 }
 
-/** "now", "5 min", "3 h", "2 d": how long ago it was copied. */
+/** "now", "5 min", "3 h", "2 d": how long ago it was copied, in the language in use. */
 export function ago(ts: number, now: number): string {
+  const t = strings(ui);
   const s = Math.max(0, Math.round((now - ts) / 1000));
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)} min`;
-  if (s < 86_400) return `${Math.floor(s / 3600)} h`;
-  return `${Math.floor(s / 86_400)} d`;
+  if (s < 60) return t.now;
+  if (s < 3600) return fmt(t.minAgo, { n: Math.floor(s / 60) });
+  if (s < 86_400) return fmt(t.hourAgo, { n: Math.floor(s / 3600) });
+  return fmt(t.dayAgo, { n: Math.floor(s / 86_400) });
 }
 
 /** The status line of the dock tile. */
 export function tileStatus(data: ClipboardData | undefined): string {
-  if (!data) return "Loading…";
+  const t = strings(ui);
+  if (!data) return t.loadingTile;
   const latest = data.items.find((i) => !i.pinned) ?? data.items[0];
-  if (data.status === "disabled" && !latest) return "History is off";
-  if (!latest) return data.status === "ok" ? "Nothing copied yet" : "Unavailable";
+  if (data.status === "disabled" && !latest) return t.historyOff;
+  if (!latest) return data.status === "ok" ? t.nothingCopied : t.unavailable;
   return itemLabel(latest);
 }
 

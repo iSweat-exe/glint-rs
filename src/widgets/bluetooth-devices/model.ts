@@ -14,14 +14,6 @@ export function emptyReason(state: BluetoothState | null): Empty | null {
   return state.devices.some((d) => d.connected) ? null : "none-connected";
 }
 
-export const EMPTY_LINE: Record<Empty, string> = {
-  loading: "Reading…",
-  "no-adapter": "No adapter",
-  off: "Turned off",
-  "no-paired": "No devices paired",
-  "none-connected": "Nothing connected",
-};
-
 /**
  * Connected devices worth a slot. One slot: the emptiest battery, the one to
  * charge next. Several: devices that report a level come first, keeping the

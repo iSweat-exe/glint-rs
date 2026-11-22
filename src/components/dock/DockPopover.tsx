@@ -20,6 +20,8 @@ import { GlassLayer } from "./GlassLayer";
 import { WidgetSettings } from "./WidgetSettings";
 import s from "./Popover.module.css";
 import { log, logged } from "../../lib/log";
+import { fmt, messages, useMessages } from "../../i18n";
+import { widgetName as nameOfWidget } from "../../widgets/i18n";
 import { dockItemFor, useDialogFocus } from "../../lib/a11y";
 import { getWidget } from "../../widgets/registry";
 
@@ -87,8 +89,8 @@ function PopoverCard({ popover, track }: { popover: Popover; track: (n: HTMLElem
 
   // A dialog for Narrator: named after what opened it. Focus moves in on open
   // and back to that dock item on close (Escape, a click on the item again).
-  const widgetName = widget ? (getWidget(widget.widgetId)?.manifest.name ?? "Widget") : "";
-  const label = folder ? `${folder.name} folder` : popover.kind === "tray" ? "System tray" : popover.kind === "settings" ? `${widgetName} settings` : widgetName || "Panel";
+  const shownName = widget ? (getWidget(widget.widgetId) ? nameOfWidget(widget.widgetId) : messages().dock.widget) : "";
+  const label = folder ? fmt(messages().dock.folderLabel, { name: folder.name }) : popover.kind === "tray" ? messages().widgets.systemTray : popover.kind === "settings" ? fmt(messages().dock.widgetSettingsOf, { name: shownName }) : shownName || messages().dock.panel;
   useDialogFocus(inner, { open: current, returnTo: () => dockItemFor(popover.anchorId) });
 
   useLayoutEffect(() => {
@@ -206,6 +208,7 @@ function FolderGrid({ folder }: { folder: FolderItem }) {
   const rename = useLayout((l) => l.renameFolder);
   const take = useLayout((l) => l.takeFromFolder);
   const close = () => useUi.getState().set({ popover: null });
+  const t = useMessages().dock;
 
   return (
     <div className={s.body}>
@@ -214,15 +217,15 @@ function FolderGrid({ folder }: { folder: FolderItem }) {
           className={s.titleInput}
           value={folder.name}
           onChange={(e) => rename(folder.instanceId, e.target.value)}
-          onBlur={(e) => !e.target.value.trim() && rename(folder.instanceId, "Folder")}
+          onBlur={(e) => !e.target.value.trim() && rename(folder.instanceId, t.folder)}
           spellCheck={false}
-          aria-label="Folder name"
+          aria-label={t.folderName}
         />
       ) : (
         <div className={s.title}>{folder.name}</div>
       )}
       {folder.apps.length === 0 ? (
-        <p className={s.hint}>{editMode ? "Drag an app onto the folder to put it here." : "Empty. Right-click the dock, then drag apps onto this folder."}</p>
+        <p className={s.hint}>{editMode ? t.folderDropHint : t.folderEmpty}</p>
       ) : (
         <div className={s.grid}>
           {folder.apps.map((a, i) => (
@@ -236,7 +239,7 @@ function FolderGrid({ folder }: { folder: FolderItem }) {
               }}
               badge={
                 editMode && (
-                  <button className={s.takeOut} aria-label={`Take ${a.name} out of the folder`} onClick={() => take(folder.instanceId, i)}>
+                  <button className={s.takeOut} aria-label={fmt(t.takeOut, { name: a.name })} onClick={() => take(folder.instanceId, i)}>
                     <span />
                   </button>
                 )
@@ -270,6 +273,7 @@ function TrayGrid() {
   }, []);
 
   const close = () => useUi.getState().set({ popover: null });
+  const t = useMessages().dock;
 
   return (
     <div className={s.body}>
@@ -282,7 +286,7 @@ function TrayGrid() {
           ))}
         </div>
       ) : list.length === 0 ? (
-        <p className={s.hint}>No apps in the system tray.</p>
+        <p className={s.hint}>{t.trayEmpty}</p>
       ) : (
         <div className={`${s.grid} ${s.trayGrid}`}>
           {list.map((t) => (

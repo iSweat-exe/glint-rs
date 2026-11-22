@@ -4,6 +4,7 @@ import { Magnifier } from "../../components/widget-kit/tiles/icons";
 import { system } from "../../lib/tauri";
 import type { WidgetProps } from "../types";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 const ENGINES: Record<string, string> = {
   google: "https://www.google.com/search?q=",
@@ -24,7 +25,7 @@ export function SearchView({ still, value = "", onChange, onSubmit }: { still?: 
   return (
     <div className={`surface ${s.root}`}>
       <Magnifier size={17} />
-      <DockInput className={s.input} placeholder="Search or open" still={still} value={value} onChange={onChange ?? (() => {})} onSubmit={onSubmit ?? (() => false)} />
+      <DockInput className={s.input} placeholder={messages().widgets.searchOrOpen} still={still} value={value} onChange={onChange ?? (() => {})} onSubmit={onSubmit ?? (() => false)} />
     </div>
   );
 }

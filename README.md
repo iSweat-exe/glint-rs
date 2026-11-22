@@ -82,6 +82,9 @@ Without any setup, the Claude widgets read Claude Code's local logs and show you
 
 To see your real 5-hour and weekly plan usage, open Settings > General > Claude and choose **Connect…**. Glint explains what it will do before you agree: it reads the sign-in Claude Code saved on this PC and sends it only to api.anthropic.com, at most every 2 minutes. Anthropic doesn't document this endpoint publicly, so it may stop working. **Disconnect** stops it and withdraws your consent. Glint never opens the sign-in file without your consent.
 
+## Languages
+
+Glint speaks English, French, German, Spanish and Italian. It follows Windows' display language; pick another one in Settings > General > Language. Dates, times and numbers follow the language too. The installer offers the same five languages.
 ### Smart Home (local network only)
 
 The Smart Home widget shows and switches lights, plugs and sensors from **Home Assistant** and **Philips Hue**. It uses their official local APIs and never goes through the internet:
@@ -99,6 +102,7 @@ Click the widget to open its panel, then **Manage…** to connect a service and 
 - Compatible with Wallpaper Engine: while it runs, the Wallpaper Gallery reads its settings on your PC to show the current wallpaper. Nothing is sent anywhere.
 - The Clipboard History widget reads the Windows clipboard history (the Win+V list) on your PC only: nothing you copy is sent anywhere or written to the logs. Items you pin in Glint are saved in `%LOCALAPPDATA%\app.glint.dock`, encrypted so that only your Windows account can read them.
 - Update checks go to GitHub.
+- The interface language is read from Windows on your PC; it is not sent anywhere. (City search already passes it to Open-Meteo so city names come back in your language.)
 - The Smart Home widget only talks to devices on your local network (see above).
 
 ## Troubleshooting

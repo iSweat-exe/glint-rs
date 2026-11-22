@@ -11,11 +11,13 @@ import { Sparkline } from "../Sparkline";
 import { Avatar, OsuLogo, useOsu } from "./Osu";
 import { ago, fmtAcc, fmtPp, fmtRank, gradeOf, MODE_LABEL, modsOf, rankClimb, rankCurve, SAMPLE, type OsuMode, type OsuScore } from "./model";
 import s from "./osuPanel.module.css";
+import { fmt, messages } from "../../../i18n";
+import { capitalize, compact as compactNumber, number, relativeTime, unit } from "../../../i18n/intl";
 
 const MODES: OsuMode[] = ["osu", "taiko", "fruits", "mania"];
 
-const hours = (sec: number) => `${Math.round(sec / 3600).toLocaleString("en-US")} h`;
-const compact = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n.toLocaleString("en-US"));
+const hours = (sec: number) => unit(Math.round(sec / 3600), "hour");
+const compact = (n: number) => (n >= 1e6 ? compactNumber(n) : number(n));
 
 /**
  * An osu! profile in full, opened by clicking any osu! widget: rank and its
@@ -39,10 +41,10 @@ export function OsuPanel({ item }: { item: WidgetItem }) {
         <OsuLogo size={44} />
         <div>
           <strong>osu!</strong>
-          <p>{!live.user ? "Add your osu! user name in settings." : live.error === "unconfigured" ? "Add your OAuth client in settings." : live.error ? `${failureText("osu!", live.error)}.` : "Loading your profile…"}</p>
+          <p>{!live.user ? messages().osu.addUser : live.error === "unconfigured" ? messages().osu.addClient : live.error ? `${failureText("osu!", live.error)}.` : messages().osu.loading}</p>
         </div>
         <button className={s.button} onClick={openSettings}>
-          Settings…
+          {messages().osu.settings}
         </button>
       </div>
     );
@@ -64,7 +66,7 @@ export function OsuPanel({ item }: { item: WidgetItem }) {
             {user.username}
             <span className={s.flag}>{user.country_code}</span>
             {user.supporter && (
-              <span className={s.supporter} title="osu! supporter">
+              <span className={s.supporter} title={messages().osu.supporter}>
                 {/* heart.fill */}
                 <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden>
                   <path d="M8 14s-5.5-3.4-5.5-7.4A3 3 0 0 1 8 4.4a3 3 0 0 1 5.5 2.2C13.5 10.6 8 14 8 14z" fill="currentColor" />
@@ -79,7 +81,7 @@ export function OsuPanel({ item }: { item: WidgetItem }) {
             <span style={{ width: `${Math.min(100, Math.max(0, stats.level_progress))}%` }} />
           </span>
         </div>
-        <div className={s.segmented} role="tablist" aria-label="Game mode">
+        <div className={s.segmented} role="tablist" aria-label={messages().osu.gameMode}>
           {MODES.map((m) => (
             <button key={m} role="tab" aria-selected={mode === m} className={mode === m ? s.segOn : undefined} onClick={() => setMode(m)}>
               {MODE_LABEL[m]}
@@ -90,14 +92,14 @@ export function OsuPanel({ item }: { item: WidgetItem }) {
 
       <section className={s.overview}>
         <div className={s.rankCard}>
-          <span className={s.label}>Global rank</span>
+          <span className={s.label}>{messages().osu.globalRank}</span>
           <strong className="tnum">{fmtRank(stats.global_rank)}</strong>
           <span className={`${s.sub} tnum`}>
             {user.country_code} {fmtRank(stats.country_rank)}
             {climb30 ? (
               <span className={climb30 > 0 ? s.up : s.down}>
                 {" "}
-                {climb30 > 0 ? "▲" : "▼"} {Math.abs(climb30).toLocaleString("en-US")} in 30 days
+                {climb30 > 0 ? "▲" : "▼"} {fmt(messages().osu.in30, { n: Math.abs(climb30) })}
               </span>
             ) : null}
           </span>
@@ -109,31 +111,31 @@ export function OsuPanel({ item }: { item: WidgetItem }) {
                 width={300}
                 height={64}
                 color="var(--osu-pink)"
-                tip={(_, i, p) => <TipText title={i === curve.values.length - 1 ? "Today" : dayAgo(curve.values.length - 1 - i)} value={`Rank ${fmtRank(Math.round(lerpAt(curve.ranks, p)))}`} />}
+                tip={(_, i, p) => <TipText title={i === curve.values.length - 1 ? messages().common.today : dayAgo(curve.values.length - 1 - i)} value={fmt(messages().osu.rank, { rank: fmtRank(Math.round(lerpAt(curve.ranks, p))) })} />}
               />
               <div className={`${s.chartAxis} tnum`}>
-                <span>90 days ago</span>
+                <span>{capitalize(relativeTime(-90, "day"))}</span>
                 {best && <span>Best {fmtRank(best)}</span>}
-                <span>Today</span>
+                <span>{messages().common.today}</span>
               </div>
             </div>
           ) : (
-            <p className={s.sub}>No rank history yet.</p>
+            <p className={s.sub}>{messages().osu.noHistory}</p>
           )}
         </div>
 
         <dl className={s.stats}>
-          <Stat k="Performance" v={fmtPp(stats.pp)} />
-          <Stat k="Accuracy" v={fmtAcc(stats.accuracy)} />
-          <Stat k="Play count" v={stats.play_count.toLocaleString("en-US")} />
-          <Stat k="Play time" v={hours(stats.play_time)} />
-          <Stat k="Max combo" v={`${stats.max_combo.toLocaleString("en-US")}x`} />
-          <Stat k="Ranked score" v={compact(stats.ranked_score)} />
+          <Stat k={messages().osu.performance} v={fmtPp(stats.pp)} />
+          <Stat k={messages().osu.accuracy} v={fmtAcc(stats.accuracy)} />
+          <Stat k={messages().osu.playCount} v={number(stats.play_count)} />
+          <Stat k={messages().osu.playTime} v={hours(stats.play_time)} />
+          <Stat k={messages().osu.maxCombo} v={`${number(stats.max_combo)}x`} />
+          <Stat k={messages().osu.rankedScore} v={compact(stats.ranked_score)} />
         </dl>
       </section>
 
       {grades && (
-        <section className={s.grades} aria-label="Grades">
+        <section className={s.grades} aria-label={messages().osu.grades}>
           <Grade label="SS" silver count={grades.ssh} />
           <Grade label="SS" count={grades.ss} />
           <Grade label="S" silver count={grades.sh} />
@@ -143,8 +145,8 @@ export function OsuPanel({ item }: { item: WidgetItem }) {
       )}
 
       <section className={s.lists}>
-        <PlayList title="Top plays" plays={data.best} empty="No ranked plays yet." best />
-        <PlayList title="Recent plays" plays={data.recent} empty="No plays in the last 24 hours." />
+        <PlayList title={messages().osu.topPlays} plays={data.best} empty={`${messages().osu.noRanked}.`} best />
+        <PlayList title={messages().osu.recentPlays} plays={data.recent} empty={`${messages().osu.noRecent}.`} />
       </section>
     </div>
   );
@@ -162,9 +164,9 @@ function Stat({ k, v }: { k: string; v: string }) {
 function Grade({ label, count, silver }: { label: string; count: number; silver?: boolean }) {
   const color = gradeOf({ rank: silver ? (label === "SS" ? "XH" : "SH") : label === "SS" ? "X" : label, passed: true }).color;
   return (
-    <div className={s.grade} title={silver ? `${label} with Hidden or Flashlight` : label}>
+    <div className={s.grade} title={silver ? fmt(messages().osu.withHidden, { grade: label }) : label}>
       <span style={{ color }}>{label}</span>
-      <strong className="tnum">{count.toLocaleString("en-US")}</strong>
+      <strong className="tnum">{number(count)}</strong>
     </div>
   );
 }

@@ -46,13 +46,13 @@ fn request(t: &dyn Transport, c: &HaConfig, method: Method, path: &str) -> Resul
 }
 
 fn answer(t: &dyn Transport, req: Req) -> Result<Value, String> {
-    let r = t.send(&req).map_err(|e| if e == "certificate changed" { e } else { format!("Can't reach Home Assistant ({e})") })?;
+    let r = t.send(&req).map_err(|e| if e == "certificate changed" { e } else { crate::i18n::tr(crate::i18n::Msg::HaUnreachable(&e)) })?;
     match r.status {
-        200..=299 => serde_json::from_str(&r.body).map_err(|_| "Home Assistant sent an answer Glint doesn't understand".into()),
-        401 | 403 => Err("Home Assistant refused the token. Create a new long-lived access token in your profile.".into()),
-        404 => Err("Not found. Is this the Home Assistant address, and is the device still there?".into()),
-        400 => Err("Home Assistant refused the request".into()),
-        s => Err(format!("Home Assistant answered with error {s}")),
+        200..=299 => serde_json::from_str(&r.body).map_err(|_| crate::i18n::tr(crate::i18n::Msg::HaBadAnswer)),
+        401 | 403 => Err(crate::i18n::tr(crate::i18n::Msg::HaTokenRefused)),
+        404 => Err(crate::i18n::tr(crate::i18n::Msg::HaNotFound)),
+        400 => Err(crate::i18n::tr(crate::i18n::Msg::HaRequestRefused)),
+        s => Err(crate::i18n::tr(crate::i18n::Msg::HaError(s))),
     }
 }
 
@@ -61,7 +61,7 @@ pub fn connect(t: &dyn Transport, base: &Base, token: String) -> Result<HaConfig
     let config = HaConfig { url: base.url(), token };
     let info = answer(t, request(t, &config, Method::Get, "/api/config")?)?;
     if info.get("version").is_none() {
-        return Err("This address doesn't look like Home Assistant".into());
+        return Err(crate::i18n::tr(crate::i18n::Msg::HaNotHa));
     }
     Ok(config)
 }
@@ -160,7 +160,7 @@ pub fn set(t: &dyn Transport, c: &HaConfig, entity: &str, change: Change) -> Res
     }
     let (domain, _) = entity.split_once('.').unwrap_or_default();
     if !controllable(domain) {
-        return Err("This device can't be switched".into());
+        return Err(crate::i18n::tr(crate::i18n::Msg::CantSwitch));
     }
     let mut body = json!({ "entity_id": entity });
     let on = match (change.brightness, change.on) {

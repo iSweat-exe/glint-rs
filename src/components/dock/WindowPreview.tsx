@@ -11,6 +11,7 @@ import { AppImage } from "./AppIcon";
 import { GlassLayer } from "./GlassLayer";
 import s from "./WindowPreview.module.css";
 import { logged } from "../../lib/log";
+import { fmt, messages } from "../../i18n";
 
 /** Rest on a running app this long before its previews open. */
 const DWELL_MS = 520;
@@ -232,7 +233,7 @@ function Panel({
       onPointerEnter={onEnter}
       onPointerLeave={onLeave}
       role="list"
-      aria-label={`${target.label} windows`}
+      aria-label={fmt(messages().dock.windowsOf, { name: target.label })}
     >
       <GlassLayer radius={radii.card} />
       <div className={s.row}>
@@ -247,7 +248,7 @@ function Panel({
               </span>
               <button
                 className={s.close}
-                aria-label={`Close ${w.title}`}
+                aria-label={fmt(messages().dock.closeWindow, { title: w.title })}
                 onClick={(e) => {
                   e.stopPropagation();
                   void windows.close(w.hwnd).then(() => onClosed(w.hwnd));
@@ -262,7 +263,7 @@ function Panel({
               className={s.thumb}
               data-hwnd={w.hwnd}
               style={{ width: thumbWidth(w), height: THUMB_H }}
-              aria-label={`Show ${w.title}`}
+              aria-label={fmt(messages().dock.showWindow, { title: w.title })}
               onClick={() => {
                 onDone();
                 useUi.getState().set({ tip: null });

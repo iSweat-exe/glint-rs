@@ -6,6 +6,8 @@ import { WeatherIcon } from "../../components/widget-kit/weather/WeatherIcon";
 import { useWeather } from "../../components/widget-kit/weather/useWeather";
 import type { SizeKey, WidgetProps } from "../types";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
+import { number, percent } from "../../i18n/intl";
 
 export interface ViewProps {
   size: SizeKey;
@@ -14,9 +16,9 @@ export interface ViewProps {
 
 export const WeatherDetailsView = memo(function WeatherDetailsView({ size, data }: ViewProps) {
   const stats = [
-    { label: "Feels", value: deg(data.apparent), unit: "" },
-    { label: "Humidity", value: `${Math.round(data.humidity)}%`, unit: "" },
-    { label: "Wind", value: `${Math.round(data.wind)}`, unit: "km/h" },
+    { label: messages().widgets.feels, value: deg(data.apparent), unit: "" },
+    { label: messages().weather.humidity, value: percent(Math.round(data.humidity) / 100), unit: "" },
+    { label: messages().weather.wind, value: number(Math.round(data.wind)), unit: "km/h" },
     { label: "UV", value: `${Math.round(data.uv)}`, unit: "" },
   ];
   return (

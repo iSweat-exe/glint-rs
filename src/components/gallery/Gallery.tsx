@@ -5,13 +5,14 @@ import { useUi } from "../../store/ui";
 import { useBarMetrics } from "../../lib/useBarMetrics";
 import { dock, motion as m, radii } from "../../styles/tokens";
 import { AppsPanel } from "./AppsPanel";
-import { CATEGORIES, categoryById } from "../../widgets/categories";
+import { CATEGORIES, categoryName } from "../../widgets/categories";
 import { allWidgets } from "../../widgets/registry";
 import { groupWidgets } from "../../widgets/search";
 import { CategoryGlyph } from "./CategoryGlyph";
 import { WeatherLocationPicker } from "./WeatherLocationPicker";
 import { WidgetCard } from "./WidgetCard";
 import s from "./Gallery.module.css";
+import { fmt, messages } from "../../i18n";
 import { useDialogFocus } from "../../lib/a11y";
 
 export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
@@ -49,7 +50,8 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
   }, [category]);
 
   const onAdd = useCallback((id: string) => addWidget(id), [addWidget]);
-  const title = category === "all" ? "All Widgets" : onDock ? "Apps & Dock" : categoryById[category].name;
+  const t = messages().gallery;
+  const title = category === "all" ? t.all : onDock ? t.appsDock : categoryName(category);
   const total = category === "all" || onDock ? allWidgets.length : allWidgets.filter((w) => w.manifest.category === category).length;
   const top = position === "top";
   const offset = bar.bottom + bar.height + 10;
@@ -62,7 +64,7 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
         else if (ref) ref.current = n;
       }}
       role="dialog"
-      aria-label="Widget gallery"
+      aria-label={messages().gallery.label}
       tabIndex={-1}
       inert={!open}
       className={s.panel}
@@ -89,7 +91,7 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
             ref={searchRef}
             value={query}
             onChange={(e) => setUi({ query: e.target.value })}
-            placeholder={onDock ? "Search apps" : "Search widgets"}
+            placeholder={onDock ? t.searchApps : t.searchWidgets}
             spellCheck={false}
             onKeyDown={(e) => {
               if (e.key === "Escape" && query) {
@@ -99,7 +101,7 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
             }}
           />
         </label>
-        <nav className={s.nav} aria-label="Categories">
+        <nav className={s.nav} aria-label={messages().gallery.categoriesLabel}>
           <button className={`${s.navItem} ${onDock ? s.navActive : ""}`} aria-current={onDock ? "page" : undefined} onClick={() => setUi({ category: "dock" })}>
             {onDock && <motion.span layoutId="nav-pill" className={s.navPill} transition={m.spring} />}
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden style={{ flex: "none" }}>
@@ -108,9 +110,9 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
               <rect x="3.5" y="13.5" width="7" height="7" rx="2" />
               <rect x="13.5" y="13.5" width="7" height="7" rx="2" />
             </svg>
-            <span>Apps &amp; Dock</span>
+            <span>{t.appsDock}</span>
           </button>
-          {[{ id: "all" as const, name: "All Widgets" }, ...CATEGORIES].map((c) => (
+          {[{ id: "all" as const, name: t.all }, ...CATEGORIES.map((c) => ({ ...c, name: categoryName(c.id) }))].map((c) => (
             <button
               key={c.id}
               className={`${s.navItem} ${category === c.id ? s.navActive : ""}`}
@@ -130,7 +132,7 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
           <h1>{title}</h1>
           {!onDock && <span className={`${s.count} tnum`}>{total}</span>}
           <span className={`${s.inBar} tnum`}>{inBar} in bar</span>
-          <button className={s.close} onClick={closeGallery} aria-label="Close gallery">
+          <button className={s.close} onClick={closeGallery} aria-label={messages().gallery.close}>
             <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
               <path d="M6 6l12 12M18 6 6 18" />
             </svg>
@@ -139,12 +141,12 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
 
         <div ref={scrollRef} className={s.scroll}>
           {onDock && <AppsPanel />}
-          {!onDock && groups.length === 0 && <p className={s.emptyState}>No widgets match “{query}”.</p>}
+          {!onDock && groups.length === 0 && <p className={s.emptyState}>{fmt(t.noMatch, { query })}</p>}
           {groups.map((g) => (
             <div key={g.category} className={s.group}>
               <h2 className={s.groupTitle}>
                 <CategoryGlyph id={g.category} size={18} />
-                {categoryById[g.category].name}
+                {categoryName(g.category)}
                 {g.category === "weather" && <WeatherLocationPicker />}
               </h2>
               <div className={s.grid}>

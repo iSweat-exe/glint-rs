@@ -5,6 +5,7 @@
 import type { WeatherLocation } from "../data/weather";
 import type { BarSize } from "../styles/tokens";
 import type { SizeKey, WidgetSettings } from "../widgets/types";
+import type { LanguagePref } from "../i18n/system";
 
 export const LAYOUT_VERSION = 5;
 
@@ -114,6 +115,8 @@ export interface DockSettings {
   glassFps?: number;
   /** Clear Glass tuning (Settings › Appearance); missing fields: as designed. See glass/settings.ts. */
   glass?: { refraction?: number; frost?: number; dispersion?: number; rim?: number; tint?: number };
+  /** Interface language; missing: Windows' display language. */
+  language?: LanguagePref;
 }
 
 const systemIsDark = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;

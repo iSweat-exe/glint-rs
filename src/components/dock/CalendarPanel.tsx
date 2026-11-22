@@ -4,14 +4,17 @@ import type { WidgetItem } from "../../store/layoutModel";
 import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
 import { motion as m } from "../../styles/tokens";
-import { useCalendarEvents, SOURCE_NAME, type CalEvent, type CalSource, type LocalEvent } from "../../widgets/calendar/data";
+import { useCalendarEvents, sourceName, type CalEvent, type CalSource, type LocalEvent } from "../../widgets/calendar/data";
 import { SourceIcon } from "../../widgets/calendar/view";
 import { getWidget } from "../../widgets/registry";
 import { resolveSettings } from "../../widgets/types";
 import { useNow } from "../widget-kit/useNow";
 import s from "./CalendarPanel.module.css";
+import { fmt, getLocale, messages } from "../../i18n";
+import { capitalize, dateTime, monthName as monthNameOf, time, weekday } from "../../i18n/intl";
 
-const WEEKDAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+/** Monday to Sunday, short, in the language in use (1 Jan 2024 was a Monday). */
+const weekdays = () => Array.from({ length: 7 }, (_, i) => weekday(new Date(2024, 0, 1 + i)).toLocaleUpperCase(getLocale()).replace(/\.$/, ""));
 
 /** Legend / dot colour per source, plus all-day events. */
 const DOT: Record<CalSource | "allDay", string> = {
@@ -22,14 +25,8 @@ const DOT: Record<CalSource | "allDay", string> = {
   local: "var(--sys-orange)",
   allDay: "var(--sys-purple)",
 };
-const LEGEND: Record<CalSource | "allDay", string> = {
-  google: "Google",
-  outlook: "Outlook",
-  icloud: "iCloud",
-  ics: "iCal",
-  local: "This PC",
-  allDay: "All day",
-};
+const legendName = (k: CalSource | "allDay"): string =>
+  k === "local" ? messages().calendar.thisPc : k === "allDay" ? messages().calendar.allDay : { google: "Google", outlook: "Outlook", icloud: "iCloud", ics: "iCal" }[k];
 
 const dayStart = (t: number | Date) => {
   const d = new Date(t);
@@ -42,7 +39,7 @@ const addDays = (t: number, n: number) => {
   return d.getTime();
 };
 const overlaps = (e: CalEvent, from: number, to: number) => (e.end > e.start ? e.start < to && e.end > from : e.start >= from && e.start < to);
-const clock = (t: number) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+const clock = (t: number) => time(t);
 const dotOf = (e: CalEvent) => (e.allDay ? DOT.allDay : DOT[e.source]);
 
 /** "HH:MM" of the next quarter hour, for the quick-add time pill. */
@@ -124,12 +121,13 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
     .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start);
 
   const isToday = selected === today;
+  const t = messages();
   const dayLabel = isToday
-    ? "Today"
+    ? t.common.today
     : selected === addDays(today, 1)
-      ? "Tomorrow"
-      : new Date(selected).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
-  const shortDay = new Date(selected).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      ? t.common.tomorrow
+      : capitalize(dateTime(selected, { weekday: "long", month: "short", day: "numeric" }));
+  const shortDay = dateTime(selected, { month: "short", day: "numeric" });
 
   const saveLocal = (next: LocalEvent[]) => useLayout.getState().setWidgetSettings(item.instanceId, { localEvents: next });
   const add = (e: FormEvent) => {
@@ -145,7 +143,7 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
   };
   const removeLocal = (id: string) => saveLocal(local.filter((l) => l.id !== id));
 
-  const monthName = first.toLocaleDateString("en-US", { month: "long" });
+  const monthName = capitalize(monthNameOf(first));
   const slide = reduce ? 0 : 28;
 
   return (
@@ -167,18 +165,18 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
 
       <div className={s.toolbar}>
         <button className={s.pill} onClick={() => useUi.getState().set({ popover: { kind: "settings", anchorId: item.instanceId } })}>
-          Calendars
+          {t.calendar.calendars}
         </button>
         <button className={s.link} onClick={goToday}>
-          Today
+          {t.common.today}
         </button>
-        <button className={s.icon} aria-label="Previous month" onClick={() => go(-1)}>
+        <button className={s.icon} aria-label={t.calendar.prevMonth} onClick={() => go(-1)}>
           <Chevron dir="left" />
         </button>
-        <button className={s.icon} aria-label="Next month" onClick={() => go(1)}>
+        <button className={s.icon} aria-label={t.calendar.nextMonth} onClick={() => go(1)}>
           <Chevron dir="right" />
         </button>
-        <button className={s.icon} aria-label="Close" onClick={close}>
+        <button className={s.icon} aria-label={t.common.close} onClick={close}>
           <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
             <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
           </svg>
@@ -190,13 +188,13 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
           {legend.map((k) => (
             <li key={k}>
               <i style={{ background: DOT[k] }} />
-              {LEGEND[k]}
+              {legendName(k)}
             </li>
           ))}
         </ul>
 
         <div className={s.weekdays}>
-          {WEEKDAYS.map((w, i) => (
+          {weekdays().map((w, i) => (
             <span key={w} className={`${s.weekday} ${month.y === now.getFullYear() && month.m === now.getMonth() && i === (now.getDay() + 6) % 7 ? s.weekdayNow : ""}`}>
               {w}
             </span>
@@ -225,7 +223,7 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
                     whileTap={{ scale: 0.94 }}
                     transition={m.spring}
                     onClick={() => setSelected(d.start)}
-                    aria-label={`${new Date(d.start).toDateString()}, ${d.events.length} event${d.events.length === 1 ? "" : "s"}`}
+                    aria-label={fmt(t.calendar.dayEvents, { date: dateTime(d.start, { dateStyle: "full" }), n: d.events.length })}
                     aria-pressed={d.start === selected}
                   >
                     {firstEv && (
@@ -249,7 +247,7 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
       <aside className={s.agenda}>
         <div className={s.agendaHead}>
           <h3>{dayLabel}</h3>
-          <span>{agenda.length ? `${agenda.length} event${agenda.length === 1 ? "" : "s"}` : "No events"}</span>
+          <span>{agenda.length ? fmt(t.calendar.events, { n: agenda.length }) : t.calendar.noEvents}</span>
         </div>
 
         <ul className={s.list}>
@@ -264,19 +262,19 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
                 exit={{ opacity: 0 }}
                 transition={m.springGentle}
               >
-                <span className={`${s.time} tnum`}>{e.allDay ? "All day" : clock(e.start)}</span>
+                <span className={`${s.time} tnum`}>{e.allDay ? t.calendar.allDay : clock(e.start)}</span>
                 {e.source === "local" ? <i className={s.bar} style={{ background: dotOf(e) }} /> : <SourceIcon source={e.source} size={30} />}
                 <span className={s.what}>
                   <b>{e.title}</b>
                   {e.source !== "local" && (
                     <small>
-                      {SOURCE_NAME[e.source]}
+                      {sourceName(e.source)}
                       {e.location ? ` · ${e.location}` : ""}
                     </small>
                   )}
                 </span>
                 {e.source === "local" && (
-                  <button className={s.remove} aria-label={`Delete ${e.title}`} onClick={() => removeLocal(e.id)}>
+                  <button className={s.remove} aria-label={fmt(t.calendar.deleteEvent, { title: e.title })} onClick={() => removeLocal(e.id)}>
                     <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
                       <path d="M4 4l8 8M12 4l-8 8" />
                     </svg>
@@ -285,12 +283,12 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
               </motion.li>
             ))}
           </AnimatePresence>
-          {!agenda.length && <li className={s.empty}>Nothing planned{isToday ? " today" : ` on ${shortDay}`}.</li>}
+          {!agenda.length && <li className={s.empty}>{isToday ? t.calendar.nothingToday : fmt(t.calendar.nothingOn, { day: shortDay })}</li>}
         </ul>
 
         <form className={s.add} onSubmit={add}>
           <label className={s.timePill}>
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Event time" required />
+            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label={t.calendar.eventTime} required />
             <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
               <circle cx="8" cy="8" r="6.3" />
               <path d="M8 4.6V8l2.3 1.4" />
@@ -300,11 +298,11 @@ export function CalendarPanel({ item }: { item: WidgetItem }) {
             className={s.addInput}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={isToday ? "New event today" : `New event on ${shortDay}`}
-            aria-label="New event title"
+            placeholder={isToday ? t.calendar.newToday : fmt(t.calendar.newOn, { day: shortDay })}
+            aria-label={t.calendar.newTitle}
             spellCheck={false}
           />
-          <motion.button type="submit" className={s.plus} aria-label="Add event" disabled={!title.trim()} whileTap={{ scale: 0.88 }} transition={m.spring}>
+          <motion.button type="submit" className={s.plus} aria-label={t.calendar.addEvent} disabled={!title.trim()} whileTap={{ scale: 0.88 }} transition={m.spring}>
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <path d="M8 3v10M3 8h10" />
             </svg>

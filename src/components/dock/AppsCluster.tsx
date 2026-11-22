@@ -8,6 +8,7 @@ import { motion as m } from "../../styles/tokens";
 import { DockItemView, isRunning } from "./DockItemView";
 import { RunningApps } from "./RunningApps";
 import s from "./Dock.module.css";
+import { messages } from "../../i18n";
 
 /** Width of the drag handle shown at the start of the block in edit mode. */
 export const APPS_GRIP = 18;
@@ -42,7 +43,7 @@ export const AppsCluster = memo(function AppsCluster({ marker, pinned, open, run
   };
 
   return (
-    <div ref={setNodeRef} className={s.sortable} style={style} role="group" aria-label="Apps">
+    <div ref={setNodeRef} className={s.sortable} style={style} role="group" aria-label={messages().dock.apps}>
       <motion.div
         className={`${s.cluster} ${editMode ? s.clusterEdit : ""}`}
         initial={{ opacity: 0, scale: 0.5 }}
@@ -59,7 +60,7 @@ export const AppsCluster = memo(function AppsCluster({ marker, pinned, open, run
               animate={{ width: APPS_GRIP, opacity: 1 }}
               exit={{ width: 0, opacity: 0 }}
               transition={m.spring}
-              title="Drag to move your apps"
+              title={messages().dock.dragApps}
               {...listeners}
               // A mouse handle only (no role): the keyboard reaches its "−" badge, and
               // Ctrl+arrows move the apps' neighbours around the block instead.
@@ -68,8 +69,8 @@ export const AppsCluster = memo(function AppsCluster({ marker, pinned, open, run
               {!isDragging && (
                 <motion.button
                   className={`${s.remove} ${s.clusterRemove}`}
-                  aria-label="Remove apps from dock"
-                  title="Remove apps"
+                  aria-label={messages().dock.removeApps}
+                  title={messages().dock.removeAppsShort}
                   initial={{ scale: 0, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   exit={{ scale: 0, opacity: 0 }}

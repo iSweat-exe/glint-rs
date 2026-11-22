@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useUi } from "../store/ui";
 import { announce, focusDockItem, markKeyboard } from "./a11y";
 import { invoke, isTauri, listen } from "./tauri";
+import { messages } from "../i18n";
 
 /*
  * Keyboard access to the dock. A global shortcut (Win+Shift+D, see
@@ -55,7 +56,7 @@ export function useDockFocusHotkey(): void {
       const bar = toolbar();
       if (bar?.contains(document.activeElement) && document.hasFocus()) return;
       if (document.hasFocus() && focusDock()) {
-        announce("Dock. Use the arrow keys to move, Enter to open, Escape to leave.");
+        announce(messages().dock.focusHelp);
         return;
       }
       if (performance.now() < until) raf = requestAnimationFrame(tryFocus);

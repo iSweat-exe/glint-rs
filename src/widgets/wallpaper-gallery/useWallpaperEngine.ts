@@ -1,9 +1,11 @@
 import { usePoll } from "../../components/widget-kit/usePoll";
 import { isTauri, system, type WallpaperEngine } from "../../lib/tauri";
+import { messages } from "../../i18n";
 
-/** "scene" → "Scene"; unknown types are left out. */
+/** "scene" → "Scene" (in the language in use); unknown types keep their name, capitalized. */
 export function kindLabel(kind: string): string {
-  return kind ? kind[0]!.toUpperCase() + kind.slice(1) : "";
+  const names: Record<string, string | undefined> = messages().wallpaper.kinds;
+  return names[kind.toLowerCase()] ?? (kind ? kind[0]!.toUpperCase() + kind.slice(1) : "");
 }
 
 /**

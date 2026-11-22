@@ -4,6 +4,7 @@ import type { SizeKey } from "../../../widgets/types";
 import { editing } from "../tiles/Press";
 import type { MediaAction } from "./useNowPlaying";
 import s from "./media.module.css";
+import { messages } from "../../../i18n";
 
 export type NowPlayingVariant = "full" | "compact" | "mini" | "bar";
 
@@ -108,8 +109,8 @@ function Progress({ position, duration }: { position: number; duration: number }
 
 /** One component, four layouts (full, compact, mini, bar) × sizes. */
 export const NowPlayingView = memo(function NowPlayingView({ variant, size, session, art, playing, position, onControl }: NowPlayingViewProps) {
-  const title = session?.title || "Not Playing";
-  const subtitle = session ? session.artist || session.app : "Play something to see it here";
+  const title = session?.title || messages().kit.notPlaying;
+  const subtitle = session ? session.artist || session.app : messages().kit.playSomething;
   // Looks enabled whenever the app allows it; in previews/edit mode clicks are simply ignored.
   const can = (k: "canPlayPause" | "canNext" | "canPrevious") => !!session?.[k];
   const PlayPause = playing ? PauseGlyph : PlayGlyph;
@@ -121,10 +122,10 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
     return (
       <div
         className={`surface ${s.root} ${s.mini} ${s[size]}`}
-        title={session ? `${session.title} — ${session.artist}` : "Not Playing"}
+        title={session ? `${session.title} — ${session.artist}` : messages().kit.notPlaying}
         role={size === "small" && onControl ? "button" : undefined}
         tabIndex={size === "small" && onControl ? 0 : undefined}
-        aria-label={size === "small" && onControl ? (playing ? "Pause" : "Play") : undefined}
+        aria-label={size === "small" && onControl ? (playing ? messages().media.pause : messages().media.play) : undefined}
         onKeyDown={(e) => {
           if (size === "small" && onControl && !editing() && (e.key === "Enter" || e.key === " ")) {
             e.preventDefault();
@@ -172,7 +173,7 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
       </div>
       <div className={s.controls}>
         {variant === "full" && size === "xlarge" && (
-          <Btn kind="hover" action="previous" enabled={can("canPrevious")} onControl={onControl} label="Previous">
+          <Btn kind="hover" action="previous" enabled={can("canPrevious")} onControl={onControl} label={messages().media.previous}>
             <PrevGlyph />
           </Btn>
         )}
@@ -181,12 +182,12 @@ export const NowPlayingView = memo(function NowPlayingView({ variant, size, sess
           action="play-pause"
           enabled={can("canPlayPause")}
           onControl={onControl}
-          label={playing ? "Pause" : "Play"}
+          label={playing ? messages().media.pause : messages().media.play}
         >
           <PlayPause />
         </Btn>
         {((variant === "full" && size === "xlarge") || variant === "bar") && (
-          <Btn kind={variant === "bar" ? "bare" : "hover"} action="next" enabled={can("canNext")} onControl={onControl} label="Next">
+          <Btn kind={variant === "bar" ? "bare" : "hover"} action="next" enabled={can("canNext")} onControl={onControl} label={messages().media.next}>
             <NextGlyph />
           </Btn>
         )}

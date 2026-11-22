@@ -4,6 +4,7 @@ import type { PinnedApp } from "../../lib/tauri";
 import type { WidgetProps } from "../types";
 import { installedApps, match } from "./actions";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 export function CommandsView({ still, value = "", hint, onChange, onSubmit }: { still?: boolean; value?: string; hint?: string | null; onChange?: (v: string) => void; onSubmit?: (q: string) => boolean }) {
   return (
@@ -12,7 +13,7 @@ export function CommandsView({ still, value = "", hint, onChange, onSubmit }: { 
       <DockInput
         mono
         className={s.input}
-        placeholder="command"
+        placeholder={messages().widgets.commandPlaceholder}
         still={still}
         value={value}
         onChange={onChange ?? (() => {})}
@@ -33,7 +34,7 @@ export default function Widget(_: WidgetProps) {
   return (
     <CommandsView
       value={q}
-      hint={q.trim() ? (found ? `→ ${found.name}` : "no match") : null}
+      hint={q.trim() ? (found ? `→ ${found.name}` : messages().widgets.noMatch) : null}
       onChange={setQ}
       onSubmit={(text) => {
         const cmd = match(text, list);

@@ -3,6 +3,7 @@ import { useNow } from "../../components/widget-kit/useNow";
 import { useWidgetData } from "../../data/useWidgetData";
 import type { SizeKey, WidgetProps } from "../types";
 import s from "./styles.module.css";
+import { weekday as weekdayName } from "../../i18n/intl";
 
 export interface ClockWeatherViewProps {
   size: SizeKey;
@@ -18,7 +19,7 @@ function parts(date: Date, hour12: boolean) {
   return {
     time: `${hh}:${m}`,
     suffix: hour12 ? (h < 12 ? "AM" : "PM") : "",
-    weekday: date.toLocaleDateString("en-US", { weekday: "short" }),
+    weekday: weekdayName(date),
     day: date.getDate(),
   };
 }

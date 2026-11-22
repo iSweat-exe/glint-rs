@@ -4,6 +4,7 @@ import { SliderCard } from "../../components/widget-kit/tiles/Tiles";
 import { useWidgetData } from "../../data/useWidgetData";
 import { system } from "../../lib/tauri";
 import type { WidgetProps } from "../types";
+import { messages } from "../../i18n";
 
 export default function Widget(_: WidgetProps) {
   const { data } = useWidgetData("controls");
@@ -13,7 +14,7 @@ export default function Widget(_: WidgetProps) {
   return (
     <SliderCard
       icon={<Sun size={15} filled={false} />}
-      title="Brightness"
+      title={messages().widgets.brightness}
       value={shown}
       color="#f2f2f7"
       onChange={(v) => {

@@ -1,5 +1,6 @@
 import { bytes } from "../../components/widget-kit/format";
 import s from "./styles.module.css";
+import { messages } from "../../i18n";
 
 /** Bar colour by fill: green, then orange, then red when nearly full. */
 function tone(used: number) {
@@ -15,7 +16,7 @@ export function StorageView({ free, total }: { free: number | null; total: numbe
     <div className={`surface ${s.root}`}>
       <div className={s.line}>
         <span className={`${s.value} tnum`}>{f ? `${f.value} ${f.unit}` : "—"}</span>
-        <span className={s.free}>free</span>
+        <span className={s.free}>{messages().widgets.free}</span>
       </div>
       <div className={s.track}>
         <div className={`${s.fill} ${tone(used)}`} style={{ width: `${Math.max(2, used * 100)}%` }} />

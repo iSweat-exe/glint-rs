@@ -44,6 +44,8 @@ import { useUi } from "./store/ui";
 import { getWidget } from "./widgets/registry";
 import { logged } from "./lib/log";
 import { glassTuningOf } from "./glass/settings";
+import { useLocale } from "./i18n";
+import { applyLanguage } from "./i18n/system";
 import { useInputModality } from "./lib/a11y";
 import { releaseDockFocus, useDockFocusHotkey } from "./lib/dockFocus";
 
@@ -74,6 +76,12 @@ function useAppEffects() {
   const launcherOpen = useUi((u) => u.launcherOpen);
   const dockFocus = useUi((u) => u.dockFocus);
   const interactive = editMode || galleryOpen || popoverOpen || typing || launcherOpen || dockFocus;
+  const language = useLayout((l) => l.settings.language ?? "system");
+
+  // Interface language: the one picked in Settings, else Windows'.
+  useEffect(() => {
+    void applyLanguage(language);
+  }, [language]);
 
   // Theme: follow the OS unless forced (by the setting, or by a fixed dock style).
   // Any switch after the first paint cross-fades instead of snapping.
@@ -244,6 +252,7 @@ function useFirstPaintReady(hydrated: boolean) {
 
 export default function App() {
   useAppEffects();
+  const locale = useLocale();
   const hydrated = useLayout((l) => l.hydrated);
   const onboarded = useLayout((l) => !!l.settings.onboarded);
   const galleryOpen = useUi((u) => u.galleryOpen);
@@ -353,7 +362,8 @@ export default function App() {
       onDragEnd={onDragEnd}
       onDragCancel={() => onDragEnd({ active: { id: "" }, over: null } as unknown as DragEndEvent)}
     >
-      <div className={isTauri ? "stage" : "stage stage-browser"}>
+      {/* Keyed by language: a switch redraws every text at once, nothing keeps the old one. */}
+      <div key={locale} className={isTauri ? "stage" : "stage stage-browser"}>
         {liquid && isTauri && <DesktopBackdrop />}
         <AnimatePresence onExitComplete={() => useUi.getState().set({ galleryClosing: false })}>
           {galleryOpen && <Gallery key="gallery" ref={setGalleryEl} />}

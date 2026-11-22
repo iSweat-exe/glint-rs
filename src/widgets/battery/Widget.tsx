@@ -2,6 +2,7 @@ import { memo } from "react";
 import { useWidgetData } from "../../data/useWidgetData";
 import type { SizeKey, WidgetProps } from "../types";
 import s from "./styles.module.css";
+import { fmt, messages } from "../../i18n";
 
 export interface BatteryViewProps {
   size: SizeKey;
@@ -12,13 +13,15 @@ export interface BatteryViewProps {
 }
 
 function remaining(sec: number | null, charging: boolean): string {
-  if (charging) return "Charging";
-  if (sec === null) return "On battery";
+  const t = messages().system;
+  if (charging) return t.charging;
+  if (sec === null) return t.onBattery;
   // Round to the minute first, so 59.5 min reads "1h 0m", never "60m".
   const total = Math.round(sec / 60);
   const h = Math.floor(total / 60);
   const m = total % 60;
-  return h ? `${h}h ${m}m left` : `${m}m left`;
+  const c = messages().common;
+  return fmt(t.left, { time: h ? fmt(c.hoursMinutes, { h, m }) : fmt(c.minutes, { m }) });
 }
 
 export const BatteryView = memo(function BatteryView({ size, percent, charging, secondsLeft }: BatteryViewProps) {
@@ -39,7 +42,7 @@ export const BatteryView = memo(function BatteryView({ size, percent, charging, 
           <span className="tnum">{hasBattery ? Math.round(level) : "AC"}</span>
           {size !== "small" && hasBattery && <small>%</small>}
         </span>
-        {size !== "small" && <span className={s.sub}>{hasBattery ? remaining(secondsLeft, charging) : "Plugged in"}</span>}
+        {size !== "small" && <span className={s.sub}>{hasBattery ? remaining(secondsLeft, charging) : messages().system.pluggedIn}</span>}
       </div>
     </div>
   );

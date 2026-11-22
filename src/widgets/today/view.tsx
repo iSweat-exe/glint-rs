@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { WeatherCondition } from "../../data/types";
 import { WeatherIcon } from "../../components/widget-kit/weather/WeatherIcon";
 import s from "./styles.module.css";
+import { capitalize, dateTime, weekday as weekdayName } from "../../i18n/intl";
 
 export interface TodayViewProps {
   date: Date;
@@ -14,8 +15,8 @@ export const TodayView = memo(function TodayView({ date, hour12, weather }: Toda
   const h = date.getHours();
   const mm = String(date.getMinutes()).padStart(2, "0");
   const hh = hour12 ? String(h % 12 || 12) : String(h).padStart(2, "0");
-  const weekday = date.toLocaleDateString("en-US", { weekday: "long" });
-  const day = date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const weekday = capitalize(weekdayName(date, "long"));
+  const day = dateTime(date, { month: "short", day: "numeric" });
 
   return (
     <div className={`surface ${s.root}`}>

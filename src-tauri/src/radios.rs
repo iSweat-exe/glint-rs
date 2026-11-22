@@ -52,7 +52,7 @@ fn set(r: &Radio, state: bool) -> Result<(), String> {
     let op = r.SetStateAsync(target).map_err(|e| e.to_string())?;
     match op.get().map_err(|e| e.to_string())? {
         RadioAccessStatus::Allowed => Ok(()),
-        _ => Err("Windows refused to change this radio (check Settings > Privacy > Radios)".into()),
+        _ => Err(crate::i18n::tr(crate::i18n::Msg::RadioRefused)),
     }
 }
 

@@ -12,16 +12,16 @@
 // Run after `vite build`, from the repo root. SITE_URL (or VITE_SITE_URL) is the
 // public origin, e.g. https://glint.example: it is needed for the sitemap and
 // for the absolute URLs in canonical / Open Graph tags and the agent manifests.
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "vite";
 
 const DIST = resolve("site/dist");
 const SSR_OUT = resolve("site/dist-ssr");
 const PAGES = [
-  { file: "index.html", path: "/", priority: "1.0" },
-  { file: "legal.html", path: "/legal.html", priority: "0.3" },
+  { file: "index.html", page: "index", priority: "1.0" },
+  { file: "legal.html", page: "legal", priority: "0.3" },
 ];
 const SITE = (process.env.SITE_URL || process.env.VITE_SITE_URL || "").replace(/\/$/, "");
 
@@ -37,16 +37,29 @@ await build({
   },
 });
 
+let LOCALES = ["en"];
+let pagePath = (page) => (page === "index" ? "/" : "/legal.html");
 try {
-  const { render } = await import(pathToFileURL(resolve(SSR_OUT, "ssr.mjs")).href);
-  // 2. Render each page into its built HTML.
+  const ssr = await import(pathToFileURL(resolve(SSR_OUT, "ssr.mjs")).href);
+  LOCALES = ssr.LOCALES;
+  pagePath = ssr.pagePath;
+  // 2. Render each page in each language. English replaces the built file;
+  // the others go to /<lang>/<file>, each with its own <html lang> and <head>.
   for (const p of PAGES) {
-    const file = resolve(DIST, p.file);
-    const html = readFileSync(file, "utf8");
-    const body = render[p.file]();
-    if (!html.includes('<div id="root"></div>')) throw new Error(`${p.file}: no empty #root to fill`);
-    writeFileSync(file, html.replace('<div id="root"></div>', `<div id="root">${body}</div>`));
-    console.log(`[prerender] ${p.file}: ${Math.round(body.length / 1024)} kB of HTML`);
+    const template = readFileSync(resolve(DIST, p.file), "utf8");
+    if (!template.includes('<div id="root"></div>')) throw new Error(`${p.file}: no empty #root to fill`);
+    if (!/<!--seo:start-->[\s\S]*<!--seo:end-->/.test(template)) throw new Error(`${p.file}: no SEO markers`);
+    for (const locale of LOCALES) {
+      const body = ssr.render[p.file](locale);
+      const html = template
+        .replace(/<html lang="[a-z]+">/, `<html lang="${locale}">`)
+        .replace(/<!--seo:start-->[\s\S]*<!--seo:end-->/, () => `<!--seo:start-->${ssr.head(p.file, locale, SITE)}<!--seo:end-->`)
+        .replace('<div id="root"></div>', () => `<div id="root">${body}</div>`);
+      const out = resolve(DIST, "." + pagePath(p.page, locale) + (p.page === "index" ? "index.html" : ""));
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, html);
+      console.log(`[prerender] ${locale}/${p.file}: ${Math.round(body.length / 1024)} kB of HTML`);
+    }
   }
 } finally {
   rmSync(SSR_OUT, { recursive: true, force: true });
@@ -71,8 +84,17 @@ if (SITE) {
 // 5. sitemap.xml
 if (SITE) {
   const today = new Date().toISOString().slice(0, 10);
-  const urls = PAGES.map((p) => `  <url>\n    <loc>${SITE}${p.path}</loc>\n    <lastmod>${today}</lastmod>\n    <priority>${p.priority}</priority>\n  </url>`).join("\n");
-  writeFileSync(resolve(DIST, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+  // One <url> per page and language, each listing every language version (hreflang).
+  const urls = PAGES.flatMap((p) => {
+    const alts = [...LOCALES.map((l) => [l, pagePath(p.page, l)]), ["x-default", pagePath(p.page, "en")]]
+      .map(([l, path]) => `    <xhtml:link rel="alternate" hreflang="${l}" href="${SITE}${path}" />`)
+      .join("\n");
+    return LOCALES.map((l) => `  <url>\n    <loc>${SITE}${pagePath(p.page, l)}</loc>\n${alts}\n    <lastmod>${today}</lastmod>\n    <priority>${p.priority}</priority>\n  </url>`);
+  }).join("\n");
+  writeFileSync(
+    resolve(DIST, "sitemap.xml"),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n</urlset>\n`,
+  );
   console.log(`[prerender] sitemap.xml for ${SITE}`);
 } else {
   console.warn("[prerender] SITE_URL is not set: no sitemap.xml, and no canonical or absolute Open Graph URLs.");
@@ -80,3 +102,6 @@ if (SITE) {
 
 // Sanity check: the landing page must carry its main text in the raw HTML.
 if (!readFileSync(resolve(DIST, "index.html"), "utf8").includes("The dock Windows deserved")) throw new Error("index.html: prerendered text missing");
+for (const l of LOCALES.filter((x) => x !== "en")) {
+  if (!readFileSync(resolve(DIST, l, "index.html"), "utf8").includes(`<html lang="${l}">`)) throw new Error(`${l}/index.html: not prerendered`);
+}

@@ -1,3 +1,5 @@
+import { fmt, messages } from "../../../i18n";
+import { number, percent } from "../../../i18n/intl";
 /** What the `osu` online service returns (shaped in src-tauri/src/online.rs). */
 export interface OsuScore {
   rank: string;
@@ -47,13 +49,13 @@ export const MODE_LABEL: Record<OsuMode, string> = { osu: "osu!", taiko: "taiko"
 /** #1,234 under 100K, then #123K, #1.2M. */
 export function fmtRank(rank: number | null | undefined): string {
   if (!rank) return "—";
-  if (rank < 100_000) return `#${rank.toLocaleString("en-US")}`;
+  if (rank < 100_000) return `#${number(rank)}`;
   return rank < 1e6 ? `#${Math.round(rank / 1e3)}K` : `#${(rank / 1e6).toFixed(1)}M`;
 }
 
-export const fmtPp = (pp: number | null | undefined) => (pp === null || pp === undefined ? "—" : `${Math.round(pp).toLocaleString("en-US")}pp`);
+export const fmtPp = (pp: number | null | undefined) => (pp === null || pp === undefined ? "—" : `${number(Math.round(pp))}pp`);
 
-export const fmtAcc = (acc: number) => `${acc.toFixed(2)}%`;
+export const fmtAcc = (acc: number) => percent(acc / 100, 2).replace(/^(\d+)(%| %)$/, "$1.00$2");
 
 export function modsOf(score: Pick<OsuScore, "mods">): string[] {
   return score.mods.map((m) => (typeof m === "string" ? m : m.acronym)).filter((m) => m && m !== "CL" && m !== "NM");
@@ -104,9 +106,10 @@ export function rankCurve(history: number[] | null | undefined, points = 30): { 
 export function ago(iso: string | null, now = Date.now()): string {
   if (!iso) return "";
   const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
-  if (m < 60) return `${m}m ago`;
+  const t = messages().osu;
+  if (m < 60) return fmt(t.agoM, { n: m });
   const h = Math.round(m / 60);
-  return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+  return h < 48 ? fmt(t.agoH, { n: h }) : fmt(t.agoD, { n: Math.round(h / 24) });
 }
 
 /** Sample data for the gallery previews (invented player and maps). */

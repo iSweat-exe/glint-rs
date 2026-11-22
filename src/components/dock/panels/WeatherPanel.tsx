@@ -3,8 +3,13 @@ import { conditionLabel } from "../../../data/weather";
 import { deg, minutes, skyGradient, weekday } from "../../widget-kit/weather/WeatherCard";
 import { WeatherIcon } from "../../widget-kit/weather/WeatherIcon";
 import s from "./panels.module.css";
+import { fmt, messages } from "../../../i18n";
+import { percent, unit } from "../../../i18n/intl";
 
-const uvLabel = (uv: number) => (uv < 3 ? "Low" : uv < 6 ? "Moderate" : uv < 8 ? "High" : uv < 11 ? "Very high" : "Extreme");
+const uvLabel = (uv: number) => {
+  const t = messages().weather;
+  return uv < 3 ? t.uvLow : uv < 6 ? t.uvModerate : uv < 8 ? t.uvHigh : uv < 11 ? t.uvVeryHigh : t.uvExtreme;
+};
 
 /**
  * The forecast in full: now, the next 24 hours, ten days with each day's
@@ -16,8 +21,8 @@ export function WeatherPanel() {
   if (!data) {
     return (
       <div className={`${s.panel} ${s.weatherEmpty}`}>
-        <strong>Weather</strong>
-        <p className={s.muted}>{status === "loading" ? "Loading the forecast…" : "Pick a location in Settings to see the forecast."}</p>
+        <strong>{messages().weather.title}</strong>
+        <p className={s.muted}>{status === "loading" ? messages().weather.loading : messages().weather.pickLocation}</p>
       </div>
     );
   }
@@ -44,31 +49,31 @@ export function WeatherPanel() {
         </div>
         <span className={s.weatherCond}>{conditionLabel(data.condition, data.isDay)}</span>
         <span className={`${s.weatherRange} tnum`}>
-          H:{deg(data.high)} L:{deg(data.low)}
+          {fmt(messages().weather.highLow, { high: deg(data.high), low: deg(data.low) })}
         </span>
 
         <dl className={s.weatherFacts}>
           <div>
-            <dt>Feels like</dt>
+            <dt>{messages().weather.feelsLike}</dt>
             <dd className="tnum">{deg(data.apparent)}</dd>
           </div>
           <div>
-            <dt>Humidity</dt>
-            <dd className="tnum">{Math.round(data.humidity)}%</dd>
+            <dt>{messages().weather.humidity}</dt>
+            <dd className="tnum">{percent(Math.round(data.humidity) / 100)}</dd>
           </div>
           <div>
-            <dt>Wind</dt>
-            <dd className="tnum">{Math.round(data.wind)} km/h</dd>
+            <dt>{messages().weather.wind}</dt>
+            <dd className="tnum">{unit(Math.round(data.wind), "kilometer-per-hour")}</dd>
           </div>
           <div>
-            <dt>UV index</dt>
+            <dt>{messages().weather.uv}</dt>
             <dd className="tnum">
               {Math.round(data.uv)} <small>{uvLabel(data.uv)}</small>
             </dd>
           </div>
         </dl>
 
-        <div className={s.sunTrack} aria-label={`Sunrise ${data.sunrise}, sunset ${data.sunset}`}>
+        <div className={s.sunTrack} aria-label={fmt(messages().weather.sun, { sunrise: data.sunrise, sunset: data.sunset })}>
           <span className="tnum">↑ {data.sunrise}</span>
           <span className={s.sunBar}>
             <span style={{ left: `${sunPct}%` }} />
@@ -79,12 +84,12 @@ export function WeatherPanel() {
 
       <section className={s.weatherSide}>
         <div className={s.sectionHead}>
-          <span>Next 24 hours</span>
+          <span>{messages().weather.next24}</span>
         </div>
         <div className={s.hourStrip}>
           {hours.map((h, i) => (
             <div key={`${h.time}-${i}`} className={s.hourCell}>
-              <span className="tnum">{i === 0 ? "Now" : h.time.slice(0, 2)}</span>
+              <span className="tnum">{i === 0 ? messages().weather.now : h.time.slice(0, 2)}</span>
               <WeatherIcon condition={h.condition} isDay={h.isDay} size={22} />
               <span className={s.pop}>{h.pop >= 20 ? `${Math.round(h.pop)}%` : ""}</span>
               <strong className="tnum">{deg(h.temp)}</strong>

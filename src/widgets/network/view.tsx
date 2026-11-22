@@ -1,6 +1,7 @@
 import { lerpAt, samplePos, TipText, useChartTip } from "../../components/widget-kit/ChartTip";
 import { speed } from "../../components/widget-kit/format";
 import s from "./styles.module.css";
+import { fmt, messages } from "../../i18n";
 
 const W = 180;
 const H = 22;
@@ -44,7 +45,7 @@ export function NetworkView({ down, up, history }: { down: number | null; up: nu
           const h = { down: lerpAt(history.map((x) => x.down), p), up: lerpAt(history.map((x) => x.up), p) };
           tip.show(
             e,
-            <TipText title={i === history.length - 1 ? "Now" : `${history.length - 1 - i}s ago`} value={`↓ ${speed(h.down)}   ↑ ${speed(h.up)}`} />,
+            <TipText title={i === history.length - 1 ? messages().system.now : fmt(messages().system.secondsAgo, { n: history.length - 1 - i })} value={`↓ ${speed(h.down)}   ↑ ${speed(h.up)}`} />,
           );
         }}
         onMouseLeave={tip.hide}

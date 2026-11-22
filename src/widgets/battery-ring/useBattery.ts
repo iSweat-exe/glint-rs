@@ -1,4 +1,5 @@
 import { useWidgetData } from "../../data/useWidgetData";
+import { messages } from "../../i18n";
 
 export interface BatteryReading {
   /** null: no battery (desktop). */
@@ -21,10 +22,11 @@ export function useBattery(): BatteryReading {
 }
 
 export function batteryLine(r: Pick<BatteryReading, "percent" | "charging" | "plugged" | "secondsLeft">): string {
-  if (r.percent === null) return "No battery";
-  if (r.charging) return "Charging";
-  if (r.plugged) return "Plugged in";
-  if (r.secondsLeft === null) return "On battery";
+  const t = messages().system;
+  if (r.percent === null) return messages().widgets.noBattery;
+  if (r.charging) return t.charging;
+  if (r.plugged) return t.pluggedIn;
+  if (r.secondsLeft === null) return t.onBattery;
   const m = Math.round(r.secondsLeft / 60);
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m left` : `${m}m left`;
 }
