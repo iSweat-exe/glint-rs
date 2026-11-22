@@ -436,17 +436,37 @@ pub async fn system_action(action: String, value: Option<f64>) -> Result<(), Str
     Ok(())
 }
 
-/// Opens a web address or an existing folder/file (the Search widget).
+/// Opens a web address or an existing folder/file (the Search widget), or
+/// starts a Steam game (the Steam widget).
 #[tauri::command]
 pub fn system_open(target: String) -> Result<(), String> {
     let t = target.trim();
     let web = t.starts_with("https://") || t.starts_with("http://");
     let path = std::path::Path::new(t);
-    if !web && !(path.is_absolute() && path.exists()) {
+    if !web && !steam_game(t) && !(path.is_absolute() && path.exists()) {
         return Err("only web addresses and existing paths can be opened".into());
     }
     if t.contains('\0') {
         return Err("invalid target".into());
     }
     crate::apps::launch(t, None)
+}
+
+/// `steam://rungameid/<appid>` and nothing else: other steam:// commands can
+/// uninstall games or change Steam settings, so they stay out of reach.
+fn steam_game(t: &str) -> bool {
+    t.strip_prefix("steam://rungameid/").is_some_and(|id| (1..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::steam_game;
+
+    #[test]
+    fn only_plain_steam_game_launches() {
+        assert!(steam_game("steam://rungameid/620"));
+        for bad in ["steam://rungameid/", "steam://rungameid/620/x", "steam://uninstall/620", "steam://rungameid/620 -x", "steam://rungameid/12345678901"] {
+            assert!(!steam_game(bad), "{bad}");
+        }
+    }
 }

@@ -50,8 +50,9 @@ export type SettingField =
   /**
    * An API key or token, kept in the Windows Credential Manager under
    * `secret` (shared by every widget that names it), never in the layout.
+   * `link` points to the service's own page where the key is created.
    */
-  | { type: "secret"; key: string; label: string; default: ""; secret: string; placeholder?: string; help?: string }
+  | { type: "secret"; key: string; label: string; default: ""; secret: string; placeholder?: string; help?: string; link?: { label: string; url: string } }
   | ({ type: "select"; key: string; label: string; default: string; options: { value: string; label: string }[] } & Shareable)
   /** An ordered list of widget ids (the pages of a widget stack). */
   | { type: "widgets"; key: string; label: string; default: string[] };

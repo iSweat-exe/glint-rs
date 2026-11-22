@@ -44,6 +44,7 @@ Most widgets work entirely on your PC. The ones below fetch data from a service,
 | Crypto | Binance | The trading pair you chose |
 | GitHub, GitHub Activity | GitHub | The user name you set |
 | osu!, YouTube, X and other account widgets | That service | Your user name, and your key when one is needed |
+| Steam | Steam Web API (api.steampowered.com only) | Your Web API key and SteamID64. Game icons and friends' avatars load from Steam's image servers |
 | Wallpaper of the day | Bing | Nothing personal |
 | Ping | The target you chose (your router, 1.1.1.1 or a host you typed) | ICMP echo requests (pings), one per second while the widget is visible; a DNS lookup of the host name, at most once a minute |
 | Claude Usage (live plan usage) | Anthropic | Off by default, see below |

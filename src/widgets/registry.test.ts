@@ -126,6 +126,7 @@ describe("catalog + discovered widgets", () => {
       "show-desktop",
       "smart-home",
       "smart-stack",
+      "steam",
       "stopwatch",
       "storage",
       "sunrise-sunset",
@@ -148,9 +149,8 @@ describe("catalog + discovered widgets", () => {
       "year-progress",
       "youtube",
     ]);
-    // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack, Claude API Cost, Ping and Smart Home, which have no placeholder.
-    // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack, Claude API Cost, Ping and Bluetooth Devices, which have no placeholder.
-    expect(allWidgets).toHaveLength(113);
+    // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack, Claude API Cost, Ping, Bluetooth Devices, Smart Home and Steam, which have no placeholder.
+    expect(allWidgets).toHaveLength(115);
   });
 
   it("gives every implemented widget at least two sizes", () => {

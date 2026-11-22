@@ -18,6 +18,8 @@ use parking_lot::Mutex;
 
 use crate::secrets;
 
+mod steam;
+
 const UA: &str = "Glint/0.1 (+https://github.com)";
 
 fn request(method: &str, url: &str, headers: &[(&str, String)], body: Option<String>) -> Result<Value, String> {
@@ -146,6 +148,8 @@ fn fetch(service: &str, p: &Value) -> Result<Value, String> {
         // osu! API v2: an app token from the client credentials, then the
         // profile, best and recent plays in one answer for all osu! widgets.
         "osu" => osu(p),
+        // Steam Web API: profile, recent games and online friends (online/steam.rs).
+        "steam" => steam::fetch(p),
         _ => Err(format!("unknown service '{service}'")),
     }
 }

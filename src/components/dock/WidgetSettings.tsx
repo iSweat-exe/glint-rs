@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { isTauri, secrets } from "../../lib/tauri";
+import { isTauri, secrets, system } from "../../lib/tauri";
 import { refreshPolls } from "../widget-kit/usePoll";
 import type { WidgetItem } from "../../store/layoutModel";
 import { useLayout } from "../../store/layout";
@@ -202,6 +202,20 @@ function SecretField({ field: f }: { field: Extract<SettingField, { type: "secre
         ) : null}
       </span>
       {(error || f.help) && <span className={s.help}>{error ?? f.help}</span>}
+      {f.link && (
+        <button
+          type="button"
+          className={s.helpLink}
+          disabled={!isTauri}
+          onClick={(e) => {
+            // Inside the label: keep the click from focusing the input instead.
+            e.preventDefault();
+            void system.open(f.link!.url).catch((err) => setError(String(err)));
+          }}
+        >
+          {f.link.label} ↗
+        </button>
+      )}
     </label>
   );
 }
