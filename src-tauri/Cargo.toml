@@ -33,6 +33,8 @@ windows-collections = "0.2"
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.61"
 features = [
+  "ApplicationModel",
+  "ApplicationModel_DataTransfer",
   "Devices",
   "Devices_Bluetooth",
   "Devices_Bluetooth_GenericAttributeProfile",
@@ -44,6 +46,7 @@ features = [
   "Graphics_Capture",
   "Graphics_DirectX",
   "Graphics_DirectX_Direct3D11",
+  "Graphics_Imaging",
   "Media",
   "Media_Control",
   "Storage",
@@ -78,6 +81,7 @@ features = [
   "Win32_Networking_WinSock",
   "Win32_Security",
   "Win32_Security_Credentials",
+  "Win32_Security_Cryptography",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Console",

@@ -10,6 +10,7 @@
 
 pub mod ai_usage;
 mod apps;
+pub mod clipboard;
 mod hardware;
 mod sensors;
 mod processes;
@@ -76,6 +77,7 @@ impl Registry {
             Arc::new(system::SystemProvider::new()),
             Arc::new(apps::AppsProvider),
             Arc::new(media::MediaProvider),
+            Arc::new(clipboard::ClipboardProvider),
             Arc::new(ai_usage::AiUsageProvider),
             Arc::new(screen_time::ScreenTimeProvider::new()),
             Arc::new(processes::ProcessesProvider::new()),

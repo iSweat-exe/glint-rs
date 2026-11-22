@@ -73,6 +73,7 @@ Click the widget to open its panel, then **Manage…** to connect a service and 
 - No account, no analytics, no ads.
 - Your layout and settings stay on your PC (`%APPDATA%\app.glint.dock`).
 - App usage time (for the App Usage widget) is tracked locally only, and only the last 35 days are kept.
+- The Clipboard History widget reads the Windows clipboard history (the Win+V list) on your PC only: nothing you copy is sent anywhere or written to the logs. Items you pin in Glint are saved in `%LOCALAPPDATA%\app.glint.dock`, encrypted so that only your Windows account can read them.
 - Update checks go to GitHub.
 - The Smart Home widget only talks to devices on your local network (see above).
 

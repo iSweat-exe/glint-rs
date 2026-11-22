@@ -12,6 +12,7 @@ import { ScreenTimePanel } from "./ScreenTimePanel";
 import { ClockPanel, MediaPanel, SystemPanel, WallpaperPanel, WeatherPanel } from "./panels";
 import { AiPanel } from "./panels/AiPanel";
 import { AudioPanel } from "./panels/AudioPanel";
+import { ClipboardPanel } from "./panels/ClipboardPanel";
 import { HomePanel } from "./panels/HomePanel";
 import { OsuPanel } from "../widget-kit/osu/OsuPanel";
 import { PANEL_KINDS, type PanelKind } from "../../widgets/types";
@@ -167,6 +168,8 @@ function PanelBody({ kind, item }: { kind: PanelKind; item: WidgetItem }) {
       return <WallpaperPanel />;
     case "audio":
       return <AudioPanel />;
+    case "clipboard":
+      return <ClipboardPanel />;
     case "home":
       return <HomePanel item={item} />;
     default:

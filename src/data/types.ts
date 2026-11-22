@@ -1,5 +1,5 @@
 /** Every data source a widget may consume. */
-export type DataSourceId = "system" | "apps" | "media" | "ai-usage" | "weather" | "github" | "stripe" | "screen-time" | "controls" | "processes";
+export type DataSourceId = "system" | "apps" | "media" | "ai-usage" | "weather" | "github" | "stripe" | "screen-time" | "controls" | "processes" | "clipboard";
 
 export type DataStatus = "idle" | "loading" | "ready" | "error" | "offline" | "unconfigured";
 
@@ -264,4 +264,29 @@ export interface SourceDataMap {
   stripe: unknown;
   controls: ControlsData;
   processes: ProcessesData;
+  clipboard: ClipboardData;
+}
+
+export interface ClipboardItem {
+  /** Windows' history id, or "pin:…" for Glint's own pins. */
+  id: string;
+  /** html: web content copied without plain text (its words are in `text`). */
+  kind: "text" | "html" | "image" | "files" | "other";
+  /** The start of the text (or the copied file names); empty for images. */
+  text: string;
+  /** PNG data URL of a copied image, scaled down. */
+  thumb: string | null;
+  /** Unix ms: when it was copied (pinned, for pins). */
+  ts: number;
+  pinned: boolean;
+}
+
+export interface ClipboardData {
+  /**
+   * ok: the Windows history was read. disabled: turned off in Settings.
+   * denied / unavailable: Windows refused or failed (pins still work).
+   */
+  status: "ok" | "disabled" | "denied" | "unavailable";
+  /** Pins first, then the history, newest first. */
+  items: ClipboardItem[];
 }

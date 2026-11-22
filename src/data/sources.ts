@@ -25,6 +25,8 @@ export const SOURCES: Record<DataSourceId, SourceDef> = {
   processes: { kind: "rust", defaultInterval: 2000 },
   media: { kind: "rust", defaultInterval: 1000 },
   "ai-usage": { kind: "rust", defaultInterval: 60_000 },
+  // Event-driven in Rust (HistoryChanged): the poll is only a safety net.
+  clipboard: { kind: "rust", defaultInterval: 15_000 },
   weather: { kind: "js", defaultInterval: 15 * 60_000, network: true, fetch: fetchWeather },
   github: { kind: "remote", defaultInterval: 15 * 60_000, secretKey: "github.token" },
   stripe: { kind: "remote", defaultInterval: 5 * 60_000, secretKey: "stripe.key" },

@@ -1,0 +1,270 @@
+/* Clipboard history: pins, then recent items; each row copies on click. */
+.panel {
+  width: 380px;
+  max-height: min(560px, calc(100vh - 140px));
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px 12px;
+  color: var(--c-text);
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 4px 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--c-text-secondary);
+}
+
+.link {
+  flex: none;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-accent);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.link:hover:not(:disabled) {
+  background: var(--c-fill);
+}
+
+.link:disabled {
+  color: var(--c-text-tertiary);
+  cursor: default;
+}
+
+/* History turned off in Windows: say so and point to the switch. */
+.off {
+  display: flex;
+  gap: 12px;
+  margin: 2px 4px 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--c-fill-tertiary);
+}
+
+.offIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--c-fill);
+}
+
+.off strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.off p {
+  margin: 3px 0 9px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--c-text-secondary);
+}
+
+.turnOn {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--c-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+  transition: filter var(--dur-fast) var(--ease);
+}
+
+.turnOn:hover {
+  filter: brightness(1.08);
+}
+
+.scroll {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.section {
+  margin: 8px 4px 2px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--c-text-secondary);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--c-text-secondary);
+}
+
+.error {
+  margin: 8px 4px 0;
+  font-size: 12px;
+  color: var(--sys-red);
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--c-fill-tertiary);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.main:active {
+  background: var(--c-fill-secondary);
+}
+
+.main:focus-visible,
+.icon:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--c-accent) 70%, transparent);
+  outline-offset: -2px;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Files and other formats: a label, not the content itself. */
+.quiet {
+  color: var(--c-text-secondary);
+}
+
+.thumb {
+  max-width: 112px;
+  max-height: 64px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 0.5px var(--c-surface-stroke);
+  object-fit: contain;
+  margin-right: auto;
+}
+
+.meta {
+  flex: none;
+  font-size: 11px;
+  color: var(--c-text-tertiary);
+  font-variant-numeric: tabular-nums;
+  /* Leaves room for the row's buttons, which show on hover. */
+  min-width: 52px;
+  text-align: right;
+}
+
+.copied {
+  color: var(--sys-green);
+  font-weight: 600;
+}
+
+.actions {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  translate: 0 -50%;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.row:hover .actions,
+.row:focus-within .actions {
+  opacity: 1;
+}
+
+/* The buttons cover the time while they show. */
+.row:hover .meta,
+.row:focus-within .meta {
+  visibility: hidden;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c-fill);
+  color: var(--c-text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.icon:hover {
+  background: var(--c-fill-strong);
+  color: var(--c-text);
+}
+
+.icon.on {
+  color: var(--c-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .actions,
+  .icon {
+    transition: none;
+  }
+}
