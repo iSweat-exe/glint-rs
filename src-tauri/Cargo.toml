@@ -52,6 +52,7 @@ features = [
   "Web_Http_Filters",
   "Web_Http_Headers",
   "Security_Authorization_AppCapabilityAccess",
+  "Security_Cryptography_Certificates",
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
   "Win32_Globalization",

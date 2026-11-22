@@ -10,6 +10,7 @@ mod controls;
 mod diagnostics;
 mod geo;
 mod glass;
+mod home;
 mod online;
 mod ping;
 mod launcher;
@@ -111,6 +112,13 @@ pub fn run() {
             controls::wallpaper_apply,
             accent::wallpaper_accent,
             online::online_fetch,
+            home::home_status,
+            home::home_devices,
+            home::home_set,
+            home::home_ha_connect,
+            home::home_hue_discover,
+            home::home_hue_pair,
+            home::home_forget,
             ping::ping_send,
             stats::app_stats,
             previews::app_windows,

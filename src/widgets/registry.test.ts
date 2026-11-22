@@ -124,6 +124,7 @@ describe("catalog + discovered widgets", () => {
       "search",
       "search-console",
       "show-desktop",
+      "smart-home",
       "smart-stack",
       "stopwatch",
       "storage",
@@ -147,6 +148,7 @@ describe("catalog + discovered widgets", () => {
       "year-progress",
       "youtube",
     ]);
+    // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack, Claude API Cost, Ping and Smart Home, which have no placeholder.
     // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack, Claude API Cost, Ping and Bluetooth Devices, which have no placeholder.
     expect(allWidgets).toHaveLength(113);
   });

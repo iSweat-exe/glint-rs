@@ -58,12 +58,22 @@ Without any setup, the Claude widgets read Claude Code's local logs and show you
 
 To see your real 5-hour and weekly plan usage, open Settings > General > Claude and choose **Connect…**. Glint explains what it will do before you agree: it reads the sign-in Claude Code saved on this PC and sends it only to api.anthropic.com, at most every 2 minutes. Anthropic doesn't document this endpoint publicly, so it may stop working. **Disconnect** stops it and withdraws your consent. Glint never opens the sign-in file without your consent.
 
+### Smart Home (local network only)
+
+The Smart Home widget shows and switches lights, plugs and sensors from **Home Assistant** and **Philips Hue**. It uses their official local APIs and never goes through the internet:
+
+- **Home Assistant**: Glint calls the REST API (`/api/states`, `/api/services/…`) at the address you enter, with a long-lived access token (your Home Assistant profile > Security). Glint only accepts an address on your local network: a private IP, a `.local` / `.lan` / `.home.arpa` name, or a name that resolves only to private addresses. Plain `http://` works; for `https://` the certificate must be one Windows trusts.
+- **Philips Hue**: Glint finds the bridge on your network (mDNS, `_hue._tcp.local`) or uses the IP you type, then pairs when you press the bridge's button. It talks to the bridge over HTTPS (CLIP v2 API). The bridge's certificate can't be checked the usual way (it is signed for the bridge's ID by Signify, not for its IP, and Windows doesn't know Signify's root), so Glint remembers that certificate when you pair and refuses any other one afterwards. If the bridge's certificate ever changes, Glint asks you to pair again.
+
+Click the widget to open its panel, then **Manage…** to connect a service and choose the devices to show. The token and the bridge key are stored in the Windows Credential Manager together with the address they belong to, and are only sent to that address. Redirects are not followed. Nothing about your devices leaves your network.
+
 ## Privacy
 
 - No account, no analytics, no ads.
 - Your layout and settings stay on your PC (`%APPDATA%\app.glint.dock`).
 - App usage time (for the App Usage widget) is tracked locally only, and only the last 35 days are kept.
 - Update checks go to GitHub.
+- The Smart Home widget only talks to devices on your local network (see above).
 
 ## Troubleshooting
 
