@@ -322,3 +322,41 @@
     animation: none;
   }
 }
+
+/* Windows Contrast themes: badges and dividers drawn with fixed colours get system ones. */
+@media (forced-colors: active) {
+  .remove,
+  .gear,
+  .add {
+    forced-color-adjust: none;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+    border: 1px solid ButtonText;
+  }
+
+  .remove span {
+    background: ButtonText;
+  }
+
+  .remove svg,
+  .gear svg {
+    stroke: ButtonText;
+  }
+
+  .separator {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+
+  .clusterEdit::before {
+    forced-color-adjust: none;
+    background: none;
+    box-shadow: inset 0 0 0 1px CanvasText;
+  }
+
+  .gripDots {
+    forced-color-adjust: none;
+    background: radial-gradient(circle, CanvasText 1.1px, transparent 1.3px) 0 0 / 3px 5px;
+  }
+}

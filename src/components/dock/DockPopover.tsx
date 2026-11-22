@@ -20,6 +20,8 @@ import { GlassLayer } from "./GlassLayer";
 import { WidgetSettings } from "./WidgetSettings";
 import s from "./Popover.module.css";
 import { log, logged } from "../../lib/log";
+import { dockItemFor, useDialogFocus } from "../../lib/a11y";
+import { getWidget } from "../../widgets/registry";
 
 const EDGE_GAP = 12;
 
@@ -83,6 +85,12 @@ function PopoverCard({ popover, track }: { popover: Popover; track: (n: HTMLElem
     if ((popover.kind === "folder" && !folder) || ((popover.kind === "settings" || isPanel) && !widget)) useUi.getState().set({ popover: null });
   }, [current, popover, folder, widget, isPanel]);
 
+  // A dialog for Narrator: named after what opened it. Focus moves in on open
+  // and back to that dock item on close (Escape, a click on the item again).
+  const widgetName = widget ? (getWidget(widget.widgetId)?.manifest.name ?? "Widget") : "";
+  const label = folder ? `${folder.name} folder` : popover.kind === "tray" ? "System tray" : popover.kind === "settings" ? `${widgetName} settings` : widgetName || "Panel";
+  useDialogFocus(inner, { open: current, returnTo: () => dockItemFor(popover.anchorId) });
+
   useLayoutEffect(() => {
     if (!inner.current) return;
     const anchor = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(popover.anchorId)}"]`);
@@ -134,6 +142,11 @@ function PopoverCard({ popover, track }: { popover: Popover; track: (n: HTMLElem
         transition: { ...m.springPanel, opacity: { duration: m.duration.base, ease: "easeIn", delay: 0.05 } },
       }}
       onContextMenu={(e) => e.preventDefault()}
+      role="dialog"
+      aria-label={label}
+      tabIndex={-1}
+      // Closing (exit animation): out of reach of Tab and the screen reader.
+      inert={!current}
     >
       <GlassLayer radius={radius} />
       <div style={k === 1 ? undefined : { zoom: k }}>

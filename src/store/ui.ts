@@ -44,6 +44,8 @@ interface UiState {
   previewFor: string | null;
   /** Alt+Space launcher open. */
   launcherOpen: boolean;
+  /** Keyboard focus is on the dock (global shortcut, see lib/dockFocus.ts): the window takes focus. */
+  dockFocus: boolean;
 
   enterEdit: (withGallery?: boolean) => void;
   exitEdit: () => void;
@@ -67,6 +69,7 @@ export const useUi = create<UiState>()((set) => ({
   typing: false,
   previewFor: null,
   launcherOpen: false,
+  dockFocus: false,
 
   enterEdit: (withGallery = false) => set((s) => ({ editMode: true, galleryOpen: withGallery || s.galleryOpen, popover: null, tip: null, menu: null, settingsOpen: false })),
   exitEdit: () => set((s) => ({ editMode: false, galleryOpen: false, galleryClosing: s.galleryOpen || s.galleryClosing })),

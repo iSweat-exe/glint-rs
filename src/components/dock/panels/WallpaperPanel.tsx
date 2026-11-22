@@ -115,6 +115,8 @@ export function WallpaperPanel() {
               key={p.idx}
               className={`${s.wallpaperTile} ${p.current ? s.wallpaperOn : ""}`}
               title={p.copyright || p.title}
+              aria-label={`${p.idx === 0 ? "Today" : p.idx === 1 ? "Yesterday" : `${p.idx} days ago`}: ${p.title || "picture of the day"}`}
+              aria-pressed={!!p.current}
               disabled={busy !== null}
               onClick={() => apply(p.idx)}
             >

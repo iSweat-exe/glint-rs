@@ -134,6 +134,8 @@ pub fn run() {
             previews::window_focus,
             previews::window_close,
             launcher::launcher_hotkey,
+            launcher::dock_focus_hotkey,
+            launcher::dock_focus_release,
             diagnostics::log_frontend,
             diagnostics::diagnostics_open_logs,
             diagnostics::diagnostics_last_crash,

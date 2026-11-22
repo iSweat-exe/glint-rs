@@ -44,6 +44,8 @@ import { useUi } from "./store/ui";
 import { getWidget } from "./widgets/registry";
 import { logged } from "./lib/log";
 import { glassTuningOf } from "./glass/settings";
+import { useInputModality } from "./lib/a11y";
+import { releaseDockFocus, useDockFocusHotkey } from "./lib/dockFocus";
 
 /** Pins used when running in a plain browser (no shell to ask). */
 const BROWSER_PINS = [
@@ -70,7 +72,8 @@ function useAppEffects() {
   const popoverOpen = useUi((u) => !!u.popover || !!u.menu || u.settingsOpen);
   const typing = useUi((u) => u.typing);
   const launcherOpen = useUi((u) => u.launcherOpen);
-  const interactive = editMode || galleryOpen || popoverOpen || typing || launcherOpen;
+  const dockFocus = useUi((u) => u.dockFocus);
+  const interactive = editMode || galleryOpen || popoverOpen || typing || launcherOpen || dockFocus;
 
   // Theme: follow the OS unless forced (by the setting, or by a fixed dock style).
   // Any switch after the first paint cross-fades instead of snapping.
@@ -105,6 +108,8 @@ function useAppEffects() {
 
   useEffect(() => startAttention(), []);
   useLauncherHotkey();
+  useDockFocusHotkey();
+  useInputModality();
 
   // First run: pin what is installed.
   useEffect(() => {
@@ -163,7 +168,7 @@ function useAppEffects() {
       // Click anywhere outside the dock, gallery or popover: close them.
       else if (focusedOnce) {
         useUi.getState().exitEdit();
-        useUi.getState().set({ popover: null, menu: null, settingsOpen: false, typing: false, launcherOpen: false });
+        useUi.getState().set({ popover: null, menu: null, settingsOpen: false, typing: false, launcherOpen: false, dockFocus: false });
       }
     });
     void (async () => {
@@ -179,14 +184,17 @@ function useAppEffects() {
     };
   }, [interactive]);
 
-  // Escape leaves edit mode (and closes the gallery).
+  // Escape closes the innermost thing: launcher, then a menu or panel (focus
+  // goes back to the dock item that opened it), then edit mode and the
+  // gallery, and last keyboard focus on the dock itself.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       const ui = useUi.getState();
       if (ui.launcherOpen) ui.set({ launcherOpen: false });
       else if (ui.menu || ui.popover || ui.settingsOpen) ui.set({ menu: null, popover: null, settingsOpen: false });
-      else ui.exitEdit();
+      else if (ui.editMode || ui.galleryOpen) ui.exitEdit();
+      else releaseDockFocus();
     };
     const noMenu = (e: MouseEvent) => e.preventDefault();
     window.addEventListener("keydown", onKey);

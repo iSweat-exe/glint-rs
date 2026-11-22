@@ -6,11 +6,16 @@ import { useGlassLook } from "../../glass/settings";
 import { LiquidGlass } from "./LiquidGlass";
 import s from "./Dock.module.css";
 
-/** Clear Glass is on (Clear style), unless the system asks for less transparency. */
+/**
+ * Clear Glass is on (Clear style), unless the system asks for less
+ * transparency or a Contrast theme is on (text over a refracted desktop
+ * can't meet its contrast; a plain theme surface is drawn instead).
+ */
 export function useLiquid(): boolean {
   const style = useLayout((l) => dockStyleOf(l.settings));
   const opaque = useMedia("(prefers-reduced-transparency: reduce)");
-  return dockStyles[style].material === "liquid" && !opaque;
+  const forced = useMedia("(forced-colors: active)");
+  return dockStyles[style].material === "liquid" && !opaque && !forced;
 }
 
 /**
@@ -23,5 +28,5 @@ export function GlassLayer({ radius = 12 }: { radius?: number }) {
   // The designed look plus the person's tuning (Settings › Appearance › Clear Glass).
   const look = useGlassLook();
   if (liquid) return <LiquidGlass radius={radius} look={look} />;
-  return <div className={s.glass} aria-hidden />;
+  return <div className={s.glass} aria-hidden data-glass="" />;
 }

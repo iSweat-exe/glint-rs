@@ -64,8 +64,8 @@ function GpuGlass({ radius, look }: { radius: number; look: GlassLook }) {
   useEffect(() => handle.current?.update(radius, look), [radius, look]);
   return (
     <>
-      <canvas ref={canvas} className={s.gpuGlass} aria-hidden />
-      <div className={`${s.glass} ${s.liquid}`} aria-hidden />
+      <canvas ref={canvas} className={s.gpuGlass} aria-hidden data-glass="" />
+      <div className={`${s.glass} ${s.liquid}`} aria-hidden data-glass="" />
     </>
   );
 }
@@ -107,7 +107,7 @@ function SvgGlass({ radius, look }: { radius: number; look: GlassLook }) {
 
   return (
     <>
-      <div ref={el} className={`${s.glass} ${s.liquid}`} style={maps ? { backdropFilter: `url(#${id})` } : undefined} aria-hidden />
+      <div ref={el} className={`${s.glass} ${s.liquid}`} style={maps ? { backdropFilter: `url(#${id})` } : undefined} aria-hidden data-glass="" />
       {maps && <GlassFilter id={id} width={maps.w} height={maps.h} maps={maps.maps} look={look} />}
     </>
   );

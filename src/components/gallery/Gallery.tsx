@@ -12,6 +12,7 @@ import { CategoryGlyph } from "./CategoryGlyph";
 import { WeatherLocationPicker } from "./WeatherLocationPicker";
 import { WidgetCard } from "./WidgetCard";
 import s from "./Gallery.module.css";
+import { useDialogFocus } from "../../lib/a11y";
 
 export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
   const category = useUi((u) => u.category);
@@ -28,10 +29,17 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  // A dialog: focus in on open, back to the dock (the "+" or the item that
+  // opened it) on close.
+  const el = useRef<HTMLDivElement | null>(null);
+  const open = useUi((u) => u.galleryOpen);
+  useDialogFocus(el, { open });
+
   useEffect(() => {
     // Focus search on open, unless the user already focused something else.
     const t = setTimeout(() => {
-      if (!document.activeElement || document.activeElement === document.body) searchRef.current?.focus();
+      const a = document.activeElement;
+      if (!a || a === document.body || a === el.current) searchRef.current?.focus();
     }, 120);
     return () => clearTimeout(t);
   }, []);
@@ -48,7 +56,15 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
 
   return (
     <motion.div
-      ref={ref}
+      ref={(n) => {
+        el.current = n;
+        if (typeof ref === "function") ref(n);
+        else if (ref) ref.current = n;
+      }}
+      role="dialog"
+      aria-label="Widget gallery"
+      tabIndex={-1}
+      inert={!open}
       className={s.panel}
       data-shape-radius={radii.panel}
       style={{
@@ -83,8 +99,8 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
             }}
           />
         </label>
-        <nav className={s.nav}>
-          <button className={`${s.navItem} ${onDock ? s.navActive : ""}`} onClick={() => setUi({ category: "dock" })}>
+        <nav className={s.nav} aria-label="Categories">
+          <button className={`${s.navItem} ${onDock ? s.navActive : ""}`} aria-current={onDock ? "page" : undefined} onClick={() => setUi({ category: "dock" })}>
             {onDock && <motion.span layoutId="nav-pill" className={s.navPill} transition={m.spring} />}
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden style={{ flex: "none" }}>
               <rect x="3.5" y="3.5" width="7" height="7" rx="2" />
@@ -98,6 +114,7 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
             <button
               key={c.id}
               className={`${s.navItem} ${category === c.id ? s.navActive : ""}`}
+              aria-current={category === c.id ? "page" : undefined}
               onClick={() => setUi({ category: c.id })}
             >
               {category === c.id && <motion.span layoutId="nav-pill" className={s.navPill} transition={m.spring} />}
@@ -113,7 +130,7 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
           <h1>{title}</h1>
           {!onDock && <span className={`${s.count} tnum`}>{total}</span>}
           <span className={`${s.inBar} tnum`}>{inBar} in bar</span>
-          <button className={s.close} onClick={closeGallery} aria-label="Close">
+          <button className={s.close} onClick={closeGallery} aria-label="Close gallery">
             <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
               <path d="M6 6l12 12M18 6 6 18" />
             </svg>

@@ -1,9 +1,11 @@
 import { useDroppable } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
 import { animate, AnimatePresence, motion } from "motion/react";
-import { forwardRef, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { dockPointer, magnifyExtra, magnifyFitMax, magnifyMax, MAGNIFY_USEFUL, useMagnifyZone } from "../../lib/magnify";
 import { listen } from "../../lib/tauri";
+import { announce, rovingKeys } from "../../lib/a11y";
+import { useMedia } from "../../lib/useMedia";
 import { useWidgetData } from "../../data/useWidgetData";
 import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
@@ -98,24 +100,30 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
   const bar = useBarMetrics();
   const barRef = useRef(bar);
   barRef.current = bar;
+  const reduceMotion = useMedia("(prefers-reduced-motion: reduce)");
+  const reduceRef = useRef(reduceMotion);
+  reduceRef.current = reduceMotion;
 
   // Moving to another screen (macOS): sink below the edge here, rise over there.
   // Same motion when a window covers the dock (the shell hides the window after it).
   useEffect(() => {
     // Off-screen distance, downwards (bottom edge) or upwards (top edge).
     const away = () => (barRef.current.height + barRef.current.bottom + 12) * (topRef.current ? -1 : 1);
+    // Reduce Motion: the imperative animate() ignores <MotionConfig>, so jump instead of sliding.
+    const sink = () => (reduceRef.current ? { duration: 0 } : { duration: 0.17, ease: [0.4, 0, 1, 1] as const });
+    const rise = () => (reduceRef.current ? { duration: 0 } : m.springGentle);
     const offs = [
       listen<boolean>("shell://hidden", (hidden) => {
         useUi.getState().set({ dockHidden: hidden });
         if (!el.current) return;
-        if (hidden) animate(el.current, { y: away() }, { duration: 0.17, ease: [0.4, 0, 1, 1] });
-        else animate(el.current, { y: 0 }, m.springGentle);
+        if (hidden) animate(el.current, { y: away() }, sink());
+        else animate(el.current, { y: 0 }, rise());
       }),
       listen<null>("shell://monitor-leaving", () => {
-        if (el.current) animate(el.current, { y: away() }, { duration: 0.17, ease: [0.4, 0, 1, 1] });
+        if (el.current) animate(el.current, { y: away() }, sink());
       }),
       listen<null>("shell://monitor-arrived", () => {
-        if (el.current) animate(el.current, { y: [away(), 0] }, m.springGentle);
+        if (el.current) animate(el.current, { y: [away(), 0] }, rise());
       }),
     ];
     return () => offs.forEach((p) => void p.then((f) => f()));
@@ -195,8 +203,37 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
     dockPointer.set((e.clientX - (r.left + r.width / 2)) / bar.scale + base.total / 2);
   };
 
+  // Entering edit mode: say once how to arrange the dock from the keyboard.
+  useEffect(() => {
+    if (editMode) announce("Editing the dock. Ctrl+Left and Right move the focused item, Delete removes it, Enter changes a widget's size. Escape when done.");
+  }, [editMode]);
+
+  // Roving tab stop: exactly one dock item is in the Tab order (the last one
+  // focused, else the first), so Tab enters and leaves the dock in one press.
+  useLayoutEffect(() => {
+    const items = row.current?.querySelectorAll<HTMLElement>("[data-dock-key]");
+    if (!items?.length) return;
+    if (!Array.from(items).some((n) => n.getAttribute("tabindex") === "0")) items[0]!.setAttribute("tabindex", "0");
+  });
+
+  // Arrow keys, Home and End move between items; Shift+F10 or the Menu key
+  // opens the dock's menu at the focused item, as a right-click would.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const r = (document.activeElement as HTMLElement | null)?.getBoundingClientRect();
+      openMenu(r ? r.left + r.width / 2 : window.innerWidth / 2);
+      return;
+    }
+    if (row.current) rovingKeys(e, row.current);
+  };
+
   const onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
+    openMenu(e.clientX);
+  };
+
+  const openMenu = (clientX: number) => {
     let insertAt: number | undefined;
     if (useUi.getState().editMode) {
       // Centres of the layout's items on screen, in layout order (running apps
@@ -207,9 +244,9 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
         const r = n.getBoundingClientRect();
         nodes.set(n.dataset.itemId!, r.left + r.width / 2);
       });
-      insertAt = insertIndexAt(e.clientX, ids.map((id) => nodes.get(id)));
+      insertAt = insertIndexAt(clientX, ids.map((id) => nodes.get(id)));
     }
-    useUi.getState().set({ menu: { x: e.clientX, insertAt }, tip: null, popover: null, settingsOpen: false });
+    useUi.getState().set({ menu: { x: clientX, insertAt }, tip: null, popover: null, settingsOpen: false });
   };
 
   return (
@@ -223,6 +260,11 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
       className={`${s.dock} ${bar.full ? s.full : ""} ${top ? s.top : ""} ${isOver ? s.dropTarget : ""}`}
       data-shape-radius={bar.radius}
       style={{ height: bar.height, borderRadius: bar.radius, ...(top ? { top: bar.bottom } : { bottom: bar.bottom }) }}
+      role="toolbar"
+      aria-label={editMode ? "Dock, editing" : "Dock"}
+      aria-orientation="horizontal"
+      data-dock-toolbar=""
+      onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
       onPointerMove={onPointerMove}
       onPointerLeave={release}
@@ -277,7 +319,7 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
               exit={{ width: 0, opacity: 0 }}
               transition={m.spring}
             >
-              <button className={s.add} onClick={openGallery} aria-label="Add widgets">
+              <button className={s.add} onClick={openGallery} aria-label="Add widgets" data-dock-key="add" tabIndex={-1}>
                 <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
                   <path d="M12 5v14M5 12h14" />
                 </svg>
@@ -286,7 +328,7 @@ export const Dock = forwardRef<HTMLDivElement, DockProps>(function Dock({ sortin
           )}
         </AnimatePresence>
         {items.length === 0 && !editMode && (
-          <button className={s.empty} onClick={openGallery}>
+          <button className={s.empty} onClick={openGallery} data-dock-key="empty" tabIndex={-1}>
             Add Widgets…
           </button>
         )}

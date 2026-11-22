@@ -6,6 +6,7 @@ import type { RegisteredWidget } from "../../widgets/types";
 import { WidgetHost } from "../dock/WidgetHost";
 import { PlaceholderPreview } from "./PlaceholderPreview";
 import s from "./Gallery.module.css";
+import { announce } from "../../lib/a11y";
 
 export const NEW_PREFIX = "new:";
 
@@ -50,6 +51,7 @@ export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
     if (!implemented) return;
     onAdd(manifest.id);
     setAdded((n) => n + 1);
+    announce(`${manifest.name} added to the dock`);
   };
 
   return (
@@ -62,11 +64,16 @@ export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
         whileTap={implemented ? { scale: 0.97 } : undefined}
         transition={m.spring}
         onClick={add}
-        disabled={!implemented}
-        aria-label={implemented ? `Add ${manifest.name}` : `${manifest.name} (coming soon)`}
         title={implemented ? "Click or drag to the dock" : "Coming soon"}
         {...attributes}
         {...listeners}
+        // After dnd-kit's attributes: a plain button for Narrator (its "draggable"
+        // role and drag instructions describe a keyboard drag that isn't wired).
+        // "Coming soon" stays focusable so it is read, but does nothing.
+        aria-roledescription={undefined}
+        aria-describedby={undefined}
+        aria-disabled={!implemented || undefined}
+        aria-label={implemented ? `Add ${manifest.name}` : `${manifest.name} (coming soon)`}
       >
         <WidgetPreview widget={widget} />
         <AnimatePresence>

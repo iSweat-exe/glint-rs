@@ -391,6 +391,10 @@ function accessibility(): string {
     `@media (prefers-contrast: more) { :root { ${hc("light")} } }`,
     `@media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${hc("dark")} } }`,
     `@media (prefers-contrast: more) { :root[data-theme="dark"] { ${hc("dark")} } }`,
+    // Clear Glass is barely tinted: with more contrast it turns nearly opaque, so labels read on any wallpaper.
+    `@media (prefers-contrast: more) { :root[data-dock-style="clear"] { --c-dock-tint: rgba(246, 246, 248, 0.94); } }`,
+    `@media (prefers-contrast: more) and (prefers-color-scheme: dark) { :root[data-dock-style="clear"]:not([data-theme="light"]) { --c-dock-tint: rgba(16, 16, 18, 0.92); } }`,
+    `@media (prefers-contrast: more) { :root[data-dock-style="clear"][data-theme="dark"] { --c-dock-tint: rgba(16, 16, 18, 0.92); } }`,
     `@media (prefers-reduced-transparency: reduce) { :root { ${opaque("light")} } }`,
     `@media (prefers-reduced-transparency: reduce) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { ${opaque("dark")} } }`,
     `@media (prefers-reduced-transparency: reduce) { :root[data-theme="dark"] { ${opaque("dark")} } }`,

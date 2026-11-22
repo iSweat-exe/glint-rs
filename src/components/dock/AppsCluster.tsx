@@ -33,7 +33,7 @@ interface Props {
  */
 export const AppsCluster = memo(function AppsCluster({ marker, pinned, open, running, editMode, wiggle, sorting, centers, runningStart }: Props) {
   const remove = useLayout((l) => l.remove);
-  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: marker.instanceId, disabled: !editMode });
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id: marker.instanceId, disabled: !editMode });
   const ids = useMemo(() => pinned.map((p) => p.instanceId), [pinned]);
   const style: CSSProperties = {
     transform: transform ? `translate3d(${Math.round(transform.x)}px, 0, 0)` : undefined,
@@ -42,7 +42,7 @@ export const AppsCluster = memo(function AppsCluster({ marker, pinned, open, run
   };
 
   return (
-    <div ref={setNodeRef} className={s.sortable} style={style} aria-label="Apps">
+    <div ref={setNodeRef} className={s.sortable} style={style} role="group" aria-label="Apps">
       <motion.div
         className={`${s.cluster} ${editMode ? s.clusterEdit : ""}`}
         initial={{ opacity: 0, scale: 0.5 }}
@@ -60,10 +60,9 @@ export const AppsCluster = memo(function AppsCluster({ marker, pinned, open, run
               exit={{ width: 0, opacity: 0 }}
               transition={m.spring}
               title="Drag to move your apps"
-              {...attributes}
               {...listeners}
-              role="button"
-              aria-label="Move apps"
+              // A mouse handle only (no role): the keyboard reaches its "−" badge, and
+              // Ctrl+arrows move the apps' neighbours around the block instead.
             >
               <span className={s.gripDots} aria-hidden />
               {!isDragging && (

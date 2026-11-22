@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles/global.css";
 import "./styles/stage.css";
+import "./styles/a11y.css";
 import { applyTokens } from "./styles/tokens";
 import { installGlobalErrorLogging, loadLastCrash } from "./lib/log";
 

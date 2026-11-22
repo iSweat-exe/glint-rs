@@ -11,6 +11,7 @@ import { AppIcon } from "./AppIcon";
 import { SEPARATOR_WIDTH } from "./DockItemView";
 import s from "./Dock.module.css";
 import { logged } from "../../lib/log";
+import { announce } from "../../lib/a11y";
 
 const fileKey = (p: string) => (p.split(/[\\/]/).pop() ?? p).toLowerCase();
 
@@ -68,7 +69,7 @@ export const RunningApps = memo(function RunningApps({ shown, editMode, start }:
           exit={{ width: 0, opacity: 0 }}
           transition={m.spring}
         >
-          <span className={s.separator} style={{ height: "56%" }} />
+          <span className={s.separator} style={{ height: "56%" }} role="separator" aria-orientation="vertical" />
         </motion.div>
       )}
       {shown.map((a, i) => (
@@ -108,12 +109,26 @@ function RunningApp({ app, editMode, center }: { app: OpenApp; editMode: boolean
         whileTap={editMode ? undefined : { scale: 0.92 }}
         transition={m.spring}
         role="button"
-        tabIndex={0}
-        aria-label={app.name}
+        // One tab stop for the whole dock: Dock.tsx moves it with the arrows.
+        tabIndex={-1}
+        data-dock-key={anchorId}
+        aria-label={`${app.name}, running`}
+        onFocus={(e) => {
+          // The name bubble, as on hover (without the window previews, which follow the pointer).
+          if (e.target === e.currentTarget && !editMode) setUi({ tip: { label: app.name, anchorId } });
+        }}
+        onBlur={() => {
+          if (useUi.getState().tip?.anchorId === anchorId) setUi({ tip: null });
+        }}
         onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || e.repeat) return;
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            (e.currentTarget as HTMLElement).click();
+            // Edit mode: Enter keeps the app in the dock, like its "+" badge.
+            if (editMode) {
+              addApp(ref);
+              announce(`${app.name} kept in the dock`);
+            } else (e.currentTarget as HTMLElement).click();
           }
         }}
         onClick={() => {

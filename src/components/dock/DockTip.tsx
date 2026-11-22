@@ -45,6 +45,8 @@ export const DockTip = forwardRef<HTMLDivElement>(function DockTip(_, ref) {
       key={tip.anchorId}
       ref={ref}
       className={s.tip}
+      // The item's own accessible name already says this: no double reading.
+      aria-hidden
       data-shape-bbox
       data-shape-radius={7}
       style={{ left: x, ...(top ? { top: offset } : { bottom: offset }) }}

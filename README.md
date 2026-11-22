@@ -33,6 +33,29 @@ Requires Windows 11 (64-bit). Glint updates itself: when a new version is out, t
 **Magnification** (icons swell under the pointer) is off by default: right-click > **Turn Magnification On**.
 **Ready-made docks** — Classic, Essentials, Focus, Developer, Music, System Monitor — are in Settings > Dock. Your apps stay where they are, and Undo brings your previous dock back.
 
+## Keyboard and accessibility
+
+Glint works without a mouse, with Narrator and with Windows Contrast themes.
+
+| Keys | Does |
+| --- | --- |
+| **Win+Shift+D** | Move keyboard focus to the dock (press again to leave). If another app holds it, Glint uses **Ctrl+Alt+Shift+D**. |
+| **Alt+Space** | Open the launcher to find and start an app |
+| **←** **→**, **Home**, **End** | Move between items in the dock |
+| **Enter** or **Space** | Open the app, folder or widget panel |
+| **Shift+F10** or the **Menu** key | Open the dock's menu (Add Widgets, Edit Dock, Settings, Quit) |
+| **Tab** / **Shift+Tab** | Move between the controls of a panel, Settings or the gallery |
+| **↑** **↓** | Move through the dock menu; arrows also pick an option in a row of choices in Settings |
+| **Esc** | Close the menu, panel or Settings and go back to the item that opened it; leave edit mode; press again to give focus back to your previous window |
+| **Ctrl+←** / **Ctrl+→** (edit mode) | Move the focused item |
+| **Delete** (edit mode) | Remove the focused item |
+| **Enter** (edit mode) | Change a widget's size, or keep an open app in the dock |
+
+- **Narrator** reads each item's name and state ("Edge, running", "Work, folder, 3 apps"), and a widget's content after its name. Panels, Settings and the gallery are announced as dialogs. Changes made from the keyboard (an item moved, removed or added) are spoken once.
+- **Contrast themes** (Settings > Accessibility > Contrast themes): the dock and its panels switch to your theme's colours, with plain surfaces instead of glass and visible edges, selection and focus.
+- **Transparency effects off** (Settings > Accessibility > Visual effects): Clear Glass turns into a solid surface.
+- **Animation effects off** (Settings > Accessibility > Visual effects): the dock stops sliding, bouncing and wiggling; panels fade instead of zooming.
+
 ## Widgets that go online
 
 Most widgets work entirely on your PC. The ones below fetch data from a service, only while they are on your dock:

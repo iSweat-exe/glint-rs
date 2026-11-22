@@ -1,9 +1,9 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { AnimatePresence, motion } from "motion/react";
-import { memo, useEffect, useRef, type CSSProperties, type KeyboardEventHandler, type MouseEvent, type PointerEvent } from "react";
+import { memo, useEffect, useId, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useMagnification } from "../../lib/magnify";
 import { apps } from "../../lib/tauri";
-import type { DockItem } from "../../store/layoutModel";
+import { inAppsBlock, type DockItem } from "../../store/layoutModel";
 import { useLayout } from "../../store/layout";
 import { useStacks } from "../../store/stacks";
 import { useUi } from "../../store/ui";
@@ -14,6 +14,7 @@ import { FolderTile } from "./FolderTile";
 import { WidgetHost } from "./WidgetHost";
 import s from "./Dock.module.css";
 import { logged } from "../../lib/log";
+import { announce, dockItemFor, focusDockItem } from "../../lib/a11y";
 
 /** Width of a separator's slot content (the line sits in the middle). */
 export const SEPARATOR_WIDTH = 8;
@@ -47,6 +48,29 @@ export function itemLabel(item: DockItem): string | undefined {
   return undefined;
 }
 
+/**
+ * What Narrator reads for an item: its name, then its state ("running",
+ * "folder, 3 apps"). Widgets add their live content as a description.
+ */
+export function itemAccessibleName(item: DockItem, running: boolean): string {
+  if (item.kind === "app") return running ? `${item.app.name}, running` : item.app.name;
+  if (item.kind === "folder") return `${item.name}, folder, ${item.apps.length} ${item.apps.length === 1 ? "app" : "apps"}`;
+  if (item.kind === "separator") return "Separator";
+  return getWidget(item.widgetId)?.manifest.name ?? "Widget";
+}
+
+/**
+ * Keyboard reordering in edit mode: the neighbour `dir` steps away among the
+ * items that sort together (apps inside the Apps block, everything else on
+ * the bar), as dragging does. Undefined at either end.
+ */
+export function keyboardNeighbour(items: DockItem[], id: string, dir: -1 | 1): DockItem | undefined {
+  const me = items.find((i) => i.instanceId === id);
+  if (!me) return undefined;
+  const group = items.filter((i) => inAppsBlock(i) === inAppsBlock(me));
+  return group[group.indexOf(me) + dir];
+}
+
 /** Stable pseudo-random phase so items don't wiggle in sync. */
 const phase = (id: string) => {
   let h = 0;
@@ -72,7 +96,10 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
   const enterEdit = useUi((u) => u.enterEdit);
   const setUi = useUi((u) => u.set);
   const open = useUi((u) => u.popover?.anchorId === item.instanceId);
-  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
+  const contentId = useId();
+  // dnd-kit's own ARIA attributes are left out: they describe a keyboard
+  // drag that isn't wired up. Keyboard moves are below (Ctrl+arrows).
+  const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({
     id: item.instanceId,
     disabled: !editMode,
   });
@@ -126,26 +153,29 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
     if (useUi.getState().tip?.anchorId === item.instanceId) setUi({ tip: null });
   };
 
-  const onClick = (e: MouseEvent) => {
-    if (swallowClick.current) {
-      swallowClick.current = false;
-      return;
-    }
-    if (useUi.getState().dragging) return;
+  // A widget stack opens the panel of the page it shows.
+  const pageOf = () => (item.kind === "widget" && item.widgetId === "smart-stack" ? useStacks.getState().page[item.instanceId] : undefined);
+  const panelOf = (pageId = pageOf()) => (item.kind === "widget" ? getWidget(pageId ?? item.widgetId)?.manifest.panel : undefined);
+  const name = itemAccessibleName(item, running);
+
+  /** Click, Enter or Space. `ownControl`: the press landed on the widget's own button or field. */
+  const activate = (ownControl: boolean) => {
     if (item.kind === "folder") {
       setUi({ popover: open ? null : { kind: "folder", anchorId: item.instanceId }, tip: null });
       return;
     }
     if (editMode) {
-      if (item.kind === "widget") cycleSize(item.instanceId);
+      if (item.kind === "widget") {
+        cycleSize(item.instanceId);
+        const now = useLayout.getState().items.find((i) => i.instanceId === item.instanceId);
+        if (now) announce(`${name}, ${effectiveSize(now)} size`);
+      }
       return;
     }
-    // A widget stack opens the panel of the page it shows.
-    const pageId = item.kind === "widget" && item.widgetId === "smart-stack" ? useStacks.getState().page[item.instanceId] : undefined;
-    const panel = item.kind === "widget" ? getWidget(pageId ?? item.widgetId)?.manifest.panel : undefined;
+    const pageId = pageOf();
+    const panel = panelOf(pageId);
     // A click on the widget's own controls (play, seek...) stays theirs.
-    const own = (e.target as HTMLElement).closest("button, input, a, [role=slider]");
-    if (item.kind === "widget" && panel && !(own && e.currentTarget.contains(own) && own !== e.currentTarget)) {
+    if (item.kind === "widget" && panel && !ownControl) {
       setUi({ popover: open ? null : { kind: panel, anchorId: item.instanceId, widgetId: pageId }, tip: null });
       return;
     }
@@ -155,8 +185,53 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
     }
   };
 
+  const onClick = (e: MouseEvent<HTMLElement>) => {
+    if (swallowClick.current) {
+      swallowClick.current = false;
+      return;
+    }
+    if (useUi.getState().dragging) return;
+    const own = (e.target as HTMLElement).closest("button, input, a, [role=slider]");
+    activate(!!own && e.currentTarget.contains(own) && own !== e.currentTarget);
+  };
+
+  /**
+   * Keys on the focused item: Enter or Space acts like a click. In edit mode,
+   * Delete removes the item and Ctrl+Left/Right moves it, so the dock can be
+   * arranged without a mouse. Keys from the widget's own controls stay theirs.
+   */
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if ((e.key === "Enter" || e.key === " ") && !e.repeat && item.kind !== "separator") {
+      e.preventDefault();
+      activate(false);
+    } else if (editMode && (e.key === "Delete" || e.key === "Backspace")) {
+      e.preventDefault();
+      // Focus the next item (or the previous one at the end) before this one goes.
+      const bar = e.currentTarget.closest("[role=toolbar]");
+      const all = Array.from(bar?.querySelectorAll<HTMLElement>("[data-dock-key]") ?? []);
+      const at = all.indexOf(e.currentTarget);
+      focusDockItem(all[at + 1] ?? all[at - 1]);
+      remove(item.instanceId);
+      announce(`${name} removed`);
+    } else if (editMode && e.ctrlKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      const dir = e.key === "ArrowLeft" ? -1 : 1;
+      const layout = useLayout.getState();
+      const other = keyboardNeighbour(layout.items, item.instanceId, dir);
+      if (!other) return announce(`${name} is already ${dir < 0 ? "first" : "last"}`);
+      layout.move(item.instanceId, other.instanceId);
+      announce(`${name} moved ${dir < 0 ? "left" : "right"}`);
+      // React moves the node in the DOM, which drops its focus: take it back.
+      requestAnimationFrame(() => focusDockItem(dockItemFor(item.instanceId)));
+    }
+  };
+
   const kindClass = item.kind === "widget" ? s.widget : item.kind === "separator" ? s.separatorItem : s.app;
   const hasSettings = item.kind === "widget" && !!getWidget(item.widgetId)?.manifest.settingsSchema?.length;
+  // Outside edit mode a separator is only a divider: not a stop for the keyboard.
+  const focusable = item.kind !== "separator" || editMode;
+  const opensPanel = item.kind === "folder" || (item.kind === "widget" && !editMode && !!panelOf());
 
   return (
     // Outer node: dnd-kit owns its transform. Inner node: Motion owns width/scale.
@@ -165,7 +240,6 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
       className={s.sortable}
       data-item-id={item.instanceId}
       style={style}
-      {...attributes}
       onPointerDown={onPointerDown}
       onPointerUp={cancelLongPress}
       onPointerMove={onPointerMove}
@@ -175,10 +249,22 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
         hideTip();
       }}
       onPointerEnter={showTip}
-      onKeyDown={listeners?.onKeyDown as KeyboardEventHandler | undefined}
-      role="button"
-      tabIndex={-1}
-      aria-label={label ?? (item.kind === "widget" ? getWidget(item.widgetId)?.manifest.name : "Separator")}
+      onKeyDown={focusable ? onKeyDown : undefined}
+      // Keyboard focus shows the name bubble, as hovering does.
+      onFocus={(e) => e.target === e.currentTarget && showTip()}
+      onBlur={hideTip}
+      {...(focusable
+        ? {
+            role: "button",
+            tabIndex: -1,
+            "data-dock-key": item.instanceId,
+            "aria-label": name,
+            "aria-haspopup": opensPanel ? ("dialog" as const) : undefined,
+            "aria-expanded": opensPanel ? open : undefined,
+            // A widget's live content (temperature, track...) is read after its name.
+            "aria-describedby": item.kind === "widget" && !editMode ? contentId : undefined,
+          }
+        : { role: "separator", "aria-orientation": "vertical" as const })}
     >
       <motion.div
         className={s.slot}
@@ -191,6 +277,7 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
         <motion.div
           className={`${s.item} ${kindClass} ${editMode && wiggle && !isDragging ? s.wiggle : ""}`}
           data-anchor={item.instanceId}
+          id={item.kind === "widget" ? contentId : undefined}
           style={{ width, animationDelay: phase(item.instanceId) }}
           whileTap={editMode || item.kind === "separator" ? undefined : { scale: 0.92 }}
           transition={m.spring}
@@ -214,7 +301,7 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
               <motion.button
                 key="settings"
                 className={s.gear}
-                aria-label="Widget settings"
+                aria-label={`${name} settings`}
                 title="Settings"
                 initial={{ scale: 0, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -236,7 +323,7 @@ export const DockItemView = memo(function DockItemView({ item, running, editMode
               <motion.button
                 key="remove"
                 className={`${s.remove} ${item.kind === "separator" ? s.removeSmall : ""}`}
-                aria-label="Remove from dock"
+                aria-label={`Remove ${name} from dock`}
                 initial={{ scale: 0, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0, opacity: 0 }}

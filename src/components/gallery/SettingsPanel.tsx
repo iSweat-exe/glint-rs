@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { forwardRef, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { forwardRef, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MAGNIFY_DEFAULT, MAGNIFY_MAX, MAGNIFY_MIN } from "../../lib/magnify";
 import { aiUsage, appStats, autostart, claude, glassStats, invoke, isTauri, shell, type AppStats, type ClaudeAccount, type GlassStats } from "../../lib/tauri";
 import { refreshSource } from "../../data/store";
@@ -34,6 +34,7 @@ import g from "./Gallery.module.css";
 import s from "./SettingsPanel.module.css";
 import { getLastCrash, log, logged, openLogsFolder } from "../../lib/log";
 import { useIsDark } from "../../lib/useIsDark";
+import { announce, radioGroupKeys, useDialogFocus } from "../../lib/a11y";
 import { useActiveWallpaperAccent } from "../../lib/wallpaperAccent";
 
 type PageId = "appearance" | "dock" | "general";
@@ -90,7 +91,7 @@ function Segmented<T extends string>({ label, value, options, onChange, id }: { 
   return (
     <div className={s.row}>
       <span>{label}</span>
-      <div className={g.segmented} role="radiogroup" aria-label={label}>
+      <div className={g.segmented} role="radiogroup" aria-label={label} onKeyDown={radioGroupKeys}>
         {options.map(([v, text]) => (
           <button key={v} role="radio" aria-checked={value === v} className={value === v ? g.segOn : undefined} onClick={() => onChange(v)}>
             {value === v && <motion.span layoutId={`settings-seg-${id}`} className={g.segPill} transition={m.spring} />}
@@ -180,7 +181,7 @@ function AppearancePage() {
   return (
     <>
       <Section title="Theme" hint={style === "clear" ? "Clear uses Clear Glass: the desktop refracts through the dock and its panels, which follow the system theme." : "The dock, its panels and Settings all follow it."}>
-        <div className={s.styles} role="radiogroup" aria-label="Theme">
+        <div className={s.styles} role="radiogroup" aria-label="Theme" onKeyDown={radioGroupKeys}>
           {STYLE_ORDER.map((id) => (
             <button
               key={id}
@@ -236,7 +237,7 @@ function AppearancePage() {
           />
           <div className={s.row}>
             <span>Accent color</span>
-            <div className={s.swatches} role="radiogroup" aria-label="Accent color">
+            <div className={s.swatches} role="radiogroup" aria-label="Accent color" onKeyDown={radioGroupKeys}>
               <AnimatePresence initial={false}>
                 {wallpaperAccent && (
                   <motion.button
@@ -434,7 +435,7 @@ function LayoutPresets() {
         )
       }
     >
-      <div className={s.presets} role="radiogroup" aria-label="Default layouts">
+      <div className={s.presets} role="radiogroup" aria-label="Default layouts" onKeyDown={radioGroupKeys}>
         {DOCK_PRESETS.map((p) => (
           <button
             key={p.id}
@@ -899,13 +900,26 @@ export const SettingsPanel = forwardRef<HTMLDivElement>(function SettingsPanel(_
   const go = (p: PageId) => {
     lastPage = p;
     setPage(p);
+    // The new page's heading is out of focus: say which page is showing.
+    announce(`${PAGES.find((x) => x.id === p)?.label ?? ""} page`);
   };
   const View = PAGE_VIEW[page];
   const current = PAGES.find((p) => p.id === page)!;
+  const el = useRef<HTMLDivElement | null>(null);
+  const open = useUi((u) => u.settingsOpen);
+  useDialogFocus(el, { open });
 
   return (
     <motion.div
-      ref={ref}
+      ref={(n) => {
+        el.current = n;
+        if (typeof ref === "function") ref(n);
+        else if (ref) ref.current = n;
+      }}
+      role="dialog"
+      aria-labelledby="settings-title"
+      tabIndex={-1}
+      inert={!open}
       className={s.panel}
       data-shape-radius={radii.dock}
       data-shape-live
@@ -919,7 +933,7 @@ export const SettingsPanel = forwardRef<HTMLDivElement>(function SettingsPanel(_
       <GlassLayer radius={radii.dock} />
 
       <aside className={s.sidebar}>
-        <h1>Settings</h1>
+        <h1 id="settings-title">Settings</h1>
         <nav className={s.nav} aria-label="Settings pages">
           {PAGES.map((p) => (
             <button key={p.id} className={`${s.navItem} ${page === p.id ? s.navOn : ""}`} aria-current={page === p.id ? "page" : undefined} onClick={() => go(p.id)}>

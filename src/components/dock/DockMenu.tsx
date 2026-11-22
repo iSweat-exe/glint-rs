@@ -7,6 +7,7 @@ import { useUi } from "../../store/ui";
 import { GlassLayer } from "./GlassLayer";
 import { useUpdates } from "../../lib/updates";
 import s from "./Menu.module.css";
+import { arrowTarget, useDialogFocus } from "../../lib/a11y";
 
 const RADIUS = 12;
 const EDGE_GAP = 8;
@@ -101,16 +102,26 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
     setLeft(Math.round(Math.max(EDGE_GAP, Math.min(window.innerWidth - w - EDGE_GAP, x - 22))));
   }, [x]);
 
+  // Focus in on open (the first item when opened from the keyboard), back to
+  // the dock item on close.
+  const open = useUi((u) => !!u.menu);
+  useDialogFocus(el, { open });
+  // The highlighted item holds real focus, so Narrator reads it as it moves.
   useEffect(() => {
-    el.current?.focus({ preventScroll: true });
-  }, []);
+    if (active >= 0) el.current?.querySelectorAll<HTMLElement>("[role^=menuitem]")[active]?.focus({ preventScroll: true });
+  }, [active]);
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const at = actionable.findIndex((_, i) => el.current?.querySelectorAll("[role^=menuitem]")[i] === document.activeElement);
+    const to = arrowTarget(e.key, at >= 0 ? at : active, actionable.length, "vertical");
+    if (to !== null) {
       e.preventDefault();
-      const d = e.key === "ArrowDown" ? 1 : -1;
-      setActive((a) => (a < 0 ? (d > 0 ? 0 : actionable.length - 1) : (a + d + actionable.length) % actionable.length));
-    } else if ((e.key === "Enter" || e.key === " ") && active >= 0) {
+      setActive(to);
+    } else if (e.key === "Tab") {
+      // A menu is one stop: Tab closes it, as on Windows.
+      e.preventDefault();
+      close();
+    } else if ((e.key === "Enter" || e.key === " ") && active >= 0 && document.activeElement === el.current) {
       e.preventDefault();
       actionable[active]!.run();
     }
@@ -126,6 +137,7 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
       }}
       className={s.menu}
       role="menu"
+      aria-label="Dock"
       tabIndex={-1}
       data-shape-radius={RADIUS}
       data-shape-live
@@ -150,6 +162,8 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
             role={e.checked === undefined ? "menuitem" : "menuitemradio"}
             aria-checked={e.checked}
             className={`${s.item} ${e.accent ? s.accent : ""} ${active === i ? s.active : ""}`}
+            tabIndex={-1}
+            onFocus={() => setActive(i)}
             onPointerEnter={() => setActive(i)}
             onClick={e.run}
           >
