@@ -107,7 +107,8 @@ function LegalPage() {
             Hosting: <V>{HOST.name}</V>, <V>{HOST.address}</V>, <V>{HOST.contact}</V>.
           </p>
           <p>
-            Glint is not affiliated with Apple Inc. or Microsoft Corporation. Windows is a trademark of Microsoft Corporation. App names and icons shown on this site belong to their
+            Glint is not affiliated with Apple Inc. or Microsoft Corporation. Windows is a trademark of Microsoft Corporation. Glint is compatible with Wallpaper Engine but is
+            not affiliated with or endorsed by its makers; Wallpaper Engine is a trademark of its owner. App names and icons shown on this site belong to their
             owners and illustrate what the dock looks like.
           </p>
         </Section>

@@ -47,7 +47,7 @@ export interface WidgetGroup {
 const G: [string, string[]][] = [
   ["Time & weather", ["Clock & Weather", "Today", "Calendar", "Day timeline", "Day, month & year progress", "Sunrise & sunset", "Weather: hourly, details, forecast"]],
   ["System", ["CPU & RAM", "*Top processes", "Storage & network", "Temperature", "Battery, in five looks", "Brightness, audio & microphone", "Quick toggles & Do Not Disturb", "Tray & notifications"]],
-  ["Media", ["Now Playing, in four sizes", "*Wallpaper gallery", "Screenshot"]],
+  ["Media", ["Now Playing, in four sizes", "*Wallpaper gallery, compatible with Wallpaper Engine", "Screenshot"]],
   ["Focus", ["Notes", "To-dos", "Timer & stopwatch", "Focus timer", "*App usage", "Search & commands", "*Widget stack"]],
   ["AI", ["*Claude Usage", "*Claude Cost", "*Codex Usage", "*AI Limits"]],
   ["Creators & developers", ["*GitHub, in three views", "*YouTube", "*X", "*TikTok", "*Instagram", "*Plausible, Datafast & Dub", "*Search Console", "*Gmail", "*LeetCode"]],

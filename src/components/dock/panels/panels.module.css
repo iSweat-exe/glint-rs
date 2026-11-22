@@ -823,7 +823,8 @@
   .playerRow,
   .transportButton,
   .remove,
-  .textButton {
+  .textButton,
+  .wallpaperControl {
     transition: none;
   }
 }
@@ -872,6 +873,41 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   opacity: 0.85;
+}
+
+.wallpaperControls {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+}
+
+.wallpaperControl {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
+}
+
+.wallpaperControl:hover {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.wallpaperControl:active {
+  transform: scale(0.92);
+}
+
+.wallpaperControl:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--sys-blue) 70%, transparent);
+  outline-offset: 2px;
 }
 
 .wallpaperGrid {

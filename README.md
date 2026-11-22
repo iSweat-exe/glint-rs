@@ -73,6 +73,7 @@ Click the widget to open its panel, then **Manage…** to connect a service and 
 - No account, no analytics, no ads.
 - Your layout and settings stay on your PC (`%APPDATA%\app.glint.dock`).
 - App usage time (for the App Usage widget) is tracked locally only, and only the last 35 days are kept.
+- Compatible with Wallpaper Engine: while it runs, the Wallpaper Gallery reads its settings on your PC to show the current wallpaper. Nothing is sent anywhere.
 - The Clipboard History widget reads the Windows clipboard history (the Win+V list) on your PC only: nothing you copy is sent anywhere or written to the logs. Items you pin in Glint are saved in `%LOCALAPPDATA%\app.glint.dock`, encrypted so that only your Windows account can read them.
 - Update checks go to GitHub.
 - The Smart Home widget only talks to devices on your local network (see above).
@@ -94,3 +95,5 @@ Windows Settings > Apps > Installed apps > Glint > Uninstall. The Windows taskba
 ---
 
 Building Glint from source, adding a widget, or publishing a release: see the [developer guide](docs/DEVELOPMENT.md).
+
+Glint is not affiliated with or endorsed by Apple Inc., Microsoft Corporation or the makers of Wallpaper Engine. Windows is a trademark of Microsoft Corporation; Wallpaper Engine is a trademark of its owner.

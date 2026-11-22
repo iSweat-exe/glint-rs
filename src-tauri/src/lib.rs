@@ -24,6 +24,7 @@ mod shell;
 mod stats;
 mod tray;
 mod updates;
+mod wallpaper_engine;
 mod web;
 mod win;
 
@@ -113,6 +114,9 @@ pub fn run() {
             controls::wallpaper_current,
             controls::wallpaper_gallery,
             controls::wallpaper_apply,
+            wallpaper_engine::wallpaper_engine_current,
+            wallpaper_engine::wallpaper_engine_preview,
+            wallpaper_engine::wallpaper_engine_control,
             accent::wallpaper_accent,
             online::online_fetch,
             home::home_status,

@@ -281,7 +281,23 @@ export const system = {
   gallery: () => invoke<BingPicture[]>("wallpaper_gallery"),
   /** Sets one of them (0 = today) as the desktop picture. */
   applyWallpaper: (idx: number) => invoke<void>("wallpaper_apply", { idx }),
+  /** The Wallpaper Engine wallpaper on the desktop; null when it isn't running. */
+  wallpaperEngine: () => invoke<WallpaperEngine | null>("wallpaper_engine_current"),
+  /** Its preview as a data URL (animated when it is a GIF). */
+  wallpaperEnginePreview: () => invoke<string | null>("wallpaper_engine_preview"),
+  wallpaperEngineControl: (action: "pause" | "play" | "mute" | "unmute") => invoke<void>("wallpaper_engine_control", { action }),
 };
+
+export interface WallpaperEngine {
+  /** Changes with the wallpaper. */
+  id: string;
+  title: string;
+  /** "scene", "video", "web"… or "" when unknown. */
+  kind: string;
+  /** What Glint last asked for: Wallpaper Engine doesn't report it. */
+  paused: boolean;
+  muted: boolean;
+}
 
 export interface BingPicture {
   idx: number;
