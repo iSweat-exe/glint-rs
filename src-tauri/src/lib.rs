@@ -4,6 +4,7 @@ compile_error!("Glint targets Windows only.");
 mod accent;
 mod apps;
 mod autostart;
+mod bluetooth;
 mod config_file;
 mod controls;
 mod diagnostics;
@@ -76,6 +77,7 @@ pub fn run() {
             radios::radios_state,
             radios::radio_set,
             radios::open_settings,
+            bluetooth::bluetooth_devices,
             web::calendar_events,
             providers::ai_usage::ai_usage_set_live,
             web::github_contributions,

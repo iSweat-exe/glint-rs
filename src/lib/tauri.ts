@@ -231,6 +231,28 @@ export const radios = {
   openSettings: (uri: string) => invoke<void>("open_settings", { uri }),
 };
 
+export type BluetoothKind = "headphones" | "speaker" | "mouse" | "keyboard" | "gamepad" | "phone" | "computer" | "watch" | "other";
+
+export interface BluetoothDevice {
+  id: string;
+  name: string;
+  kind: BluetoothKind;
+  connected: boolean;
+  /** 0..100; null when the device reports none, or is not connected. */
+  battery: number | null;
+}
+
+export interface BluetoothState {
+  /** null: no Bluetooth adapter; false: Bluetooth is off. */
+  radio: boolean | null;
+  /** Paired devices, connected first. */
+  devices: BluetoothDevice[];
+}
+
+export const bluetooth = {
+  devices: () => invoke<BluetoothState>("bluetooth_devices"),
+};
+
 export type SystemAction =
   | "show-desktop"
   | "notifications"

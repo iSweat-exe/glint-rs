@@ -75,6 +75,7 @@ describe("catalog + discovered widgets", () => {
       "battery-dots",
       "battery-gauge",
       "battery-ring",
+      "bluetooth-devices",
       "brightness",
       "calendar",
       "claude-cost",
@@ -146,8 +147,8 @@ describe("catalog + discovered widgets", () => {
       "year-progress",
       "youtube",
     ]);
-    // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack and Claude API Cost, which have no placeholder.
-    expect(allWidgets).toHaveLength(112);
+    // 102 catalog entries + AI Limits, the four osu! widgets, Widget Stack, Claude API Cost, Ping and Bluetooth Devices, which have no placeholder.
+    expect(allWidgets).toHaveLength(113);
   });
 
   it("gives every implemented widget at least two sizes", () => {

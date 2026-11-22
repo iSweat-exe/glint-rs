@@ -35,7 +35,7 @@ fn kind(r: &Radio) -> RadioKind {
     r.Kind().unwrap_or(RadioKind::Other)
 }
 
-fn read() -> RadiosState {
+pub(crate) fn read() -> RadiosState {
     let all = radios();
     let of = |k: RadioKind| {
         let mine: Vec<_> = all.iter().filter(|r| kind(r) == k).collect();
