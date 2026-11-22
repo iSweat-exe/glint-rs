@@ -27,6 +27,7 @@ import { useLayout } from "../../store/layout";
 import { useUi } from "../../store/ui";
 import { ACCENT_ORDER as MAC_ACCENTS, dockStyles, motion as m, radii, type BarSize } from "../../styles/tokens";
 import { GlassLayer } from "../dock/GlassLayer";
+import { ConfigSection } from "./ConfigSection";
 import { gpuFailure, gpuStatus, subscribeGpu } from "../../glass/gpu";
 import { GLASS_DEFAULTS, GLASS_RANGES, glassTuningOf, type GlassTuning, TINTED } from "../../glass/settings";
 import g from "./Gallery.module.css";
@@ -869,6 +870,7 @@ function GeneralPage() {
         </div>
       </Section>
       <ClaudeSection />
+      <ConfigSection />
       <UpdatesSection />
       {isTauri && <PerformanceSection />}
       {isTauri && <DiagnosticsSection />}

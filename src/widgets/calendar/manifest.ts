@@ -11,6 +11,6 @@ export const manifest: WidgetManifest = {
   defaultSize: "large",
   panel: "calendar",
   settingsSchema: [
-    { type: "string", key: "urls", shared: "calendar.urls", label: "iCal links (one per line or comma)", default: "", placeholder: "https://calendar.google.com/…/basic.ics" },
+    { type: "string", key: "urls", shared: "calendar.urls", local: true, label: "iCal links (one per line or comma)", default: "", placeholder: "https://calendar.google.com/…/basic.ics" },
   ],
 };

@@ -34,6 +34,11 @@ export interface GridSize {
  */
 interface Shareable {
   shared?: string;
+  /**
+   * The value works like a password (a private calendar link): it stays on
+   * this PC and is left out of exported configurations (store/configFile.ts).
+   */
+  local?: boolean;
 }
 
 export type SettingField =

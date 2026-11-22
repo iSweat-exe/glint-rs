@@ -4,6 +4,7 @@ compile_error!("Glint targets Windows only.");
 mod accent;
 mod apps;
 mod autostart;
+mod config_file;
 mod controls;
 mod diagnostics;
 mod geo;
@@ -83,6 +84,8 @@ pub fn run() {
             secrets::secret_set,
             secrets::secret_has,
             secrets::secret_delete,
+            config_file::config_export,
+            config_file::config_import,
             geo::geo_locate,
             glass::glass_start,
             glass::glass_stop,
