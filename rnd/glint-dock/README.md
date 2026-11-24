@@ -3,8 +3,10 @@
 The Glint dock **without Tauri and without WebView2**: the UI is drawn by
 [GPUI](https://gpui.rs) (Zed's GPU UI framework), the Clear Glass by the
 Tauri app's native renderer, moved into a window of its own. A test, not the
-app: one pill at the bottom of the screen with a clock widget in it, and the
-dock's menus as empty shells.
+app: the Tauri dock's interface, ported as mocks: the bar (apps, sample
+widgets, edit mode), Settings in full, the widget gallery, the launcher, the
+system tray and the widgets' panels, over a backend whose services return
+sample data until they are ported.
 
 ## Run it (Windows)
 
@@ -47,6 +49,32 @@ Switches (environment variables):
 | `GLINT_GLASS_GPU=0` | frames through the CPU instead of shared GPU textures |
 | `GLINT_GLASS_FPS=30` | capture rate cap (0 = every refresh; default 60) |
 | `GLINT_GLASS_DEBUG=1` | tints the pixels the glass draws magenta |
+| `GLINT_DOCK_OPEN=…` | a menu open at launch: `settings`, `settings/dock`, `settings/general`, `gallery`, `launcher`, `tray`, `menu`, `panel:<kind>` (calendar, screen-time, media, clock, weather, system, osu, ai, wallpaper, audio, clipboard, home, posthog) |
+| `GLINT_DOCK_EDIT=1` | the edit mode at launch |
+
+## Where things are
+
+| | |
+|---|---|
+| `src/bar.rs` | what the bar shows: wallpaper, apps, separator, the sample widgets, the tray chevron |
+| `src/dock.rs` | the bar's place, hover, clicks, edit mode, menus, settings applied |
+| `src/menus.rs` | each menu's place, size and motion; the right-click menu |
+| `src/panels/` | what menus show: `settings.rs`, `gallery.rs`, `launcher.rs`, `tray.rs`, and one file per widget panel |
+| `src/ui/` | the theme (dark, white, Clear) and the controls (toggle, segmented, slider, rows, sections...) |
+| `src/backend/` | one module per Tauri service (`src-tauri/src`); mocks with a `TODO(port)` naming the file to port. `settings.rs` is real: saved to `%APPDATA%\Glint\rnd-dock.json` |
+| `src/catalog.rs` | the 81 widgets of the gallery, their category, panel and default size |
+| `assets/icons` | the Tauri app's inline SVG icons, as files (embedded by `build.rs`, served by `src/assets.rs`) |
+| `assets/fonts` | Inter (static weights made from the Tauri app's Inter Variable; SIL OFL, `LICENSE-Inter.txt`) |
+| `src/strings.rs` | English and French (German, Spanish, Italian fall back to English) |
+
+Apps are real (`backend/apps.rs`, ported): the first-run pins, Start's
+apps, the running ones (dots), their shell icons, launching or focusing
+them. Metrics and colours follow the Tauri app's CSS and `tokens.ts`.
+
+What Settings changes now: the glass's look and frame rate, the theme and
+accent, the language. The rest is saved and handed to the backend's mocks
+(taskbar, reserve space, startup...). The bar's size and position are saved
+but not applied yet.
 
 ## How it is put together
 
@@ -131,9 +159,9 @@ also compiles both HLSL shaders and checks the uniform layout.
 
 ## Not done here
 
-Everything else the Tauri dock does: what is inside the menus (search, tray
-icons, panels' figures, the menu's actions but Quit), apps, the taskbar
-takeover, the app bar, dodging windows, settings, other widgets, multiple
-screens. Menus do not take the keyboard yet (the dock never takes the focus,
+The services behind the interface (every `TODO(port)` in `src/backend`),
+the widgets themselves (the bar shows mocks), drag and drop
+in the edit mode, saving the layout, the taskbar takeover, the app bar,
+dodging windows, multiple screens. Menus do not take the keyboard yet (the dock never takes the focus,
 so no typing in the launcher and no Escape). The
 Tauri app in `src-tauri/` is untouched.

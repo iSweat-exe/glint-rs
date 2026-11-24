@@ -43,13 +43,12 @@ pub fn displacement_profile(
         .collect()
 }
 
-/// The designed glass (tokens.ts `clearGlass`, settings.ts `GLASS_DEFAULTS`).
+/// The designed glass (tokens.ts `clearGlass`). What the settings' sliders
+/// change (dispersion, blur, rim light) starts from `settings::Glass`'s
+/// defaults (settings.ts `GLASS_DEFAULTS`); refraction scales this one.
 pub struct Design {
     pub bezel: f32,
     pub refraction: f32,
-    pub dispersion: f32,
-    pub blur: f32,
-    pub specular_opacity: f32,
     pub specular_saturation: f32,
     pub light_angle: f32,
     pub profile: Vec<f32>,
@@ -59,9 +58,6 @@ pub fn clear_glass() -> Design {
     Design {
         bezel: 20.0,
         refraction: 1.0,
-        dispersion: 0.06,
-        blur: 0.0,
-        specular_opacity: 0.4,
         specular_saturation: 7.0,
         light_angle: std::f32::consts::PI / 3.0,
         profile: displacement_profile(14.0, 70.0, convex_squircle, 1.5, 128),

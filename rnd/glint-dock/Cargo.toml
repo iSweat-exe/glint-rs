@@ -16,6 +16,10 @@ env_logger = "0.11"
 log = "0.4"
 parking_lot = "0.12"
 raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Same major as GPUI's: app icons become its `RenderImage` frames.
+image = { version = "0.25", default-features = false }
 
 # Same major as GPUI's, so there is one `windows` crate in the build.
 [target.'cfg(windows)'.dependencies.windows]
@@ -44,6 +48,12 @@ features = [
   "Win32_System_WinRT_Direct3D11",
   "Win32_System_WinRT_Graphics_Capture",
   "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_Com",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
   "Win32_UI_WindowsAndMessaging",
 ]
 

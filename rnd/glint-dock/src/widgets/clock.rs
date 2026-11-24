@@ -1,108 +1,102 @@
-//! Clock widget: time and date in the user's own format (Windows locale),
-//! refreshed on the minute.
+//! The Today widget (widgets/today, large): the weekday and the date, a
+//! hairline, the time and the weather; refreshed on the minute. Its colours
+//! come from the bar (the text colour is inherited).
 
 use std::time::Duration;
 
 use gpui::{
     Context, FontWeight, IntoElement, ParentElement, Render, Role, SharedString, Styled, Task,
-    Window, div, prelude::*, px, rgb,
+    Window, div, prelude::*, px, relative, rgb,
 };
-use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
-use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::core::{PCWSTR, w};
+
+use crate::backend::weather;
+use crate::panels::local_now;
+use crate::strings::t;
+use crate::ui;
 
 pub struct Clock {
-    time: SharedString,
-    date: SharedString,
     _tick: Task<()>,
 }
 
 impl Clock {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let (time, date, wait) = now();
         let tick = cx.spawn(async move |this, cx| {
-            let mut wait = wait;
             loop {
+                let (.., minute) = local_now();
+                let _ = minute;
+                let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+                let into = Duration::from_millis(st.wSecond as u64 * 1000 + st.wMilliseconds as u64);
+                let wait = Duration::from_secs(60).saturating_sub(into) + Duration::from_millis(20);
                 cx.background_executor().timer(wait).await;
-                let (time, date, next) = now();
-                wait = next;
-                let alive = this.update(cx, |clock, cx| {
-                    if clock.time != time || clock.date != date {
-                        (clock.time, clock.date) = (time, date);
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
                     break;
                 }
             }
         });
-        Self {
-            time,
-            date,
-            _tick: tick,
-        }
+        Self { _tick: tick }
     }
 }
 
 impl Render for Clock {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let (_, mo, d, wd, h, mi) = local_now();
+        let c = &t().common;
+        let weekday = c.weekdays_long[wd as usize].to_uppercase();
+        let month: String = c.months[mo as usize - 1].chars().take(3).collect();
+        let f = weather::forecast(None);
+        let time = format!("{h:02}:{mi:02}");
         div()
-            .id("clock")
+            .id("today")
             .role(Role::Label)
-            .aria_label(SharedString::from(format!("{} {}", self.time, self.date)))
+            .aria_label(SharedString::from(format!("{weekday} {d} {month} {time}")))
+            .size_full()
+            .px(px(16.0))
             .flex()
-            .flex_col()
-            .items_end()
-            .gap(px(1.0))
+            .items_center()
             .child(
                 div()
-                    .text_size(px(15.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0xffffff))
-                    .child(self.time.clone()),
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xff4245))
+                            .child(weekday),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(19.0))
+                            .font_weight(FontWeight::BOLD)
+                            .line_height(relative(1.1))
+                            .child(format!("{month} {d}")),
+                    ),
             )
+            .child(div().mx(px(14.0)).w(px(1.0)).h(relative(0.66)).bg(gpui::hsla(0.0, 0.0, 0.5, 0.35)))
             .child(
                 div()
-                    .text_size(px(11.0))
-                    .text_color(gpui::hsla(0.0, 0.0, 1.0, 0.72))
-                    .child(self.date.clone()),
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .child(
+                        div()
+                            .text_size(px(17.0))
+                            .font_weight(FontWeight::BOLD)
+                            .child(time),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.0))
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .opacity(0.65)
+                            .child(ui::picture(f.sky.icon(), 14.0))
+                            .child(format!("{:.0}°", f.temp)),
+                    ),
             )
     }
-}
-
-/// Time and date formatted now, and how long until the next minute.
-fn now() -> (SharedString, SharedString, Duration) {
-    let st = unsafe { GetLocalTime() };
-    let time = format_with(|buf| unsafe {
-        GetTimeFormatEx(
-            PCWSTR::null(),
-            TIME_NOSECONDS,
-            Some(&st),
-            PCWSTR::null(),
-            Some(buf),
-        )
-    });
-    let date = format_with(|buf| unsafe {
-        GetDateFormatEx(
-            PCWSTR::null(),
-            Default::default(),
-            Some(&st),
-            w!("ddd d MMM"),
-            Some(buf),
-            PCWSTR::null(),
-        )
-    });
-    let into_minute = Duration::from_millis(st.wSecond as u64 * 1000 + st.wMilliseconds as u64);
-    let wait = Duration::from_secs(60).saturating_sub(into_minute) + Duration::from_millis(20);
-    (time.into(), date.into(), wait)
-}
-
-fn format_with(f: impl FnOnce(&mut [u16]) -> i32) -> String {
-    let mut buf = [0u16; 64];
-    let n = f(&mut buf);
-    if n <= 0 {
-        return String::new();
-    }
-    String::from_utf16_lossy(&buf[..(n as usize).saturating_sub(1)])
 }

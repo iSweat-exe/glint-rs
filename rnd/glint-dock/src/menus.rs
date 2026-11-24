@@ -1,8 +1,9 @@
-//! The dock's menus, as shells: the right-click menu, the popovers that open
-//! above a dock item (the system tray, a widget's panel) and the launcher.
-//! Their places, sizes, corners and motion follow the Tauri dock
-//! (DockMenu.tsx, DockPopover.tsx, Launcher.tsx); their content is not
-//! ported yet (a title and a placeholder line).
+//! The dock's menus: the right-click menu, the popovers that open above a
+//! dock item (the system tray, a widget's panel), the launcher, Settings and
+//! the widget gallery. Their places, sizes, corners and motion follow the
+//! Tauri dock (DockMenu.tsx, DockPopover.tsx, Launcher.tsx,
+//! SettingsPanel.tsx, Gallery.tsx); what is inside each (but the right-click
+//! menu) is a view of `panels`.
 //!
 //! Each open menu is a `Shape` (where it rests) and a `Grow` (how it opens
 //! and closes): the dock draws it from them, and hands both to the glass,
@@ -11,8 +12,8 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, StatefulInteractiveElement, Styled, div, hsla, px, rgb,
+    AnyElement, AnyView, Context, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 
 use gpui::prelude::FluentBuilder as _;
@@ -20,10 +21,12 @@ use gpui::prelude::FluentBuilder as _;
 use crate::dock::{Dock, Hover};
 use crate::glass::native;
 use crate::paint;
+use crate::panels::PanelKind;
 use crate::slide::{
     CLOSE, CLOSE_TIME, Grow, LINEAR, MENU_IN, MENU_OUT, OPEN, OPEN_TIME, Shape, Slide,
 };
-use crate::strings::t;
+use crate::strings::{fmt, t};
+use crate::ui::Theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -33,18 +36,56 @@ pub enum Kind {
     Launcher,
     /// The system tray grid, above its button.
     Tray,
-    /// A widget's large panel (here the clock's), above the widget.
-    Clock,
+    /// A widget's large panel, above the widget (the clock's), or above the
+    /// dock's middle (opened from the gallery).
+    Panel(PanelKind),
+    /// Settings, above the dock's middle.
+    Settings,
+    /// The widget gallery, above the dock's middle.
+    Gallery,
 }
 
 impl Kind {
+    /// `GLINT_DOCK_OPEN`'s value: `settings[/page]`, `gallery`, `launcher`,
+    /// `tray`, `menu`, `panel:<kind>` (calendar, screen-time, media, clock,
+    /// weather, system, osu, ai, wallpaper, audio, clipboard, home, posthog).
+    pub fn parse(s: &str) -> Option<Kind> {
+        use PanelKind as P;
+        let s = s.trim().to_ascii_lowercase();
+        Some(match s.split('/').next()? {
+            "settings" => Kind::Settings,
+            "gallery" => Kind::Gallery,
+            "launcher" => Kind::Launcher,
+            "tray" => Kind::Tray,
+            "menu" => Kind::Context,
+            p => Kind::Panel(match p.strip_prefix("panel:")? {
+                "calendar" => P::Calendar,
+                "screen-time" => P::ScreenTime,
+                "media" => P::Media,
+                "clock" => P::Clock,
+                "weather" => P::Weather,
+                "system" => P::System,
+                "osu" => P::Osu,
+                "ai" => P::Ai,
+                "wallpaper" => P::Wallpaper,
+                "audio" => P::Audio,
+                "clipboard" => P::Clipboard,
+                "home" => P::Home,
+                "posthog" => P::PostHog,
+                _ => return None,
+            }),
+        })
+    }
+
     pub fn title(self) -> &'static str {
         let t = t();
         match self {
             Kind::Context => t.dock,
             Kind::Launcher => t.launcher,
             Kind::Tray => t.system_tray,
-            Kind::Clock => t.clock,
+            Kind::Panel(k) => k.title(),
+            Kind::Settings => t.s.title,
+            Kind::Gallery => t.gallery.title,
         }
     }
 }
@@ -66,38 +107,85 @@ const ORIGIN_SCALE: f32 = 0.35;
 const NUDGE: f32 = 10.0;
 /// Launcher.module.css: 600 px wide, 22 % down the screen.
 const LAUNCHER_W: f32 = 600.0;
-const LAUNCHER_R: f32 = 26.0;
+const LAUNCHER_R: f32 = 34.0;
+/// Settings and the gallery (their Tauri design sizes, made to fit).
+const SETTINGS_SIZE: (f32, f32) = (720.0, 480.0);
+const GALLERY_SIZE: (f32, f32) = (1340.0, 772.0);
 
 pub struct Menu {
     pub kind: Kind,
     /// Where it rests, open.
     pub shape: Shape,
     pub grow: Grow,
+    /// What it shows (all but the right-click menu).
+    pub view: Option<AnyView>,
 }
 
-/// The menu entries: (label, quits). Everything but Quit belongs to parts
-/// of Glint not ported yet; they close the menu and say so in the log.
-fn entries() -> [Option<(&'static str, bool)>; 5] {
-    let t = t();
-    [
-        Some((t.add_widgets, false)),
-        Some((t.edit_dock, false)),
-        Some((t.settings, false)),
+/// What a right-click menu entry does (DockMenu.tsx).
+#[derive(Clone, Debug)]
+enum Entry {
+    /// Only when an update was found.
+    Update(String),
+    /// Only in the edit mode.
+    InsertSeparator,
+    AddWidgets,
+    EditDock,
+    Settings,
+    Quit,
+}
+
+/// The menu's entries, `None` for a separator.
+fn entries(editing: bool) -> Vec<Option<Entry>> {
+    let mut v = Vec::new();
+    if editing {
+        v.push(Some(Entry::InsertSeparator));
+        v.push(None);
+    }
+    if let Some(version) = crate::backend::updates::available() {
+        v.push(Some(Entry::Update(version)));
+        v.push(None);
+    }
+    v.extend([
+        Some(Entry::AddWidgets),
+        Some(Entry::EditDock),
+        Some(Entry::Settings),
         None,
-        Some((t.quit, true)),
-    ]
+        Some(Entry::Quit),
+    ]);
+    v
+}
+
+impl Entry {
+    fn label(&self) -> SharedString {
+        let t = t();
+        match self {
+            Entry::Update(v) => fmt(t.update_to, &[v]).into(),
+            Entry::InsertSeparator => t.insert_separator.into(),
+            Entry::AddWidgets => t.add_widgets.into(),
+            Entry::EditDock => t.edit_dock.into(),
+            Entry::Settings => t.settings.into(),
+            Entry::Quit => t.quit.into(),
+        }
+    }
 }
 
 impl Menu {
     /// `anchor`: the dock item's centre x (popovers), or the cursor's x (the
     /// right-click menu). `area`: the dock window's size. `pill_top`: where
     /// the pill starts (menus open above it).
-    pub fn open(kind: Kind, anchor: f32, area: (f32, f32), pill_top: f32, now: Instant) -> Self {
+    pub fn open(
+        kind: Kind,
+        anchor: f32,
+        area: (f32, f32),
+        pill_top: f32,
+        editing: bool,
+        now: Instant,
+    ) -> Self {
         let (aw, ah) = area;
         match kind {
             Kind::Context => {
-                let rows = entries().iter().filter(|e| e.is_some()).count() as f32;
-                let seps = entries().iter().filter(|e| e.is_none()).count() as f32;
+                let rows = entries(editing).iter().filter(|e| e.is_some()).count() as f32;
+                let seps = entries(editing).iter().filter(|e| e.is_none()).count() as f32;
                 let h = 2.0 * MENU_PAD + rows * ROW + seps * SEPARATOR;
                 let x = (anchor - 22.0).clamp(MENU_EDGE, (aw - MENU_W - MENU_EDGE).max(MENU_EDGE));
                 let shape = Shape {
@@ -110,13 +198,23 @@ impl Menu {
                 };
                 // macOS menus appear at once (60 ms) and fade out.
                 let grow = Grow::fade(Slide::new(0.0, 1.0, now, MENU_IN, LINEAR));
-                Self { kind, shape, grow }
+                Self {
+                    kind,
+                    shape,
+                    grow,
+                    view: None,
+                }
             }
-            Kind::Tray | Kind::Clock => {
+            Kind::Tray | Kind::Panel(_) | Kind::Settings | Kind::Gallery => {
                 let (w, h, r) = match kind {
-                    Kind::Tray => (232.0, 132.0, CARD_R),
-                    _ => (360.0, 320.0, PANEL_R),
+                    Kind::Tray => (232.0, 128.0, CARD_R),
+                    Kind::Panel(k) => (k.size().0, k.size().1, PANEL_R),
+                    Kind::Settings => (SETTINGS_SIZE.0, SETTINGS_SIZE.1, PANEL_R),
+                    _ => (GALLERY_SIZE.0, GALLERY_SIZE.1, PANEL_R),
                 };
+                // Never larger than the room above the dock.
+                let w = w.min(aw - 2.0 * POPOVER_EDGE);
+                let h = h.min(pill_top - 10.0 - POPOVER_EDGE);
                 let x = (anchor - w / 2.0)
                     .clamp(POPOVER_EDGE, (aw - w - POPOVER_EDGE).max(POPOVER_EDGE));
                 let y = pill_top - 10.0 - h;
@@ -136,11 +234,16 @@ impl Menu {
                     from_scale: ORIGIN_SCALE,
                     nudge: NUDGE,
                 };
-                Self { kind, shape, grow }
+                Self {
+                    kind,
+                    shape,
+                    grow,
+                    view: None,
+                }
             }
             Kind::Launcher => {
                 let w = LAUNCHER_W.min(aw - 32.0);
-                let h = 176.0;
+                let h = crate::panels::launcher::Launcher::height().min(ah * 0.7);
                 let (x, y) = ((aw - w) / 2.0, (ah * 0.22).round());
                 let shape = Shape {
                     x,
@@ -156,7 +259,12 @@ impl Menu {
                     from_scale: 0.92,
                     nudge: -8.0,
                 };
-                Self { kind, shape, grow }
+                Self {
+                    kind,
+                    shape,
+                    grow,
+                    view: None,
+                }
             }
         }
     }
@@ -198,8 +306,9 @@ impl Menu {
         &self,
         index: usize,
         at: Instant,
-        glass: bool,
+        th: &Theme,
         hovered: Option<Hover>,
+        editing: bool,
         cx: &mut Context<Dock>,
     ) -> AnyElement {
         let s = self.grow.apply(self.shape, at);
@@ -215,9 +324,9 @@ impl Menu {
             .h(px(s.h))
             .overflow_hidden()
             .opacity(s.opacity)
-            .child(paint::continuous(s.r, tint(glass), Some(STROKE)))
-            .font_family("Segoe UI")
-            .text_color(rgb(0xffffff))
+            .child(paint::continuous(s.r, th.tint, Some(th.stroke)))
+            .font_family(crate::ui::FONT)
+            .text_color(th.fg)
             // Clicks inside a menu stay there (nothing under it reacts).
             .occlude()
             .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation());
@@ -242,39 +351,13 @@ impl Menu {
                         .p(px(MENU_PAD))
                         .flex()
                         .flex_col()
-                        .children(context_items(hovered, cx)),
+                        .children(context_items(hovered, editing, th, cx)),
                 )
                 .into_any_element(),
-            Kind::Launcher => card
+            _ => card
                 .role(Role::Dialog)
                 .aria_label(self.kind.title())
-                .child(
-                    inner
-                        .p(px(8.0))
-                        .flex()
-                        .flex_col()
-                        .child(search_field())
-                        .child(placeholder()),
-                )
-                .into_any_element(),
-            Kind::Tray | Kind::Clock => card
-                .role(Role::Dialog)
-                .aria_label(self.kind.title())
-                .child(
-                    inner
-                        .p(px(14.0))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(self.kind.title()),
-                        )
-                        .child(placeholder()),
-                )
+                .child(inner.children(self.view.clone()))
                 .into_any_element(),
         }
     }
@@ -288,28 +371,13 @@ pub const SHADOW: native::Shadow = native::Shadow {
     alpha: 0.2,
 };
 
-/// The hairline around the dock and its menus (tokens.ts, dark Clear stroke).
-pub const STROKE: gpui::Hsla = gpui::Hsla {
-    h: 0.0,
-    s: 0.0,
-    l: 1.0,
-    a: 0.18,
-};
-
-/// Over the glass: the Clear tint (tokens.ts, dark). Without glass: a pane.
-pub fn tint(glass: bool) -> gpui::Hsla {
-    if glass {
-        hsla(0.0, 0.0, 0.0, 0.16)
-    } else {
-        hsla(240.0 / 360.0, 0.08, 0.13, 0.96)
-    }
-}
-
-/// Selection colour of menu rows (the accent).
-const ACCENT: u32 = 0x0a84ff;
-
-fn context_items(hovered: Option<Hover>, cx: &mut Context<Dock>) -> Vec<AnyElement> {
-    entries()
+fn context_items(
+    hovered: Option<Hover>,
+    editing: bool,
+    th: &Theme,
+    cx: &mut Context<Dock>,
+) -> Vec<AnyElement> {
+    entries(editing)
         .into_iter()
         .enumerate()
         .map(|(i, e)| match e {
@@ -318,66 +386,45 @@ fn context_items(hovered: Option<Hover>, cx: &mut Context<Dock>) -> Vec<AnyEleme
                 .flex()
                 .items_center()
                 .px(px(10.0))
-                .child(div().h(px(1.0)).w_full().bg(hsla(0.0, 0.0, 1.0, 0.16)))
+                .child(div().h(px(1.0)).w_full().bg(th.separator))
                 .into_any_element(),
-            Some((label, quits)) => div()
-                .id(("menu-item", i))
-                .role(Role::MenuItem)
-                .aria_label(SharedString::from(label))
-                .h(px(ROW))
-                .pl(px(22.0))
-                .pr(px(10.0))
-                .relative()
-                .flex()
-                .items_center()
-                .text_size(px(13.0))
-                .when(hovered == Some(Hover::MenuRow(i)), |d| {
-                    d.child(paint::continuous(7.0, rgb(ACCENT).into(), None))
-                })
-                .on_hover(cx.listener(move |dock, on: &bool, _, cx| {
-                    dock.set_hover(Hover::MenuRow(i), *on, cx)
-                }))
-                .child(label)
-                .on_click(cx.listener(move |dock, _, window, cx| {
-                    if quits {
-                        cx.quit();
-                    } else {
-                        log::info!("menu: \"{label}\" is not in the R&D dock yet");
-                        dock.close_menus(window, cx);
-                    }
-                }))
-                .into_any_element(),
+            Some(entry) => {
+                let label = entry.label();
+                let accent = matches!(entry, Entry::Update(_));
+                let on = hovered == Some(Hover::MenuRow(i));
+                div()
+                    .id(("menu-item", i))
+                    .role(Role::MenuItem)
+                    .aria_label(label.clone())
+                    .h(px(ROW))
+                    .pl(px(22.0))
+                    .pr(px(10.0))
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .text_size(px(13.0))
+                    .when(accent && !on, |d| d.text_color(th.accent))
+                    .when(on, |d| {
+                        d.text_color(gpui::white())
+                            .child(paint::continuous(7.0, th.accent, None))
+                    })
+                    .on_hover(cx.listener(move |dock, on: &bool, _, cx| {
+                        dock.set_hover(Hover::MenuRow(i), *on, cx)
+                    }))
+                    .child(label)
+                    .on_click(cx.listener(move |dock, _, window, cx| match &entry {
+                        Entry::Quit => cx.quit(),
+                        Entry::Settings => dock.open(Kind::Settings, window, cx),
+                        Entry::AddWidgets => dock.open(Kind::Gallery, window, cx),
+                        Entry::Update(_) => {
+                            crate::backend::updates::install();
+                            dock.close_menus(cx);
+                        }
+                        Entry::EditDock => dock.set_editing(!dock.editing, cx),
+                        Entry::InsertSeparator => dock.insert_separator(cx),
+                    }))
+                    .into_any_element()
+            }
         })
         .collect()
-}
-
-/// The launcher's search field, as drawn (typing is not ported).
-fn search_field() -> impl IntoElement {
-    div()
-        .h(px(48.0))
-        .px(px(12.0))
-        .flex()
-        .items_center()
-        .gap(px(10.0))
-        .child(
-            div()
-                .font_family("Segoe MDL2 Assets")
-                .text_size(px(16.0))
-                .text_color(hsla(0.0, 0.0, 1.0, 0.75))
-                .child("\u{E721}"),
-        )
-        .child(
-            div()
-                .text_size(px(21.0))
-                .text_color(hsla(0.0, 0.0, 1.0, 0.5))
-                .child(t().search),
-        )
-}
-
-fn placeholder() -> impl IntoElement {
-    div()
-        .px(px(6.0))
-        .text_size(px(12.0))
-        .text_color(hsla(0.0, 0.0, 1.0, 0.6))
-        .child(t().coming)
 }
