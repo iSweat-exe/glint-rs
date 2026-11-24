@@ -7,8 +7,8 @@
 //! on a normal quit.
 
 use serde::Serialize;
-use tauri::ipc::Channel;
 use tauri::AppHandle;
+use tauri::ipc::Channel;
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::shell;
@@ -41,7 +41,12 @@ fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
 pub async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     let current = app.package_info().version.to_string();
     let found = updater(&app)?.check().await.map_err(|e| e.to_string())?;
-    Ok(found.map(|u| UpdateInfo { version: u.version.clone(), current, notes: u.body.clone(), date: u.date.map(|d| d.to_string()) }))
+    Ok(found.map(|u| UpdateInfo {
+        version: u.version.clone(),
+        current,
+        notes: u.body.clone(),
+        date: u.date.map(|d| d.to_string()),
+    }))
 }
 
 /// Downloads, verifies and installs the latest version, then the installer

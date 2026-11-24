@@ -8,7 +8,7 @@
 //! answers 401. Each is reported as its own flag so the widget can say exactly
 //! which setting to change instead of showing an error.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::{enc, key, request};
 
@@ -24,7 +24,11 @@ const MAX_FRIENDS: usize = 500;
 /// A SteamID64: 17 digits, all of them in the 7656119… individual range.
 /// A profile link (`steamcommunity.com/profiles/<id>`) is accepted too.
 pub(super) fn steam_id(p: &Value) -> Result<String, String> {
-    let raw = p.get("id").and_then(Value::as_str).map(str::trim).unwrap_or("");
+    let raw = p
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
     let id = raw.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     if id.len() == 17 && id.starts_with("7656119") && id.chars().all(|c| c.is_ascii_digit()) {
         Ok(id.to_string())
@@ -43,17 +47,31 @@ pub(super) fn fetch(p: &Value) -> Result<Value, String> {
     let me = me.into_iter().next().ok_or("SteamID not found")?;
     let public = me["communityvisibilitystate"].as_i64() == Some(3);
 
-    let recent = request("GET", &format!("{API}/IPlayerService/GetRecentlyPlayedGames/v1/?key={k}&steamid={id}&count=10"), &[], None)?;
+    let recent = request(
+        "GET",
+        &format!("{API}/IPlayerService/GetRecentlyPlayedGames/v1/?key={k}&steamid={id}&count=10"),
+        &[],
+        None,
+    )?;
     let games = games(&recent["response"]);
 
-    let friends = match request("GET", &format!("{API}/ISteamUser/GetFriendList/v1/?key={k}&steamid={id}&relationship=friend"), &[], None) {
+    let friends = match request(
+        "GET",
+        &format!("{API}/ISteamUser/GetFriendList/v1/?key={k}&steamid={id}&relationship=friend"),
+        &[],
+        None,
+    ) {
         Ok(list) => {
             let ids: Vec<String> = list["friendslist"]["friends"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|f| f["steamid"].as_str())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|f| f["steamid"].as_str())
                         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
                         .map(String::from)
-                        .take(MAX_FRIENDS).collect())
+                        .take(MAX_FRIENDS)
+                        .collect()
+                })
                 .unwrap_or_default();
             let mut all = Vec::with_capacity(ids.len());
             for chunk in ids.chunks(SUMMARY_BATCH) {
@@ -76,9 +94,15 @@ pub(super) fn fetch(p: &Value) -> Result<Value, String> {
 }
 
 fn summaries(k: &str, ids: &[String]) -> Result<Vec<Value>, String> {
-    let url = format!("{API}/ISteamUser/GetPlayerSummaries/v2/?key={k}&steamids={}", ids.join(","));
+    let url = format!(
+        "{API}/ISteamUser/GetPlayerSummaries/v2/?key={k}&steamids={}",
+        ids.join(",")
+    );
     let answer = request("GET", &url, &[], None)?;
-    Ok(answer["response"]["players"].as_array().cloned().unwrap_or_default())
+    Ok(answer["response"]["players"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default())
 }
 
 /// The fields the widget shows. `state` is Steam's personastate: 0 offline,
@@ -96,14 +120,25 @@ fn player(p: &Value) -> Value {
 
 /// Online friends, in game first, then online, then away; by name within each.
 fn online_friends(all: &[Value]) -> Vec<Value> {
-    let rank = |p: &Value| match (p["gameextrainfo"].is_string(), p["personastate"].as_i64().unwrap_or(0)) {
+    let rank = |p: &Value| match (
+        p["gameextrainfo"].is_string(),
+        p["personastate"].as_i64().unwrap_or(0),
+    ) {
         (true, _) => 0,
         (_, 1 | 5 | 6) => 1,
         (_, 2) => 2,
         _ => 3,
     };
-    let mut on: Vec<&Value> = all.iter().filter(|p| p["personastate"].as_i64().unwrap_or(0) > 0).collect();
-    on.sort_by_cached_key(|p| (rank(p), p["personaname"].as_str().unwrap_or("").to_lowercase()));
+    let mut on: Vec<&Value> = all
+        .iter()
+        .filter(|p| p["personastate"].as_i64().unwrap_or(0) > 0)
+        .collect();
+    on.sort_by_cached_key(|p| {
+        (
+            rank(p),
+            p["personaname"].as_str().unwrap_or("").to_lowercase(),
+        )
+    });
     on.into_iter().map(player).collect()
 }
 
@@ -114,7 +149,10 @@ fn games(response: &Value) -> Value {
     if response.get("total_count").is_none() {
         return Value::Null;
     }
-    let list = response["games"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let list = response["games"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     Value::Array(
         list.iter()
             .filter_map(|g| {
@@ -144,8 +182,19 @@ mod tests {
     fn accepts_ids_and_profile_links() {
         let id = "76561197960287930";
         assert_eq!(steam_id(&json!({ "id": id })).unwrap(), id);
-        assert_eq!(steam_id(&json!({ "id": format!(" https://steamcommunity.com/profiles/{id}/ ") })).unwrap(), id);
-        for bad in ["", "gabelogannewell", "7656119796028793", "12345678901234567", "7656119796028793x", "76561197960287930&key=x"] {
+        assert_eq!(
+            steam_id(&json!({ "id": format!(" https://steamcommunity.com/profiles/{id}/ ") }))
+                .unwrap(),
+            id
+        );
+        for bad in [
+            "",
+            "gabelogannewell",
+            "7656119796028793",
+            "12345678901234567",
+            "7656119796028793x",
+            "76561197960287930&key=x",
+        ] {
             assert!(steam_id(&json!({ "id": bad })).is_err(), "{bad}");
         }
         assert!(steam_id(&json!({})).is_err());
@@ -159,7 +208,10 @@ mod tests {
             { "appid": 620, "name": "Portal 2", "playtime_2weeks": 90, "playtime_forever": 1200, "img_icon_url": "2e478fc6874d06ae5baf0d147f6f21203291aa02" },
             { "appid": 10, "name": "No icon", "img_icon_url": "../../evil" },
         ] }));
-        assert_eq!(g[0]["icon"], "https://media.steampowered.com/steamcommunity/public/images/apps/620/2e478fc6874d06ae5baf0d147f6f21203291aa02.jpg");
+        assert_eq!(
+            g[0]["icon"],
+            "https://media.steampowered.com/steamcommunity/public/images/apps/620/2e478fc6874d06ae5baf0d147f6f21203291aa02.jpg"
+        );
         assert_eq!(g[0]["minutes_2weeks"], 90);
         assert_eq!(g[1]["icon"], Value::Null);
     }
@@ -173,7 +225,10 @@ mod tests {
             json!({ "steamid": "4", "personaname": "Bob", "personastate": 1, "gameextrainfo": "Portal 2", "gameid": "620" }),
             json!({ "steamid": "5", "personaname": "amy", "personastate": 6 }),
         ];
-        let names: Vec<_> = online_friends(&all).iter().map(|p| p["name"].as_str().unwrap().to_string()).collect();
+        let names: Vec<_> = online_friends(&all)
+            .iter()
+            .map(|p| p["name"].as_str().unwrap().to_string())
+            .collect();
         assert_eq!(names, ["Bob", "amy", "zed", "away"]);
         assert_eq!(online_friends(&all)[0]["appid"], 620);
     }

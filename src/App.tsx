@@ -174,7 +174,8 @@ function useAppEffects() {
     const off = win.onFocusChanged(({ payload: focused }) => {
       if (focused) focusedOnce = true;
       // Click anywhere outside the dock, gallery or popover: close them.
-      else if (focusedOnce) {
+      // Not for our own Open / Save dialog, which takes focus while it is up.
+      else if (focusedOnce && useUi.getState().nativeDialog === 0) {
         useUi.getState().exitEdit();
         useUi.getState().set({ popover: null, menu: null, settingsOpen: false, typing: false, launcherOpen: false, dockFocus: false });
       }

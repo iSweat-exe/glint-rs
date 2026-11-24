@@ -46,6 +46,12 @@ interface UiState {
   launcherOpen: boolean;
   /** Keyboard focus is on the dock (global shortcut, see lib/dockFocus.ts): the window takes focus. */
   dockFocus: boolean;
+  /**
+   * A native dialog of ours (Open / Save) is up. It takes focus from the
+   * dock, which must not count as "clicked elsewhere": that closed Settings
+   * and the import summary never appeared.
+   */
+  nativeDialog: number;
 
   enterEdit: (withGallery?: boolean) => void;
   exitEdit: () => void;
@@ -70,6 +76,7 @@ export const useUi = create<UiState>()((set) => ({
   previewFor: null,
   launcherOpen: false,
   dockFocus: false,
+  nativeDialog: 0,
 
   enterEdit: (withGallery = false) => set((s) => ({ editMode: true, galleryOpen: withGallery || s.galleryOpen, popover: null, tip: null, menu: null, settingsOpen: false })),
   exitEdit: () => set((s) => ({ editMode: false, galleryOpen: false, galleryClosing: s.galleryOpen || s.galleryClosing })),

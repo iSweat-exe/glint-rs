@@ -14,13 +14,14 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DwmGetWindowAttribute, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUnregisterThumbnail,
-    DwmUpdateThumbnailProperties, DWMWA_EXTENDED_FRAME_BOUNDS, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY,
-    DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_EXTENDED_FRAME_BOUNDS,
+    DwmGetWindowAttribute, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
+    DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowPlacement, GetWindowTextW, IsIconic, PostMessageW, RegisterShellHookWindow, RegisterWindowMessageW,
-    WINDOWPLACEMENT, WM_CLOSE,
+    GetWindowPlacement, GetWindowTextW, IsIconic, PostMessageW, RegisterShellHookWindow,
+    RegisterWindowMessageW, WINDOWPLACEMENT, WM_CLOSE,
 };
 
 use crate::apps::{self, AppRef};
@@ -47,14 +48,22 @@ fn title(h: HWND) -> String {
 fn frame_size(h: HWND) -> (i32, i32) {
     unsafe {
         if IsIconic(h).as_bool() {
-            let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let mut wp = WINDOWPLACEMENT {
+                length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                ..Default::default()
+            };
             if GetWindowPlacement(h, &mut wp).is_ok() {
                 let r = wp.rcNormalPosition;
                 return (r.right - r.left, r.bottom - r.top);
             }
         }
         let mut r = RECT::default();
-        let _ = DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut _, std::mem::size_of::<RECT>() as u32);
+        let _ = DwmGetWindowAttribute(
+            h,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut r as *mut RECT as *mut _,
+            std::mem::size_of::<RECT>() as u32,
+        );
         (r.right - r.left, r.bottom - r.top)
     }
 }
@@ -74,7 +83,13 @@ pub async fn app_windows(app: AppRef) -> Vec<AppWindow> {
             .map(|w| {
                 let h = win::hwnd(w.hwnd);
                 let (width, height) = frame_size(h);
-                AppWindow { hwnd: w.hwnd, title: title(h), width, height, minimized: unsafe { IsIconic(h).as_bool() } }
+                AppWindow {
+                    hwnd: w.hwnd,
+                    title: title(h),
+                    width,
+                    height,
+                    minimized: unsafe { IsIconic(h).as_bool() },
+                }
             })
             // Helper windows some apps keep "visible" at a few pixels (game
             // launchers, overlays) have nothing to preview: an empty slot.
@@ -128,9 +143,15 @@ pub fn preview_show(slots: Vec<Slot>, scale: f64) {
             right: ((s.x + s.w) * scale).round() as i32,
             bottom: ((s.y + s.h) * scale).round() as i32,
         };
-        let src = unsafe { DwmQueryThumbnailSourceSize(thumb) }.unwrap_or(SIZE { cx: slot.right - slot.left, cy: slot.bottom - slot.top });
+        let src = unsafe { DwmQueryThumbnailSourceSize(thumb) }.unwrap_or(SIZE {
+            cx: slot.right - slot.left,
+            cy: slot.bottom - slot.top,
+        });
         let props = DWM_THUMBNAIL_PROPERTIES {
-            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+            dwFlags: DWM_TNP_RECTDESTINATION
+                | DWM_TNP_VISIBLE
+                | DWM_TNP_OPACITY
+                | DWM_TNP_SOURCECLIENTAREAONLY,
             rcDestination: fit(slot, src),
             fVisible: true.into(),
             opacity: 255,
@@ -143,15 +164,26 @@ pub fn preview_show(slots: Vec<Slot>, scale: f64) {
 
 /// `src` scaled to fit inside `slot`, centred (never upscaled past 1:1).
 fn fit(slot: RECT, src: SIZE) -> RECT {
-    let (sw, sh) = ((slot.right - slot.left) as f64, (slot.bottom - slot.top) as f64);
+    let (sw, sh) = (
+        (slot.right - slot.left) as f64,
+        (slot.bottom - slot.top) as f64,
+    );
     if src.cx <= 0 || src.cy <= 0 || sw <= 0.0 || sh <= 0.0 {
         return slot;
     }
     let k = (sw / src.cx as f64).min(sh / src.cy as f64).min(1.0);
-    let (w, h) = ((src.cx as f64 * k).round() as i32, (src.cy as f64 * k).round() as i32);
+    let (w, h) = (
+        (src.cx as f64 * k).round() as i32,
+        (src.cy as f64 * k).round() as i32,
+    );
     let left = slot.left + ((sw as i32 - w) / 2);
     let top = slot.top + ((sh as i32 - h) / 2);
-    RECT { left, top, right: left + w, bottom: top + h }
+    RECT {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    }
 }
 
 #[tauri::command]
@@ -215,7 +247,9 @@ pub fn on_message(msg: u32, wparam: WPARAM, lparam: LPARAM) {
     }
     // Resolving the exe opens the process: off the UI thread.
     std::thread::spawn(move || {
-        let Some(key) = apps::window_key(win::hwnd(lparam.0)) else { return };
+        let Some(key) = apps::window_key(win::hwnd(lparam.0)) else {
+            return;
+        };
         if let Some(app) = APP.get() {
             let _ = app.emit("apps://attention", Attention { key, on });
         }

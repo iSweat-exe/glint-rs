@@ -14,18 +14,24 @@
 //! performance counters (any vendor, no driver SDK), the name and total
 //! memory from DXGI.
 
-use serde_json::{json, Value};
-use windows::core::{w, BSTR};
+use serde_json::{Value, json};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, EOAC_NONE,
-    RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
 };
 use windows::Win32::System::Performance::{
-    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W,
-    PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
+    PdhOpenQueryW,
 };
-use windows::Win32::System::Variant::{VariantClear, VariantToDouble, VariantToStringAlloc, VARIANT};
-use windows::Win32::System::Wmi::{IWbemClassObject, IWbemLocator, WbemLocator, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE};
+use windows::Win32::System::Variant::{
+    VARIANT, VariantClear, VariantToDouble, VariantToStringAlloc,
+};
+use windows::Win32::System::Wmi::{
+    IWbemClassObject, IWbemLocator, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
+    WBEM_INFINITE, WbemLocator,
+};
+use windows::core::{BSTR, w};
 
 use crate::win;
 
@@ -81,14 +87,37 @@ fn query_sensors(namespace: &str) -> Vec<Sensor> {
     let mut out = Vec::new();
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let Ok(locator) = CoCreateInstance::<_, IWbemLocator>(&WbemLocator, None, CLSCTX_INPROC_SERVER) else { return out };
-        let Ok(services) = locator.ConnectServer(&BSTR::from(namespace), &BSTR::new(), &BSTR::new(), &BSTR::new(), 0, &BSTR::new(), None) else {
+        let Ok(locator) =
+            CoCreateInstance::<_, IWbemLocator>(&WbemLocator, None, CLSCTX_INPROC_SERVER)
+        else {
+            return out;
+        };
+        let Ok(services) = locator.ConnectServer(
+            &BSTR::from(namespace),
+            &BSTR::new(),
+            &BSTR::new(),
+            &BSTR::new(),
+            0,
+            &BSTR::new(),
+            None,
+        ) else {
             return out; // namespace absent: the monitor isn't running
         };
-        let _ = CoSetProxyBlanket(&services, 10, 0, None, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE);
+        let _ = CoSetProxyBlanket(
+            &services,
+            10,
+            0,
+            None,
+            RPC_C_AUTHN_LEVEL_CALL,
+            RPC_C_IMP_LEVEL_IMPERSONATE,
+            None,
+            EOAC_NONE,
+        );
         let Ok(rows) = services.ExecQuery(
             &BSTR::from("WQL"),
-            &BSTR::from("SELECT Identifier, Name, Value FROM Sensor WHERE SensorType = 'Temperature'"),
+            &BSTR::from(
+                "SELECT Identifier, Name, Value FROM Sensor WHERE SensorType = 'Temperature'",
+            ),
             WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
             None,
         ) else {
@@ -101,8 +130,16 @@ fn query_sensors(namespace: &str) -> Vec<Sensor> {
                 break;
             }
             let Some(obj) = row[0].take() else { break };
-            if let (Some(identifier), Some(name), Some(value)) = (text(&obj, w!("Identifier")), text(&obj, w!("Name")), number(&obj, w!("Value"))) {
-                out.push(Sensor { identifier, name, value });
+            if let (Some(identifier), Some(name), Some(value)) = (
+                text(&obj, w!("Identifier")),
+                text(&obj, w!("Name")),
+                number(&obj, w!("Value")),
+            ) {
+                out.push(Sensor {
+                    identifier,
+                    name,
+                    value,
+                });
             }
         }
     }
@@ -112,20 +149,45 @@ fn query_sensors(namespace: &str) -> Vec<Sensor> {
 /// The CPU temperature among a monitor's sensors: the package (Intel) or
 /// Tctl/Tdie (AMD) when present, else the hottest CPU sensor.
 pub fn cpu_from(sensors: &[Sensor]) -> Option<f64> {
-    let cpu: Vec<&Sensor> = sensors.iter().filter(|s| s.identifier.contains("cpu/") && PLAUSIBLE.contains(&s.value)).collect();
-    let pick = |names: &[&str]| cpu.iter().find(|s| names.iter().any(|n| s.name.eq_ignore_ascii_case(n))).map(|s| s.value);
-    pick(&["CPU Package", "Core (Tctl/Tdie)", "Core (Tdie)", "Core (Tctl)", "Tdie", "Tctl"]).or_else(|| cpu.iter().map(|s| s.value).reduce(f64::max))
+    let cpu: Vec<&Sensor> = sensors
+        .iter()
+        .filter(|s| s.identifier.contains("cpu/") && PLAUSIBLE.contains(&s.value))
+        .collect();
+    let pick = |names: &[&str]| {
+        cpu.iter()
+            .find(|s| names.iter().any(|n| s.name.eq_ignore_ascii_case(n)))
+            .map(|s| s.value)
+    };
+    pick(&[
+        "CPU Package",
+        "Core (Tctl/Tdie)",
+        "Core (Tdie)",
+        "Core (Tctl)",
+        "Tdie",
+        "Tctl",
+    ])
+    .or_else(|| cpu.iter().map(|s| s.value).reduce(f64::max))
 }
 
 /// The GPU core temperature among a monitor's sensors.
 pub fn gpu_from(sensors: &[Sensor]) -> Option<f64> {
-    let gpu: Vec<&Sensor> = sensors.iter().filter(|s| s.identifier.contains("/gpu") && (5.0..=120.0).contains(&s.value)).collect();
-    gpu.iter().find(|s| s.name.eq_ignore_ascii_case("GPU Core")).map(|s| s.value).or_else(|| gpu.iter().map(|s| s.value).reduce(f64::max))
+    let gpu: Vec<&Sensor> = sensors
+        .iter()
+        .filter(|s| s.identifier.contains("/gpu") && (5.0..=120.0).contains(&s.value))
+        .collect();
+    gpu.iter()
+        .find(|s| s.name.eq_ignore_ascii_case("GPU Core"))
+        .map(|s| s.value)
+        .or_else(|| gpu.iter().map(|s| s.value).reduce(f64::max))
 }
 
 /// ACPI thermal zone readings (°C) kept only when they can be a CPU's.
 pub fn plausible_zone(readings: &[f64]) -> Option<f64> {
-    readings.iter().copied().filter(|t| PLAUSIBLE.contains(t)).reduce(f64::max)
+    readings
+        .iter()
+        .copied()
+        .filter(|t| PLAUSIBLE.contains(t))
+        .reduce(f64::max)
 }
 
 /// Where the CPU temperature came from, for the UI's wording.
@@ -147,7 +209,9 @@ pub fn cpu_temperature(sensors: &[Sensor]) -> Option<(f64, Source)> {
 
 /// Name and dedicated memory of the main GPU (first hardware adapter).
 fn adapter() -> Option<(String, u64)> {
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+    use windows::Win32::Graphics::Dxgi::{
+        CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
+    };
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
         let mut best: Option<(String, u64)> = None;
@@ -158,8 +222,14 @@ fn adapter() -> Option<(String, u64)> {
             if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
                 continue;
             }
-            let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
-            let name = String::from_utf16_lossy(&d.Description[..end]).trim().to_string();
+            let end = d
+                .Description
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(d.Description.len());
+            let name = String::from_utf16_lossy(&d.Description[..end])
+                .trim()
+                .to_string();
             let mem = d.DedicatedVideoMemory as u64;
             // The adapter with the most dedicated memory is the discrete GPU.
             if best.as_ref().is_none_or(|(_, m)| mem > *m) {
@@ -197,24 +267,43 @@ impl GpuCounters {
             let _ = PdhAddEnglishCounterW(query, win::pcwstr(&u), 0, &mut util);
             let _ = PdhAddEnglishCounterW(query, win::pcwstr(&m), 0, &mut memory);
             let _ = PdhCollectQueryData(query);
-            Some(GpuCounters { query, util, memory, adapter })
+            Some(GpuCounters {
+                query,
+                util,
+                memory,
+                adapter,
+            })
         }
     }
 
     fn values(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
         unsafe {
             let (mut size, mut count) = (0u32, 0u32);
-            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None) != PDH_MORE_DATA {
+            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None)
+                != PDH_MORE_DATA
+            {
                 return Vec::new();
             }
             let mut buf = vec![0u8; size as usize];
             let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items)) != 0 {
+            if PdhGetFormattedCounterArrayW(
+                counter,
+                PDH_FMT_DOUBLE,
+                &mut size,
+                &mut count,
+                Some(items),
+            ) != 0
+            {
                 return Vec::new();
             }
             std::slice::from_raw_parts(items, count as usize)
                 .iter()
-                .map(|i| (i.szName.to_string().unwrap_or_default(), i.FmtValue.Anonymous.doubleValue))
+                .map(|i| {
+                    (
+                        i.szName.to_string().unwrap_or_default(),
+                        i.FmtValue.Anonymous.doubleValue,
+                    )
+                })
                 .collect()
         }
     }
@@ -225,7 +314,10 @@ impl GpuCounters {
             let _ = PdhCollectQueryData(self.query);
         }
         let load = gpu_load(&Self::values(self.util));
-        let used = Self::values(self.memory).iter().map(|(_, v)| *v).reduce(f64::max);
+        let used = Self::values(self.memory)
+            .iter()
+            .map(|(_, v)| *v)
+            .reduce(f64::max);
         json!({
             "name": self.adapter.0,
             "load": (load * 10.0).round() / 10.0,
@@ -252,7 +344,11 @@ pub fn gpu_load(instances: &[(String, f64)]) -> f64 {
     let mut by_type: HashMap<String, f64> = HashMap::new();
     for (name, v) in instances {
         // "pid_1234_luid_0x0000_0x0000D2A1_phys_0_eng_0_engtype_3D"
-        let luid = name.split("_luid_").nth(1).and_then(|r| r.split("_phys").next()).unwrap_or("");
+        let luid = name
+            .split("_luid_")
+            .nth(1)
+            .and_then(|r| r.split("_phys").next())
+            .unwrap_or("");
         let ty = name.split("engtype_").nth(1).unwrap_or("");
         *by_type.entry(format!("{luid}|{ty}")).or_default() += v;
     }
@@ -264,48 +360,87 @@ mod tests {
     use super::*;
 
     fn s(identifier: &str, name: &str, value: f64) -> Sensor {
-        Sensor { identifier: identifier.into(), name: name.into(), value }
+        Sensor {
+            identifier: identifier.into(),
+            name: name.into(),
+            value,
+        }
     }
 
     #[test]
     fn placeholder_thermal_zones_are_not_a_cpu_temperature() {
         // This PC's two zones: 290 K, a fixed placeholder.
         assert_eq!(plausible_zone(&[290.0 - 273.15, 290.0 - 273.15]), None);
-        assert_eq!(plausible_zone(&[300.0 - 273.15]), None, "300 K is a placeholder too");
+        assert_eq!(
+            plausible_zone(&[300.0 - 273.15]),
+            None,
+            "300 K is a placeholder too"
+        );
         assert_eq!(plausible_zone(&[16.85, 48.0, 52.5]), Some(52.5));
         assert_eq!(plausible_zone(&[]), None);
     }
 
     #[test]
     fn ryzen_uses_tctl_tdie() {
-        let list = [s("/amdcpu/0/temperature/0", "Core (Tctl/Tdie)", 51.5), s("/amdcpu/0/temperature/1", "CCD1 (Tdie)", 47.0), s("/gpu-amd/0/temperature/0", "GPU Core", 44.0)];
+        let list = [
+            s("/amdcpu/0/temperature/0", "Core (Tctl/Tdie)", 51.5),
+            s("/amdcpu/0/temperature/1", "CCD1 (Tdie)", 47.0),
+            s("/gpu-amd/0/temperature/0", "GPU Core", 44.0),
+        ];
         assert_eq!(cpu_from(&list), Some(51.5));
         assert_eq!(gpu_from(&list), Some(44.0));
     }
 
     #[test]
     fn intel_uses_the_package() {
-        let list = [s("/intelcpu/0/temperature/0", "CPU Core #1", 60.0), s("/intelcpu/0/temperature/8", "CPU Package", 64.0), s("/intelcpu/0/temperature/9", "CPU Core #2", 66.0)];
+        let list = [
+            s("/intelcpu/0/temperature/0", "CPU Core #1", 60.0),
+            s("/intelcpu/0/temperature/8", "CPU Package", 64.0),
+            s("/intelcpu/0/temperature/9", "CPU Core #2", 66.0),
+        ];
         assert_eq!(cpu_from(&list), Some(64.0));
     }
 
     #[test]
     fn hottest_cpu_sensor_when_no_known_name() {
-        let list = [s("/amdcpu/0/temperature/0", "CCD1", 49.0), s("/amdcpu/0/temperature/1", "CCD2", 53.0), s("/lpc/nct6798d/temperature/0", "System", 70.0)];
-        assert_eq!(cpu_from(&list), Some(53.0), "motherboard sensors are not the CPU");
+        let list = [
+            s("/amdcpu/0/temperature/0", "CCD1", 49.0),
+            s("/amdcpu/0/temperature/1", "CCD2", 53.0),
+            s("/lpc/nct6798d/temperature/0", "System", 70.0),
+        ];
+        assert_eq!(
+            cpu_from(&list),
+            Some(53.0),
+            "motherboard sensors are not the CPU"
+        );
     }
 
     #[test]
     fn gpu_load_is_the_busiest_engine_type() {
         let l = [
-            ("pid_100_luid_0x0_0xD2A1_phys_0_eng_0_engtype_3D".to_string(), 30.0),
-            ("pid_200_luid_0x0_0xD2A1_phys_0_eng_0_engtype_3D".to_string(), 25.0),
-            ("pid_300_luid_0x0_0xD2A1_phys_0_eng_4_engtype_VideoDecode".to_string(), 40.0),
-            ("pid_100_luid_0x0_0xD2A1_phys_0_eng_1_engtype_Copy".to_string(), 5.0),
+            (
+                "pid_100_luid_0x0_0xD2A1_phys_0_eng_0_engtype_3D".to_string(),
+                30.0,
+            ),
+            (
+                "pid_200_luid_0x0_0xD2A1_phys_0_eng_0_engtype_3D".to_string(),
+                25.0,
+            ),
+            (
+                "pid_300_luid_0x0_0xD2A1_phys_0_eng_4_engtype_VideoDecode".to_string(),
+                40.0,
+            ),
+            (
+                "pid_100_luid_0x0_0xD2A1_phys_0_eng_1_engtype_Copy".to_string(),
+                5.0,
+            ),
         ];
         assert_eq!(gpu_load(&l), 55.0);
         assert_eq!(gpu_load(&[]), 0.0);
-        assert_eq!(gpu_load(&[("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D".into(), 160.0)]), 100.0);
+        assert_eq!(
+            gpu_load(&[("pid_1_luid_0x0_0x1_phys_0_eng_0_engtype_3D".into(), 160.0)]),
+            100.0
+        );
     }
 
     /// Reads this PC: `cargo test --lib sensors -- --ignored --nocapture`.

@@ -15,31 +15,37 @@
 //! nothing is logged, and no clipboard text is ever put in an error message
 //! (errors reach the UI, which logs them).
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::{mpsc, OnceLock};
+use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use windows::core::HSTRING;
+use serde_json::{Value, json};
 use windows::ApplicationModel::DataTransfer::{
-    Clipboard, ClipboardHistoryItem, ClipboardHistoryItemsResultStatus as ListStatus, DataPackage, DataPackageView,
-    SetHistoryItemAsContentStatus as SetStatus, StandardDataFormats,
+    Clipboard, ClipboardHistoryItem, ClipboardHistoryItemsResultStatus as ListStatus, DataPackage,
+    DataPackageView, SetHistoryItemAsContentStatus as SetStatus, StandardDataFormats,
 };
 use windows::Foundation::EventHandler;
 use windows::Graphics::Imaging::{
-    BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform, ColorManagementMode, ExifOrientationMode,
+    BitmapAlphaMode, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat, BitmapTransform,
+    ColorManagementMode, ExifOrientationMode,
 };
-use windows::Win32::Foundation::{LocalFree, HLOCAL, LPARAM, WPARAM};
-use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+use windows::Win32::Foundation::{HLOCAL, LPARAM, LocalFree, WPARAM};
+use windows::Win32::Security::Cryptography::{
+    CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
+};
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_SINGLETHREADED};
-use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, PeekMessageW, PostThreadMessageW, TranslateMessage, MSG, PM_NOREMOVE, WM_APP};
+use windows::Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize};
+use windows::Win32::UI::WindowsAndMessaging::{
+    DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    TranslateMessage, WM_APP,
+};
+use windows::core::HSTRING;
 
 use super::Provider;
 
@@ -156,7 +162,11 @@ fn history_items() -> R<Option<Vec<ClipboardHistoryItem>>> {
         return Ok(None);
     }
     let list = res.Items()?;
-    Ok(Some((0..list.Size()?).filter_map(|i| list.GetAt(i).ok()).collect()))
+    Ok(Some(
+        (0..list.Size()?)
+            .filter_map(|i| list.GetAt(i).ok())
+            .collect(),
+    ))
 }
 
 fn has_id(item: &ClipboardHistoryItem, id: &str) -> bool {
@@ -164,11 +174,16 @@ fn has_id(item: &ClipboardHistoryItem, id: &str) -> bool {
 }
 
 fn find_item(id: &str) -> R<Option<ClipboardHistoryItem>> {
-    Ok(history_items()?.unwrap_or_default().into_iter().find(|i| has_id(i, id)))
+    Ok(history_items()?
+        .unwrap_or_default()
+        .into_iter()
+        .find(|i| has_id(i, id)))
 }
 
 fn unix_ms(item: &ClipboardHistoryItem) -> u64 {
-    item.Timestamp().map(|t| ((t.UniversalTime - EPOCH_DIFF) / 10_000).max(0) as u64).unwrap_or(0)
+    item.Timestamp()
+        .map(|t| ((t.UniversalTime - EPOCH_DIFF) / 10_000).max(0) as u64)
+        .unwrap_or(0)
 }
 
 pub(crate) fn text_hash(text: &str) -> u64 {
@@ -186,7 +201,13 @@ fn read_entry(item: &ClipboardHistoryItem) -> R<Entry> {
     let ts = unix_ms(item);
     if view.Contains(&StandardDataFormats::Text()?)? {
         let text = view.GetTextAsync()?.get()?.to_string();
-        return Ok(Entry { kind: "text", preview: preview(&text), hash: Some(text_hash(&text)), thumb: None, ts });
+        return Ok(Entry {
+            kind: "text",
+            preview: preview(&text),
+            hash: Some(text_hash(&text)),
+            thumb: None,
+            ts,
+        });
     }
     if view.Contains(&StandardDataFormats::Bitmap()?)? {
         // Right after a copy Windows may still be busy with the clipboard
@@ -197,41 +218,92 @@ fn read_entry(item: &ClipboardHistoryItem) -> R<Entry> {
                 thumbnail(&view)
             })
             .ok();
-        return Ok(Entry { kind: "image", preview: String::new(), hash: None, thumb, ts });
+        return Ok(Entry {
+            kind: "image",
+            preview: String::new(),
+            hash: None,
+            thumb,
+            ts,
+        });
     }
     if view.Contains(&StandardDataFormats::Html()?)? {
         // Web content copied without a plain-text version: its words, for the preview.
         let html = view.GetHtmlFormatAsync()?.get()?.to_string();
-        return Ok(Entry { kind: "html", preview: preview(&html_text(&html)), hash: None, thumb: None, ts });
+        return Ok(Entry {
+            kind: "html",
+            preview: preview(&html_text(&html)),
+            hash: None,
+            thumb: None,
+            ts,
+        });
     }
     if view.Contains(&StandardDataFormats::StorageItems()?)? {
         // Copied files: their names only (as Win+V shows them).
         let names: Vec<String> = view
             .GetStorageItemsAsync()?
             .get()
-            .map(|v| (0..v.Size().unwrap_or(0)).filter_map(|i| v.GetAt(i).ok()?.Name().ok().map(|n| n.to_string())).collect())
+            .map(|v| {
+                (0..v.Size().unwrap_or(0))
+                    .filter_map(|i| v.GetAt(i).ok()?.Name().ok().map(|n| n.to_string()))
+                    .collect()
+            })
             .unwrap_or_default();
-        return Ok(Entry { kind: "files", preview: preview(&names.join("\n")), hash: None, thumb: None, ts });
+        return Ok(Entry {
+            kind: "files",
+            preview: preview(&names.join("\n")),
+            hash: None,
+            thumb: None,
+            ts,
+        });
     }
-    Ok(Entry { kind: "other", preview: String::new(), hash: None, thumb: None, ts })
+    Ok(Entry {
+        kind: "other",
+        preview: String::new(),
+        hash: None,
+        thumb: None,
+        ts,
+    })
 }
 
 /// The visible words of a CF_HTML clip: the copied fragment without its
 /// tags, the common entities decoded and whitespace collapsed.
 pub(crate) fn html_text(clip: &str) -> String {
-    let body = match (clip.find("<!--StartFragment-->"), clip.find("<!--EndFragment-->")) {
+    let body = match (
+        clip.find("<!--StartFragment-->"),
+        clip.find("<!--EndFragment-->"),
+    ) {
         (Some(a), Some(b)) if a < b => &clip[a + "<!--StartFragment-->".len()..b],
         _ => clip,
     };
     let mut text = String::with_capacity(body.len().min(PREVIEW_CHARS * 4));
-    const BLOCKS: [&str; 14] = ["p", "div", "br", "li", "ul", "ol", "tr", "td", "th", "table", "h1", "h2", "h3", "blockquote"];
+    const BLOCKS: [&str; 14] = [
+        "p",
+        "div",
+        "br",
+        "li",
+        "ul",
+        "ol",
+        "tr",
+        "td",
+        "th",
+        "table",
+        "h1",
+        "h2",
+        "h3",
+        "blockquote",
+    ];
     let mut tag: Option<String> = None;
     for c in body.chars() {
         match (&mut tag, c) {
             (None, '<') => tag = Some(String::new()),
             (Some(t), '>') => {
                 // A block ends a word ("<li>a</li><li>b</li>" reads "a b"); "<b>bo</b>ld" stays "bold".
-                let name: String = t.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+                let name: String = t
+                    .trim_start_matches('/')
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric())
+                    .collect::<String>()
+                    .to_ascii_lowercase();
                 if BLOCKS.contains(&name.as_str()) {
                     text.push(' ');
                 }
@@ -248,7 +320,13 @@ pub(crate) fn html_text(clip: &str) -> String {
             break;
         }
     }
-    let text = text.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+    let text = text
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -257,15 +335,25 @@ pub(crate) fn fit(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     if w == 0 || h == 0 {
         return (1, 1);
     }
-    let k = (max_w as f64 / w as f64).min(max_h as f64 / h as f64).min(1.0);
-    (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1))
+    let k = (max_w as f64 / w as f64)
+        .min(max_h as f64 / h as f64)
+        .min(1.0);
+    (
+        ((w as f64 * k).round() as u32).max(1),
+        ((h as f64 * k).round() as u32).max(1),
+    )
 }
 
 /// A copied image, scaled down by Windows' own decoder, as a PNG data URL.
 fn thumbnail(view: &DataPackageView) -> R<String> {
     let stream = view.GetBitmapAsync()?.get()?.OpenReadAsync()?.get()?;
     let decoder = BitmapDecoder::CreateAsync(&stream)?.get()?;
-    let (w, h) = fit(decoder.PixelWidth()?, decoder.PixelHeight()?, THUMB_W, THUMB_H);
+    let (w, h) = fit(
+        decoder.PixelWidth()?,
+        decoder.PixelHeight()?,
+        THUMB_W,
+        THUMB_H,
+    );
     let transform = BitmapTransform::new()?;
     transform.SetScaledWidth(w)?;
     transform.SetScaledHeight(h)?;
@@ -280,8 +368,12 @@ fn thumbnail(view: &DataPackageView) -> R<String> {
         )?
         .get()?
         .DetachPixelData()?;
-    let png = encode_png(w, h, &pixels).ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-    Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    let png = encode_png(w, h, &pixels)
+        .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    ))
 }
 
 fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
@@ -298,12 +390,16 @@ fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 
 /// The history as the UI shows it; entries come from the cache when known.
 fn read_history() -> R<Option<Vec<(String, Entry)>>> {
-    let Some(items) = history_items()? else { return Ok(None) };
+    let Some(items) = history_items()? else {
+        return Ok(None);
+    };
     let mut out = Vec::with_capacity(items.len());
     let mut c = cache().lock();
     let mut seen = HashMap::with_capacity(items.len());
     for item in &items {
-        let Ok(id) = item.Id().map(|i| i.to_string()) else { continue };
+        let Ok(id) = item.Id().map(|i| i.to_string()) else {
+            continue;
+        };
         let entry = match c.get(&id) {
             Some(e) => e.clone(),
             None => match read_entry(item) {
@@ -351,7 +447,11 @@ fn with_pins<T>(f: impl FnOnce(&mut Vec<Pin>) -> T) -> T {
 }
 
 pub(crate) fn load_pins(path: &std::path::Path) -> Vec<Pin> {
-    std::fs::read(path).ok().and_then(|b| unprotect(&b)).and_then(|j| serde_json::from_slice(&j).ok()).unwrap_or_default()
+    std::fs::read(path)
+        .ok()
+        .and_then(|b| unprotect(&b))
+        .and_then(|j| serde_json::from_slice(&j).ok())
+        .unwrap_or_default()
 }
 
 pub(crate) fn save_pins(path: &std::path::Path, list: &[Pin]) -> Result<(), String> {
@@ -362,18 +462,25 @@ pub(crate) fn save_pins(path: &std::path::Path, list: &[Pin]) -> Result<(), Stri
     }
     // Write then rename: a crash mid-write must not lose every pin.
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, sealed).and_then(|_| std::fs::rename(&tmp, path)).map_err(|_| "couldn't save the pins".to_string())
+    std::fs::write(&tmp, sealed)
+        .and_then(|_| std::fs::rename(&tmp, path))
+        .map_err(|_| "couldn't save the pins".to_string())
 }
 
 fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
-    CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 }
+    CRYPT_INTEGER_BLOB {
+        cbData: data.len() as u32,
+        pbData: data.as_ptr() as *mut u8,
+    }
 }
 
 /// Copies DPAPI's output and frees it.
 unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
-    let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-    LocalFree(Some(HLOCAL(out.pbData as _)));
-    v
+    unsafe {
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(out.pbData as _)));
+        v
+    }
 }
 
 /// Encrypts for the current Windows user (DPAPI).
@@ -381,7 +488,16 @@ pub(crate) fn protect(data: &[u8]) -> Option<Vec<u8>> {
     let input = blob(data);
     let mut out = CRYPT_INTEGER_BLOB::default();
     unsafe {
-        CryptProtectData(&input, windows::core::w!("Glint clipboard pins"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
+        CryptProtectData(
+            &input,
+            windows::core::w!("Glint clipboard pins"),
+            None,
+            None,
+            None,
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out,
+        )
+        .ok()?;
         Some(take(out))
     }
 }
@@ -390,13 +506,25 @@ pub(crate) fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
     let input = blob(data);
     let mut out = CRYPT_INTEGER_BLOB::default();
     unsafe {
-        CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
+        CryptUnprotectData(
+            &input,
+            None,
+            None,
+            None,
+            None,
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out,
+        )
+        .ok()?;
         Some(take(out))
     }
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// Adds a pin for `text` (moved to the top if already pinned).
@@ -411,7 +539,14 @@ pub(crate) fn add_pin(list: &mut Vec<Pin>, text: String, at: u64) -> Result<(), 
     if list.len() >= MAX_PINS {
         return Err(format!("you can pin up to {MAX_PINS} items"));
     }
-    list.insert(0, Pin { id: format!("pin:{at:x}"), text, at });
+    list.insert(
+        0,
+        Pin {
+            id: format!("pin:{at:x}"),
+            text,
+            at,
+        },
+    );
     Ok(())
 }
 
@@ -465,7 +600,9 @@ impl Provider for ClipboardProvider {
 // ---------------------------------------------------------------- commands
 
 /// Errors carry no clipboard content, only what went wrong.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let out = on_sta(f).unwrap_or_else(|| Err("the clipboard didn't answer".into()));
         super::wake("clipboard");
@@ -489,10 +626,13 @@ fn set_text(text: &str) -> R<()> {
 pub async fn clipboard_use(id: String) -> Result<(), String> {
     blocking(move || {
         if id.starts_with("pin:") {
-            let text = with_pins(|p| p.iter().find(|x| x.id == id).map(|x| x.text.clone())).ok_or("this pin no longer exists")?;
+            let text = with_pins(|p| p.iter().find(|x| x.id == id).map(|x| x.text.clone()))
+                .ok_or("this pin no longer exists")?;
             return set_text(&text).map_err(|_| "couldn't copy to the clipboard".into());
         }
-        let item = find_item(&id).map_err(|_| "couldn't read the clipboard history")?.ok_or("this item is no longer in the history")?;
+        let item = find_item(&id)
+            .map_err(|_| "couldn't read the clipboard history")?
+            .ok_or("this item is no longer in the history")?;
         match Clipboard::SetHistoryItemAsContent(&item) {
             Ok(SetStatus::Success) => Ok(()),
             Ok(SetStatus::ItemDeleted) => Err("this item is no longer in the history".into()),
@@ -513,13 +653,21 @@ pub async fn clipboard_pin(id: String, pinned: bool) -> Result<(), String> {
                 save_pins(&path, p)
             });
         }
-        let item = find_item(&id).map_err(|_| "couldn't read the clipboard history")?.ok_or("this item is no longer in the history")?;
+        let item = find_item(&id)
+            .map_err(|_| "couldn't read the clipboard history")?
+            .ok_or("this item is no longer in the history")?;
         let view = item.Content().map_err(|_| "couldn't read this item")?;
-        let has_text = StandardDataFormats::Text().and_then(|f| view.Contains(&f)).unwrap_or(false);
+        let has_text = StandardDataFormats::Text()
+            .and_then(|f| view.Contains(&f))
+            .unwrap_or(false);
         if !has_text {
             return Err("only text can be pinned".into());
         }
-        let text = view.GetTextAsync().and_then(|op| op.get()).map_err(|_| "couldn't read this item")?.to_string();
+        let text = view
+            .GetTextAsync()
+            .and_then(|op| op.get())
+            .map_err(|_| "couldn't read this item")?
+            .to_string();
         let path = pins_path();
         with_pins(|p| {
             let before = p.clone();
@@ -546,7 +694,11 @@ pub async fn clipboard_delete(id: String) -> Result<(), String> {
             if let Some(h) = removed {
                 let c = cache().lock().clone();
                 for item in &items {
-                    let same = item.Id().ok().and_then(|i| c.get(&i.to_string()).and_then(|e| e.hash)) == Some(h);
+                    let same = item
+                        .Id()
+                        .ok()
+                        .and_then(|i| c.get(&i.to_string()).and_then(|e| e.hash))
+                        == Some(h);
                     if same {
                         let _ = Clipboard::DeleteItemFromHistory(item);
                     }
@@ -554,7 +706,10 @@ pub async fn clipboard_delete(id: String) -> Result<(), String> {
             }
             return Ok(());
         }
-        let item = items.into_iter().find(|i| has_id(i, &id)).ok_or("this item is no longer in the history")?;
+        let item = items
+            .into_iter()
+            .find(|i| has_id(i, &id))
+            .ok_or("this item is no longer in the history")?;
         match Clipboard::DeleteItemFromHistory(&item) {
             Ok(true) => Ok(()),
             _ => Err(crate::i18n::tr(crate::i18n::Msg::ClipDeleteRefused)),
@@ -568,7 +723,13 @@ mod tests {
     use super::*;
 
     fn entry(text: &str) -> Entry {
-        Entry { kind: "text", preview: preview(text), hash: Some(text_hash(text)), thumb: None, ts: 1 }
+        Entry {
+            kind: "text",
+            preview: preview(text),
+            hash: Some(text_hash(text)),
+            thumb: None,
+            ts: 1,
+        }
     }
 
     #[test]
@@ -583,14 +744,24 @@ mod tests {
     fn web_clips_read_as_plain_words() {
         let clip = "Version:0.9\r\nStartHTML:1\r\n<html><body><!--StartFragment--><p>Fish &amp; chips</p><ul><li>one</li><li>two</li></ul>&nbsp;<!--EndFragment--></body></html>";
         assert_eq!(html_text(clip), "Fish & chips one two");
-        assert_eq!(html_text("<b>bo</b>ld, no markers<br>next"), "bold, no markers next");
+        assert_eq!(
+            html_text("<b>bo</b>ld, no markers<br>next"),
+            "bold, no markers next"
+        );
         assert_eq!(html_text("<img src=\"x.png\">"), "");
     }
 
     #[test]
     fn pinned_text_is_shown_once_on_top() {
-        let pins = vec![Pin { id: "pin:1".into(), text: "hello".into(), at: 5 }];
-        let history = vec![("a".to_string(), entry("world")), ("b".to_string(), entry("hello"))];
+        let pins = vec![Pin {
+            id: "pin:1".into(),
+            text: "hello".into(),
+            at: 5,
+        }];
+        let history = vec![
+            ("a".to_string(), entry("world")),
+            ("b".to_string(), entry("hello")),
+        ];
         let out = merge(&pins, &history);
         let ids: Vec<&str> = out.iter().map(|v| v["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["pin:1", "a"]);
@@ -601,10 +772,17 @@ mod tests {
     #[test]
     fn previews_are_cut_but_pins_keep_everything() {
         let long = "x".repeat(PREVIEW_CHARS * 3);
-        let pins = vec![Pin { id: "pin:1".into(), text: long.clone(), at: 5 }];
+        let pins = vec![Pin {
+            id: "pin:1".into(),
+            text: long.clone(),
+            at: 5,
+        }];
         let out = merge(&pins, &[("a".to_string(), entry(&long))]);
         assert_eq!(out.len(), 1, "the long history copy is hidden by its pin");
-        assert_eq!(out[0]["text"].as_str().unwrap().chars().count(), PREVIEW_CHARS);
+        assert_eq!(
+            out[0]["text"].as_str().unwrap().chars().count(),
+            PREVIEW_CHARS
+        );
     }
 
     #[test]
@@ -613,10 +791,19 @@ mod tests {
         add_pin(&mut list, "a".into(), 1).unwrap();
         add_pin(&mut list, "b".into(), 2).unwrap();
         add_pin(&mut list, "a".into(), 3).unwrap();
-        assert_eq!(list.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(
+            list.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
         assert!(add_pin(&mut list, "  ".into(), 4).is_err());
         assert!(add_pin(&mut list, "y".repeat(MAX_PIN_BYTES + 1), 5).is_err());
-        let mut full: Vec<Pin> = (0..MAX_PINS).map(|i| Pin { id: format!("pin:{i}"), text: i.to_string(), at: i as u64 }).collect();
+        let mut full: Vec<Pin> = (0..MAX_PINS)
+            .map(|i| Pin {
+                id: format!("pin:{i}"),
+                text: i.to_string(),
+                at: i as u64,
+            })
+            .collect();
         assert!(add_pin(&mut full, "one more".into(), 9).is_err());
     }
 
@@ -624,10 +811,17 @@ mod tests {
     fn pins_are_encrypted_on_disk() {
         let dir = std::env::temp_dir().join(format!("glint-pins-test-{}", std::process::id()));
         let path = dir.join("clipboard-pins.bin");
-        let list = vec![Pin { id: "pin:1".into(), text: "secret value 42".into(), at: 7 }];
+        let list = vec![Pin {
+            id: "pin:1".into(),
+            text: "secret value 42".into(),
+            at: 7,
+        }];
         save_pins(&path, &list).unwrap();
         let raw = std::fs::read(&path).unwrap();
-        assert!(!raw.windows(6).any(|w| w == b"secret"), "the text must not be readable in the file");
+        assert!(
+            !raw.windows(6).any(|w| w == b"secret"),
+            "the text must not be readable in the file"
+        );
         assert_eq!(load_pins(&path), list);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(load_pins(&path).is_empty());
@@ -640,14 +834,17 @@ mod tests {
     #[test]
     #[ignore]
     fn live_history_round_trip() {
-        use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
         let probe = format!("glint clipboard probe {}", now_ms());
         let fired = Arc::new(AtomicBool::new(false));
         let (f, text) = (fired.clone(), probe.clone());
         // Sets the probe; the event must then arrive through the thread's message loop.
         let (before, token) = on_sta(move || {
-            assert!(Clipboard::IsHistoryEnabled().unwrap(), "turn on the clipboard history first");
+            assert!(
+                Clipboard::IsHistoryEnabled().unwrap(),
+                "turn on the clipboard history first"
+            );
             let before = history_items().unwrap().expect("history access denied");
             let token = Clipboard::HistoryChanged(&EventHandler::new(move |_, _| {
                 f.store(true, Ordering::SeqCst);
@@ -655,7 +852,13 @@ mod tests {
             }))
             .unwrap();
             set_text(&text).expect("SetContent");
-            (before.first().and_then(|i| i.Id().ok()).map(|i| i.to_string()), token)
+            (
+                before
+                    .first()
+                    .and_then(|i| i.Id().ok())
+                    .map(|i| i.to_string()),
+                token,
+            )
         })
         .expect("clipboard thread");
         let mut found = None;
@@ -665,7 +868,7 @@ mod tests {
             found = on_sta(move || {
                 history_items().unwrap().unwrap().into_iter().find_map(|i| {
                     let t = i.Content().and_then(|v| v.GetTextAsync()?.get()).ok()?;
-                    (t.to_string() == p).then(|| i.Id().unwrap().to_string())
+                    (t == p).then(|| i.Id().unwrap().to_string())
                 })
             })
             .flatten();
@@ -682,7 +885,10 @@ mod tests {
             assert!(Clipboard::DeleteItemFromHistory(&item).unwrap());
             // Puts back what was on the clipboard before the test.
             if let Some(prev) = before.and_then(|b| find_item(&b).unwrap()) {
-                assert_eq!(Clipboard::SetHistoryItemAsContent(&prev).unwrap(), SetStatus::Success);
+                assert_eq!(
+                    Clipboard::SetHistoryItemAsContent(&prev).unwrap(),
+                    SetStatus::Success
+                );
             }
         })
         .expect("clipboard thread");
@@ -694,12 +900,21 @@ mod tests {
     #[ignore]
     fn live_reads_every_item() {
         let kinds = on_sta(|| {
-            read_history().unwrap().expect("history access denied").into_iter().map(|(_, e)| (e.kind, e.thumb.is_some())).collect::<Vec<_>>()
+            read_history()
+                .unwrap()
+                .expect("history access denied")
+                .into_iter()
+                .map(|(_, e)| (e.kind, e.thumb.is_some()))
+                .collect::<Vec<_>>()
         })
         .expect("clipboard thread");
         println!("{kinds:?}");
         for (kind, thumb) in kinds {
-            assert_eq!(kind == "image", thumb, "images, and only images, have a thumbnail");
+            assert_eq!(
+                kind == "image",
+                thumb,
+                "images, and only images, have a thumbnail"
+            );
         }
     }
 }

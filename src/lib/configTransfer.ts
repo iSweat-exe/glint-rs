@@ -7,6 +7,7 @@
  * Nothing here goes online: the file is written where the user saves it.
  */
 import { getVersion } from "@tauri-apps/api/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { SOURCES } from "../data/sources";
 import {
   applyImported,
@@ -23,6 +24,7 @@ import {
   type WidgetLookup,
 } from "../store/configFile";
 import { useLayout } from "../store/layout";
+import { useUi } from "../store/ui";
 import { claudeLiveAllowed, type LayoutData } from "../store/layoutModel";
 import { layoutStorage } from "../store/storage";
 import { allWidgets, getWidget } from "../widgets/registry";
@@ -53,12 +55,29 @@ const current = (): LayoutData => {
   return { items, seeded, settings };
 };
 
+/**
+ * Runs a command that shows a native Open / Save dialog. While it is up the
+ * dock keeps its panels (it loses focus to the dialog, which otherwise
+ * closes Settings and drops the result), and takes focus back afterwards,
+ * so a click elsewhere closes them as usual.
+ */
+async function withNativeDialog<T>(run: () => Promise<T>): Promise<T> {
+  const ui = useUi.getState();
+  ui.set({ nativeDialog: ui.nativeDialog + 1 });
+  try {
+    return await run();
+  } finally {
+    useUi.getState().set({ nativeDialog: Math.max(0, useUi.getState().nativeDialog - 1) });
+    if (isTauri) await getCurrentWindow().setFocus().catch(() => {});
+  }
+}
+
 /** Asks where to save, then writes the file. Resolves to the saved path ("" in a browser), or null if cancelled. */
 export async function exportConfig(): Promise<string | null> {
   const app = isTauri ? await getVersion().catch(() => "unknown") : "preview";
   const text = serializeConfig(buildConfig(current(), registryLookup, { app }));
   const name = suggestedFileName();
-  if (isTauri) return invoke<string | null>("config_export", { contents: text, name });
+  if (isTauri) return withNativeDialog(() => invoke<string | null>("config_export", { contents: text, name }));
   // Plain browser (vite dev): a download stands in for the Save dialog.
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
@@ -92,7 +111,7 @@ export interface ImportPlan {
 
 /** Asks for a file and checks it. Resolves to null if cancelled; throws with a readable message if the file is refused. */
 export async function readConfig(): Promise<ImportPlan | null> {
-  const text = isTauri ? await invoke<string | null>("config_import") : await pickInBrowser();
+  const text = isTauri ? await withNativeDialog(() => invoke<string | null>("config_import")) : await pickInBrowser();
   if (text === null) return null;
   const result = parseConfig(text, registryLookup);
   if (!result.ok) throw new Error(result.error);

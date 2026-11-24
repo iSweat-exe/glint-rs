@@ -10,14 +10,17 @@
 use std::hash::{Hash, Hasher};
 
 use parking_lot::Mutex;
-use windows::core::{Interface, GUID};
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, GUID_WICPixelFormat32bppRGBA, IWICBitmapDecoder, IWICBitmapSource, IWICFormatConverter,
-    IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone,
-    WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, GUID_WICPixelFormat32bppRGBA,
+    IWICBitmapDecoder, IWICBitmapSource, IWICFormatConverter, IWICImagingFactory, IWICPalette,
+    WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom,
+    WICDecodeMetadataCacheOnDemand,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
+use windows::core::{GUID, Interface};
 
 use crate::win;
 
@@ -58,10 +61,10 @@ fn accent_of(source: &str) -> Option<String> {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     source.hash(&mut h);
     let key = h.finish();
-    if let Some((at, hex)) = LAST.lock().as_ref() {
-        if *at == key {
-            return hex.clone();
-        }
+    if let Some((at, hex)) = LAST.lock().as_ref()
+        && *at == key
+    {
+        return hex.clone();
     }
     let hex = accent_from(source);
     *LAST.lock() = Some((key, hex.clone()));
@@ -83,7 +86,9 @@ fn data_url_bytes(rest: &str) -> Option<Vec<u8>> {
     if !meta.ends_with(";base64") {
         return None;
     }
-    base64::engine::general_purpose::STANDARD.decode(payload.trim()).ok()
+    base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .ok()
 }
 
 fn factory() -> Option<IWICImagingFactory> {
@@ -99,7 +104,13 @@ fn sample_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
     unsafe {
         let stream = wic.CreateStream().ok()?;
         stream.InitializeFromMemory(bytes).ok()?;
-        let decoder = wic.CreateDecoderFromStream(&stream, std::ptr::null::<GUID>(), WICDecodeMetadataCacheOnDemand).ok()?;
+        let decoder = wic
+            .CreateDecoderFromStream(
+                &stream,
+                std::ptr::null::<GUID>(),
+                WICDecodeMetadataCacheOnDemand,
+            )
+            .ok()?;
         sample(&wic, &decoder)
     }
 }
@@ -108,36 +119,58 @@ fn sample_file(path: &str) -> Option<Vec<u8>> {
     let wic = factory()?;
     let wpath = win::wide(path);
     unsafe {
-        let decoder = wic.CreateDecoderFromFilename(win::pcwstr(&wpath), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
+        let decoder = wic
+            .CreateDecoderFromFilename(
+                win::pcwstr(&wpath),
+                None,
+                GENERIC_READ,
+                WICDecodeMetadataCacheOnDemand,
+            )
+            .ok()?;
         sample(&wic, &decoder)
     }
 }
 
 /// The first frame (a GIF's first picture) as straight RGBA, at most SAMPLE px a side.
 unsafe fn sample(wic: &IWICImagingFactory, decoder: &IWICBitmapDecoder) -> Option<Vec<u8>> {
-    let frame = decoder.GetFrame(0).ok()?;
-    let (mut w, mut h) = (0u32, 0u32);
-    frame.GetSize(&mut w, &mut h).ok()?;
-    if w == 0 || h == 0 {
-        return None;
+    unsafe {
+        let frame = decoder.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0u32, 0u32);
+        frame.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let convert = |src: &IWICBitmapSource, to: &GUID| -> Option<IWICFormatConverter> {
+            let c = wic.CreateFormatConverter().ok()?;
+            c.Initialize(
+                src,
+                to,
+                WICBitmapDitherTypeNone,
+                None::<&IWICPalette>,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+            .ok()?;
+            Some(c)
+        };
+        // The scaler takes WIC's native premultiplied BGRA (not indexed GIF frames)
+        // and hands back whatever layout suits it, so the conversion to straight
+        // RGBA comes last, where its output is guaranteed.
+        let native = convert(&frame.cast().ok()?, &GUID_WICPixelFormat32bppPBGRA)?;
+        let k = (SAMPLE as f64 / w.max(h) as f64).min(1.0);
+        let (sw, sh) = (
+            ((w as f64 * k).round() as u32).max(1),
+            ((h as f64 * k).round() as u32).max(1),
+        );
+        let small = wic.CreateBitmapScaler().ok()?;
+        small
+            .Initialize(&native, sw, sh, WICBitmapInterpolationModeFant)
+            .ok()?;
+        let rgba = convert(&small.cast().ok()?, &GUID_WICPixelFormat32bppRGBA)?;
+        let mut buf = vec![0u8; (sw * sh * 4) as usize];
+        rgba.CopyPixels(std::ptr::null(), sw * 4, &mut buf).ok()?;
+        Some(buf)
     }
-    let convert = |src: &IWICBitmapSource, to: &GUID| -> Option<IWICFormatConverter> {
-        let c = wic.CreateFormatConverter().ok()?;
-        c.Initialize(src, to, WICBitmapDitherTypeNone, None::<&IWICPalette>, 0.0, WICBitmapPaletteTypeCustom).ok()?;
-        Some(c)
-    };
-    // The scaler takes WIC's native premultiplied BGRA (not indexed GIF frames)
-    // and hands back whatever layout suits it, so the conversion to straight
-    // RGBA comes last, where its output is guaranteed.
-    let native = convert(&frame.cast().ok()?, &GUID_WICPixelFormat32bppPBGRA)?;
-    let k = (SAMPLE as f64 / w.max(h) as f64).min(1.0);
-    let (sw, sh) = (((w as f64 * k).round() as u32).max(1), ((h as f64 * k).round() as u32).max(1));
-    let small = wic.CreateBitmapScaler().ok()?;
-    small.Initialize(&native, sw, sh, WICBitmapInterpolationModeFant).ok()?;
-    let rgba = convert(&small.cast().ok()?, &GUID_WICPixelFormat32bppRGBA)?;
-    let mut buf = vec![0u8; (sw * sh * 4) as usize];
-    rgba.CopyPixels(std::ptr::null(), sw * 4, &mut buf).ok()?;
-    Some(buf)
 }
 
 /// Hue of an RGB colour in degrees (0..360), given its max channel and chroma (> 0).
@@ -175,7 +208,8 @@ pub fn dominant(rgba: &[u8]) -> Option<[u8; 3]> {
         if chroma < MIN_CHROMA || max < MIN_VALUE {
             continue;
         }
-        let bin = ((hue(r, g, b, max, chroma) / 360.0 * HUE_BINS as f64) as usize).min(HUE_BINS - 1);
+        let bin =
+            ((hue(r, g, b, max, chroma) / 360.0 * HUE_BINS as f64) as usize).min(HUE_BINS - 1);
         let weight = (chroma as f64).powi(2);
         bins[bin] += weight;
         votes.push((bin, weight, [r, g, b]));
@@ -183,7 +217,9 @@ pub fn dominant(rgba: &[u8]) -> Option<[u8; 3]> {
     if seen == 0 || (votes.len() as f64) < seen as f64 * MIN_COLORFUL {
         return None;
     }
-    let around = |i: usize| bins[(i + HUE_BINS - 1) % HUE_BINS] * 0.5 + bins[i] + bins[(i + 1) % HUE_BINS] * 0.5;
+    let around = |i: usize| {
+        bins[(i + HUE_BINS - 1) % HUE_BINS] * 0.5 + bins[i] + bins[(i + 1) % HUE_BINS] * 0.5
+    };
     let peak = (0..HUE_BINS).max_by(|&a, &b| around(a).total_cmp(&around(b)))?;
     let near = |bin: usize| {
         let d = bin.abs_diff(peak);
@@ -205,7 +241,9 @@ mod tests {
 
     /// An RGBA picture made of (colour, pixel count) runs.
     fn picture(runs: &[([u8; 3], usize)]) -> Vec<u8> {
-        runs.iter().flat_map(|&(c, n)| std::iter::repeat_n([c[0], c[1], c[2], 255], n).flatten()).collect()
+        runs.iter()
+            .flat_map(|&(c, n)| std::iter::repeat_n([c[0], c[1], c[2], 255], n).flatten())
+            .collect()
     }
 
     fn hue_of(c: [u8; 3]) -> f64 {
@@ -220,14 +258,27 @@ mod tests {
 
     #[test]
     fn a_single_colour_comes_back() {
-        assert_eq!(dominant(&picture(&[([20, 110, 220], 400)])), Some([20, 110, 220]));
+        assert_eq!(
+            dominant(&picture(&[([20, 110, 220], 400)])),
+            Some([20, 110, 220])
+        );
     }
 
     #[test]
     fn grey_black_and_white_have_no_colour() {
-        assert_eq!(dominant(&picture(&[([128, 128, 128], 300), ([0, 0, 0], 300), ([255, 255, 255], 300)])), None);
+        assert_eq!(
+            dominant(&picture(&[
+                ([128, 128, 128], 300),
+                ([0, 0, 0], 300),
+                ([255, 255, 255], 300)
+            ])),
+            None
+        );
         // A trace of colour is not enough either.
-        assert_eq!(dominant(&picture(&[([128, 128, 128], 990), ([255, 0, 0], 10)])), None);
+        assert_eq!(
+            dominant(&picture(&[([128, 128, 128], 990), ([255, 0, 0], 10)])),
+            None
+        );
     }
 
     #[test]
@@ -252,7 +303,12 @@ mod tests {
     #[test]
     fn reds_either_side_of_zero_count_together() {
         // 355° and 5°: one red, split across the wrap of the hue circle.
-        let c = dominant(&picture(&[([220, 20, 40], 300), ([220, 40, 20], 300), ([30, 160, 60], 400)])).unwrap();
+        let c = dominant(&picture(&[
+            ([220, 20, 40], 300),
+            ([220, 40, 20], 300),
+            ([30, 160, 60], 400),
+        ]))
+        .unwrap();
         assert!(hue_gap(hue_of(c), 0.0) < 10.0, "{c:?}");
     }
 
@@ -278,24 +334,35 @@ mod tests {
             enc.set_color(png::ColorType::Rgb);
             enc.set_depth(png::BitDepth::Eight);
             let mut wr = enc.write_header().unwrap();
-            let px: Vec<u8> = std::iter::repeat_n(rgb, (w * h) as usize).flatten().collect();
+            let px: Vec<u8> = std::iter::repeat_n(rgb, (w * h) as usize)
+                .flatten()
+                .collect();
             wr.write_image_data(&px).unwrap();
         }
-        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out))
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(out)
+        )
     }
 
     #[test]
     fn reads_a_data_url_through_windows_decoders() {
         // Larger than SAMPLE, so the downscale runs too.
-        assert_eq!(accent_from(&png_data_url(300, 120, [200, 60, 160])).as_deref(), Some("#c83ca0"));
+        assert_eq!(
+            accent_from(&png_data_url(300, 120, [200, 60, 160])).as_deref(),
+            Some("#c83ca0")
+        );
     }
 
     #[test]
     fn reads_a_file_path() {
         use base64::Engine;
         let url = png_data_url(64, 64, [30, 170, 120]);
-        let bytes = base64::engine::general_purpose::STANDARD.decode(url.split_once(',').unwrap().1).unwrap();
-        let path = std::env::temp_dir().join(format!("glint-accent-test-{}.png", std::process::id()));
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(url.split_once(',').unwrap().1)
+            .unwrap();
+        let path =
+            std::env::temp_dir().join(format!("glint-accent-test-{}.png", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
         let got = accent_from(path.to_str().unwrap());
         let _ = std::fs::remove_file(&path);
@@ -316,7 +383,10 @@ mod tests {
     #[ignore = "reads this PC's wallpaper"]
     fn this_desktop() {
         let preview = crate::controls::wallpaper_preview();
-        println!("desktop accent: {:?}", preview.as_deref().and_then(accent_from));
+        println!(
+            "desktop accent: {:?}",
+            preview.as_deref().and_then(accent_from)
+        );
     }
 
     #[test]

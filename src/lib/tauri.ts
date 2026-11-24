@@ -176,6 +176,8 @@ export interface TrayItem {
 
 export const tray = {
   items: () => invoke<TrayItem[]>("tray_items"),
+  /** Opens the app's own tray menu at the cursor; false if its icon isn't known. */
+  menu: (path: string) => invoke<boolean>("tray_menu", { path }).catch(() => false),
 };
 
 export interface RadiosState {

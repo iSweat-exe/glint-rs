@@ -4,10 +4,13 @@
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GdiFlush, GetDC, ReleaseDC,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC, SRCCOPY,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, HBITMAP, HDC, ReleaseDC, SRCCOPY,
+    SelectObject,
 };
-use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+};
 
 use super::Backend;
 use crate::shell;
@@ -22,23 +25,31 @@ struct Surface {
 
 impl Surface {
     unsafe fn new(screen: HDC, w: i32, h: i32) -> Option<Self> {
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
+        unsafe {
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
                 ..Default::default()
-            },
-            ..Default::default()
-        };
-        let dc = CreateCompatibleDC(Some(screen));
-        let mut bits = std::ptr::null_mut();
-        let bmp = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        SelectObject(dc, bmp.into());
-        Some(Self { dc, bmp, bits: bits as *mut u8, w, h })
+            };
+            let dc = CreateCompatibleDC(Some(screen));
+            let mut bits = std::ptr::null_mut();
+            let bmp = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+            SelectObject(dc, bmp.into());
+            Some(Self {
+                dc,
+                bmp,
+                bits: bits as *mut u8,
+                w,
+                h,
+            })
+        }
     }
 }
 
@@ -60,7 +71,10 @@ impl ScreenCapture {
     pub fn new() -> Result<Self, String> {
         unsafe { SetWindowDisplayAffinity(shell::dock(), WDA_EXCLUDEFROMCAPTURE) }
             .map_err(|e| format!("cannot exclude the dock from capture: {e}"))?;
-        Ok(Self { screen: unsafe { GetDC(None) }, surface: None })
+        Ok(Self {
+            screen: unsafe { GetDC(None) },
+            surface: None,
+        })
     }
 }
 
@@ -74,7 +88,9 @@ impl Backend for ScreenCapture {
         if self.surface.as_ref().is_none_or(|s| s.w != w || s.h != h) {
             self.surface = unsafe { Surface::new(self.screen, w, h) };
         }
-        let Some(s) = self.surface.as_ref() else { return false };
+        let Some(s) = self.surface.as_ref() else {
+            return false;
+        };
         unsafe {
             if BitBlt(s.dc, 0, 0, w, h, Some(self.screen), r.left, r.top, SRCCOPY).is_err() {
                 return false;

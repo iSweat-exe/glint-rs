@@ -1,6 +1,7 @@
 import { Channel } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { feedDesktop, gpuStatus, stopDesktop, subscribeGpu } from "../../glass/gpu";
+import { nativeStatus, nativeWanted, startNative, stopNative, subscribeNative } from "../../glass/native";
 import { invoke } from "../../lib/tauri";
 import { useLayout } from "../../store/layout";
 import { GLASS_FPS_DISPLAY, glassFpsFor } from "../../store/layoutModel";
@@ -35,6 +36,28 @@ const nextSession = () => (lastSession = Math.max(lastSession + 1, Date.now() * 
  * stopped if the two commands crossed.)
  */
 export function DesktopBackdrop() {
+  // Native first (Rust draws the glass under the page, no frames over IPC);
+  // the web capture below takes over if it can't run or fails later.
+  const native = useSyncExternalStore(subscribeNative, nativeStatus);
+  if (nativeWanted() && native !== "failed") return <NativeBackdrop />;
+  return <WebBackdrop />;
+}
+
+/** Native glass: starts Rust's capture + renderer, sends nothing per frame. */
+function NativeBackdrop() {
+  useEffect(() => {
+    const session = nextSession();
+    void startNative(session, 30);
+    return () => stopNative(session);
+  }, []);
+  const chosen = useLayout((l) => glassFpsFor(l.settings, true));
+  const refresh = useRefreshRate();
+  const fps = chosen === GLASS_FPS_DISPLAY ? refresh : chosen;
+  useEffect(() => void invoke("glass_set_fps", { fps }).catch(() => {}), [fps]);
+  return null;
+}
+
+function WebBackdrop() {
   const status = useSyncExternalStore(subscribeGpu, gpuStatus);
   const failed = status === "failed";
   useEffect(() => {

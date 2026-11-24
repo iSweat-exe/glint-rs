@@ -2,18 +2,17 @@
 
 use std::path::Path;
 
-use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, HMONITOR, MONITORINFO,
-    MONITOR_DEFAULTTOPRIMARY,
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
-use windows::Win32::Foundation::POINT;
+use windows::core::{PCWSTR, PWSTR};
 
 /// Null-terminated UTF-16 buffer for Win32 calls.
 pub fn wide(s: &str) -> Vec<u16> {
@@ -43,11 +42,13 @@ fn monitor_info(h: HMONITOR) -> Option<Monitor> {
         cbSize: std::mem::size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    unsafe { GetMonitorInfoW(h, &mut mi) }.as_bool().then(|| Monitor {
-        handle: h.0 as isize,
-        rect: mi.rcMonitor,
-        work: mi.rcWork,
-    })
+    unsafe { GetMonitorInfoW(h, &mut mi) }
+        .as_bool()
+        .then_some(Monitor {
+            handle: h.0 as isize,
+            rect: mi.rcMonitor,
+            work: mi.rcWork,
+        })
 }
 
 /// The primary monitor. Multi-monitor support would select by id here.
@@ -73,8 +74,19 @@ pub fn monitor_at(x: i32, y: i32) -> Option<Monitor> {
 /// render at once it sits on that monitor.
 pub fn scale_of_monitor(handle: isize) -> f64 {
     let (mut x, mut y) = (0u32, 0u32);
-    let ok = unsafe { GetDpiForMonitor(HMONITOR(handle as *mut core::ffi::c_void), MDT_EFFECTIVE_DPI, &mut x, &mut y) };
-    if ok.is_ok() && x > 0 { x as f64 / 96.0 } else { 1.0 }
+    let ok = unsafe {
+        GetDpiForMonitor(
+            HMONITOR(handle as *mut core::ffi::c_void),
+            MDT_EFFECTIVE_DPI,
+            &mut x,
+            &mut y,
+        )
+    };
+    if ok.is_ok() && x > 0 {
+        x as f64 / 96.0
+    } else {
+        1.0
+    }
 }
 
 /// DPI scale of a window (1.0 = 96 dpi).
@@ -98,7 +110,12 @@ pub fn process_exe(pid: u32) -> Option<String> {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; 1024];
         let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        );
         let _ = CloseHandle(handle);
         ok.ok()?;
         Some(String::from_utf16_lossy(&buf[..len as usize]))
@@ -115,9 +132,14 @@ pub fn exe_display_name(path: &str) -> String {
     if let Some(n) = cache.lock().get(path) {
         return n.clone();
     }
-    let name = file_description(path).filter(|d| !d.trim().is_empty()).unwrap_or_else(|| {
-        Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-    });
+    let name = file_description(path)
+        .filter(|d| !d.trim().is_empty())
+        .unwrap_or_else(|| {
+            Path::new(path)
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
     let mut cache = cache.lock();
     // Keyed by full path: updated apps (versioned folders) add new ones forever.
     if cache.len() >= 512 {
@@ -128,7 +150,9 @@ pub fn exe_display_name(path: &str) -> String {
 }
 
 fn file_description(path: &str) -> Option<String> {
-    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+    use windows::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
     let wpath = wide(path);
     unsafe {
         let size = GetFileVersionInfoSizeW(pcwstr(&wpath), None);
@@ -141,26 +165,28 @@ fn file_description(path: &str) -> Option<String> {
             let w = wide(sub);
             let mut ptr = std::ptr::null_mut();
             let mut len = 0u32;
-            VerQueryValueW(data.as_ptr() as *const _, pcwstr(&w), &mut ptr, &mut len).as_bool().then_some((ptr as *const u8, len))
+            VerQueryValueW(data.as_ptr() as *const _, pcwstr(&w), &mut ptr, &mut len)
+                .as_bool()
+                .then_some((ptr as *const u8, len))
         };
         // First language/codepage pair, then the common US-English fallback.
         let mut keys = Vec::new();
-        if let Some((p, len)) = query("\\VarFileInfo\\Translation") {
-            if len >= 4 {
-                let lang = u16::from_le_bytes([*p, *p.add(1)]);
-                let cp = u16::from_le_bytes([*p.add(2), *p.add(3)]);
-                keys.push(format!("{lang:04x}{cp:04x}"));
-            }
+        if let Some((p, len)) = query("\\VarFileInfo\\Translation")
+            && len >= 4
+        {
+            let lang = u16::from_le_bytes([*p, *p.add(1)]);
+            let cp = u16::from_le_bytes([*p.add(2), *p.add(3)]);
+            keys.push(format!("{lang:04x}{cp:04x}"));
         }
         keys.push("040904b0".into());
         keys.push("040904e4".into());
         for k in keys {
-            if let Some((p, len)) = query(&format!("\\StringFileInfo\\{k}\\FileDescription")) {
-                if len > 1 {
-                    let s = std::slice::from_raw_parts(p as *const u16, len as usize);
-                    let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
-                    return Some(String::from_utf16_lossy(&s[..end]).trim().to_string());
-                }
+            if let Some((p, len)) = query(&format!("\\StringFileInfo\\{k}\\FileDescription"))
+                && len > 1
+            {
+                let s = std::slice::from_raw_parts(p as *const u16, len as usize);
+                let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());
+                return Some(String::from_utf16_lossy(&s[..end]).trim().to_string());
             }
         }
         None
@@ -177,14 +203,25 @@ pub fn file_key(path: &str) -> String {
 
 /// Windows build number ("26100"), for log headers.
 pub fn os_build() -> Option<String> {
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
-    let (k, n) = (wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), wide("CurrentBuild"));
+    use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+    let (k, n) = (
+        wide(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+        wide("CurrentBuild"),
+    );
     let mut buf = vec![0u16; 32];
     let mut size = (buf.len() * 2) as u32;
     unsafe {
-        RegGetValueW(HKEY_LOCAL_MACHINE, pcwstr(&k), pcwstr(&n), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut size))
-            .ok()
-            .ok()?;
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            pcwstr(&k),
+            pcwstr(&n),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut size),
+        )
+        .ok()
+        .ok()?;
     }
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     Some(String::from_utf16_lossy(&buf[..end]))

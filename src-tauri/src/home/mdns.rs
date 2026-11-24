@@ -74,7 +74,10 @@ pub fn parse(p: &[u8], from: Ipv4Addr) -> Option<Bridge> {
         let len = u16_at(p, next + 8)? as usize;
         let data = next + 10;
         let rdata = p.get(data..data + len)?;
-        let is_service = |n: &str| n.eq_ignore_ascii_case(SERVICE) || n.to_ascii_lowercase().ends_with(&format!(".{SERVICE}"));
+        let is_service = |n: &str| {
+            n.eq_ignore_ascii_case(SERVICE)
+                || n.to_ascii_lowercase().ends_with(&format!(".{SERVICE}"))
+        };
         match kind {
             // PTR: the service → "Hue Bridge - 23A4B5._hue._tcp.local"
             12 if owner.eq_ignore_ascii_case(SERVICE) => {
@@ -89,11 +92,13 @@ pub fn parse(p: &[u8], from: Ipv4Addr) -> Option<Bridge> {
                 let mut i = 0;
                 while i < rdata.len() {
                     let n = rdata[i] as usize;
-                    let entry = String::from_utf8_lossy(rdata.get(i + 1..i + 1 + n).unwrap_or_default());
-                    if let Some(v) = entry.strip_prefix("bridgeid=") {
-                        if v.len() == 16 && v.chars().all(|c| c.is_ascii_hexdigit()) {
-                            id = Some(v.to_ascii_lowercase());
-                        }
+                    let entry =
+                        String::from_utf8_lossy(rdata.get(i + 1..i + 1 + n).unwrap_or_default());
+                    if let Some(v) = entry.strip_prefix("bridgeid=")
+                        && v.len() == 16
+                        && v.chars().all(|c| c.is_ascii_hexdigit())
+                    {
+                        id = Some(v.to_ascii_lowercase());
                     }
                     i += 1 + n;
                 }
@@ -108,20 +113,32 @@ pub fn parse(p: &[u8], from: Ipv4Addr) -> Option<Bridge> {
         return None;
     }
     // The address it announces, if local; else the one it answered from.
-    let ip = ip.filter(|a| a.is_private() || a.is_link_local()).unwrap_or(from);
+    let ip = ip
+        .filter(|a| a.is_private() || a.is_link_local())
+        .unwrap_or(from);
     if !(ip.is_private() || ip.is_link_local()) {
         return None;
     }
-    Some(Bridge { ip: ip.to_string(), bridge_id: id, name: name.unwrap_or_else(|| "Hue Bridge".into()) })
+    Some(Bridge {
+        ip: ip.to_string(),
+        bridge_id: id,
+        name: name.unwrap_or_else(|| "Hue Bridge".into()),
+    })
 }
 
 /// Asks the LAN and collects answers for a couple of seconds.
 pub fn discover() -> Result<Vec<Bridge>, String> {
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).map_err(|e| e.to_string())?;
-    socket.set_multicast_ttl_v4(255).map_err(|e| e.to_string())?;
-    socket.set_read_timeout(Some(Duration::from_millis(250))).map_err(|e| e.to_string())?;
+    socket
+        .set_multicast_ttl_v4(255)
+        .map_err(|e| e.to_string())?;
+    socket
+        .set_read_timeout(Some(Duration::from_millis(250)))
+        .map_err(|e| e.to_string())?;
     let q = query();
-    socket.send_to(&q, GROUP).map_err(|e| format!("Couldn't search the network ({e})"))?;
+    socket
+        .send_to(&q, GROUP)
+        .map_err(|e| format!("Couldn't search the network ({e})"))?;
     let start = Instant::now();
     let mut resent = false;
     let mut found: Vec<Bridge> = Vec::new();
@@ -134,14 +151,18 @@ pub fn discover() -> Result<Vec<Bridge>, String> {
         }
         match socket.recv_from(&mut buf) {
             Ok((n, SocketAddr::V4(from))) => {
-                if let Some(b) = parse(&buf[..n], *from.ip()) {
-                    if !found.iter().any(|f| f.ip == b.ip) {
-                        found.push(b);
-                    }
+                if let Some(b) = parse(&buf[..n], *from.ip())
+                    && !found.iter().any(|f| f.ip == b.ip)
+                {
+                    found.push(b);
                 }
             }
             Ok(_) => {}
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
             Err(e) => {
                 log::debug!("mdns: {e}");
             }
@@ -186,7 +207,10 @@ mod tests {
         // after the owner and the 10 bytes of type, class, TTL and length.
         let instance_at = (p.len() + service.len() + 10) as u8;
         record(&mut p, &service, 12, &instance);
-        let txt: Vec<u8> = ["bridgeid=001788fffe23a4b5", "modelid=BSB002"].iter().flat_map(|s| std::iter::once(s.len() as u8).chain(s.bytes())).collect();
+        let txt: Vec<u8> = ["bridgeid=001788fffe23a4b5", "modelid=BSB002"]
+            .iter()
+            .flat_map(|s| std::iter::once(s.len() as u8).chain(s.bytes()))
+            .collect();
         record(&mut p, &[0xc0, instance_at], 16, &txt);
         let mut srv = vec![0, 0, 0, 0, 0x01, 0xbb];
         name(&mut srv, "001788fffe23a4b5.local");
@@ -208,14 +232,26 @@ mod tests {
     #[test]
     fn reads_a_bridge_answer() {
         let b = parse(&answer([192, 168, 1, 30]), Ipv4Addr::new(192, 168, 1, 30)).unwrap();
-        assert_eq!(b, Bridge { ip: "192.168.1.30".into(), bridge_id: Some("001788fffe23a4b5".into()), name: "Hue Bridge - 23A4B5".into() });
+        assert_eq!(
+            b,
+            Bridge {
+                ip: "192.168.1.30".into(),
+                bridge_id: Some("001788fffe23a4b5".into()),
+                name: "Hue Bridge - 23A4B5".into()
+            }
+        );
     }
 
     #[test]
     fn ignores_public_addresses_and_other_services() {
         assert!(parse(&answer([8, 8, 8, 8]), Ipv4Addr::new(8, 8, 8, 8)).is_none());
         // A public A record falls back to the (private) sender.
-        assert_eq!(parse(&answer([8, 8, 8, 8]), Ipv4Addr::new(10, 0, 0, 7)).unwrap().ip, "10.0.0.7");
+        assert_eq!(
+            parse(&answer([8, 8, 8, 8]), Ipv4Addr::new(10, 0, 0, 7))
+                .unwrap()
+                .ip,
+            "10.0.0.7"
+        );
         let mut other = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
         name(&mut other, "_googlecast._tcp.local");
         let mut rdata = vec![];
@@ -229,7 +265,14 @@ mod tests {
     #[test]
     fn survives_garbage() {
         assert!(parse(&[], Ipv4Addr::new(192, 168, 1, 1)).is_none());
-        assert!(parse(&[0, 0, 0x84, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0xc0, 12], Ipv4Addr::new(192, 168, 1, 1)).is_none(), "pointer loop");
+        assert!(
+            parse(
+                &[0, 0, 0x84, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0xc0, 12],
+                Ipv4Addr::new(192, 168, 1, 1)
+            )
+            .is_none(),
+            "pointer loop"
+        );
         let mut cut = answer([192, 168, 1, 30]);
         cut.truncate(cut.len() - 3);
         assert!(parse(&cut, Ipv4Addr::new(192, 168, 1, 30)).is_none());

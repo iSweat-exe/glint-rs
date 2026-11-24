@@ -88,7 +88,9 @@ const Check = () => (
  * work; hovering highlights in the accent colour.
  */
 export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
-  const x = useUi((u) => u.menu?.x ?? 0);
+  // Undefined once the menu closes: it fades out where it was (it used to
+  // fall back to 0 and jump to the screen's left edge during its exit).
+  const x = useUi((u) => u.menu?.x);
   const top = useLayout((l) => l.settings.position === "top");
   const bar = useBarMetrics();
   const el = useRef<HTMLDivElement | null>(null);
@@ -100,6 +102,7 @@ export const DockMenu = forwardRef<HTMLDivElement>(function DockMenu(_, ref) {
   const actionable = entries.filter(isAction);
 
   useLayoutEffect(() => {
+    if (x === undefined) return;
     const w = el.current?.offsetWidth ?? 200;
     setLeft(Math.round(Math.max(EDGE_GAP, Math.min(window.innerWidth - w - EDGE_GAP, x - 22))));
   }, [x]);

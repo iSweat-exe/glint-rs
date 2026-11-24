@@ -10,11 +10,15 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use windows::Win32::Foundation::{CloseHandle, FILETIME};
 use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
-use windows::Win32::System::Threading::{GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::Threading::{
+    GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 static BOOT: OnceLock<Instant> = OnceLock::new();
 static VISIBLE_AFTER: OnceLock<Duration> = OnceLock::new();
@@ -47,10 +51,13 @@ pub fn median(values: &[u32]) -> Option<u32> {
 
 /// Called when the dock window is shown for the first time.
 pub fn mark_visible() {
-    if let Some(boot) = BOOT.get() {
-        if VISIBLE_AFTER.set(boot.elapsed()).is_ok() {
-            log::info!("[startup] dock visible after {} ms", boot.elapsed().as_millis());
-        }
+    if let Some(boot) = BOOT.get()
+        && VISIBLE_AFTER.set(boot.elapsed()).is_ok()
+    {
+        log::info!(
+            "[startup] dock visible after {} ms",
+            boot.elapsed().as_millis()
+        );
     }
 }
 
@@ -59,8 +66,13 @@ fn family() -> Vec<u32> {
     let me = unsafe { GetCurrentProcessId() };
     let mut parent_of: HashMap<u32, u32> = HashMap::new();
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![me] };
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return vec![me];
+        };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         if Process32FirstW(snap, &mut e).is_ok() {
             loop {
                 parent_of.insert(e.th32ProcessID, e.th32ParentProcessID);
@@ -96,12 +108,28 @@ fn sample(pids: &[u32]) -> (u64, u64) {
     let (mut bytes, mut cpu) = (0u64, 0u64);
     for &pid in pids {
         unsafe {
-            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { continue };
-            let mut mem = PROCESS_MEMORY_COUNTERS_EX { cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() };
-            if GetProcessMemoryInfo(h, &mut mem as *mut _ as *mut PROCESS_MEMORY_COUNTERS, mem.cb).is_ok() {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                continue;
+            };
+            let mut mem = PROCESS_MEMORY_COUNTERS_EX {
+                cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+                ..Default::default()
+            };
+            if GetProcessMemoryInfo(
+                h,
+                &mut mem as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
+                mem.cb,
+            )
+            .is_ok()
+            {
                 bytes += mem.PrivateUsage as u64;
             }
-            let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+            let (mut c, mut e, mut k, mut u) = (
+                FILETIME::default(),
+                FILETIME::default(),
+                FILETIME::default(),
+                FILETIME::default(),
+            );
             if GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u).is_ok() {
                 cpu += ft(k) + ft(u);
             }
@@ -161,6 +189,10 @@ mod tests {
     fn median_of_reactions() {
         assert_eq!(median(&[]), None);
         assert_eq!(median(&[90]), Some(90));
-        assert_eq!(median(&[300, 85, 90]), Some(90), "one slow outlier does not move it");
+        assert_eq!(
+            median(&[300, 85, 90]),
+            Some(90),
+            "one slow outlier does not move it"
+        );
     }
 }

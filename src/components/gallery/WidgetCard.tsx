@@ -1,6 +1,6 @@
 import { useDraggable } from "@dnd-kit/core";
 import { AnimatePresence, motion } from "motion/react";
-import { memo, useEffect, useState } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { dock, motion as m, widthForUnits } from "../../styles/tokens";
 import type { RegisteredWidget } from "../../widgets/types";
 import { WidgetHost } from "../dock/WidgetHost";
@@ -9,8 +9,49 @@ import s from "./Gallery.module.css";
 import { fmt, messages } from "../../i18n";
 import { widgetName } from "../../widgets/i18n";
 import { announce } from "../../lib/a11y";
+import { requestPreview } from "./previewQueue";
 
 export const NEW_PREFIX = "new:";
+
+const NO_SETTINGS = {};
+
+/**
+ * The gallery's scroll box: cards inside it mount their preview only once it
+ * comes near view, through the preview queue. Outside it (the drag overlay)
+ * a preview renders at once.
+ */
+export const PreviewScrollRoot = createContext<RefObject<HTMLElement | null> | undefined>(undefined);
+
+/** One IntersectionObserver per scroll box, shared by all its cards. */
+const observers = new WeakMap<HTMLElement, { io: IntersectionObserver; seen: Map<Element, () => void> }>();
+
+function observe(root: HTMLElement, el: Element, onNear: () => void): () => void {
+  let o = observers.get(root);
+  if (!o) {
+    const seen = new Map<Element, () => void>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          seen.get(e.target)?.();
+          seen.delete(e.target);
+          io.unobserve(e.target);
+        }
+      },
+      // A screen's worth ahead, so scrolling finds them ready.
+      { root, rootMargin: "100% 0px" },
+    );
+    o = { io, seen };
+    observers.set(root, o);
+  }
+  const { io, seen } = o;
+  seen.set(el, onNear);
+  io.observe(el);
+  return () => {
+    seen.delete(el);
+    io.unobserve(el);
+  };
+}
 
 /** A widget rendered at bar size, zoomed for the gallery. */
 export function WidgetPreview({ widget }: { widget: RegisteredWidget }) {
@@ -20,7 +61,7 @@ export function WidgetPreview({ widget }: { widget: RegisteredWidget }) {
   return (
     <div className={s.preview} style={{ width: w, height: dock.unit, zoom: dock.galleryZoom }}>
       {widget.implemented ? (
-        <WidgetHost instanceId={`preview-${man.id}`} widgetId={man.id} size={man.defaultSize} settings={{}} preview />
+        <WidgetHost instanceId={`preview-${man.id}`} widgetId={man.id} size={man.defaultSize} settings={NO_SETTINGS} preview />
       ) : (
         <PlaceholderPreview manifest={man} />
       )}
@@ -28,12 +69,47 @@ export function WidgetPreview({ widget }: { widget: RegisteredWidget }) {
   );
 }
 
+/**
+ * A gallery card, mounted when it comes near view. Until then a bare shape
+ * of the same size holds its place: the real card (drag source, springs and
+ * the live preview) costs about a millisecond each, and 116 of them in the
+ * open frame blocked the open animation.
+ */
+export const LazyWidgetCard = memo(function LazyWidgetCard(props: Props) {
+  const root = useContext(PreviewScrollRoot);
+  const [ready, setReady] = useState(root === undefined);
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Effects run once refs are set: the scroll box is there by now.
+    const box = root?.current;
+    if (ready || !box || !el.current) return;
+    let cancel = () => {};
+    const stop = observe(box, el.current, () => {
+      cancel = requestPreview(() => setReady(true));
+    });
+    return () => {
+      stop();
+      cancel();
+    };
+  }, [ready, root]);
+  if (ready) return <WidgetCard {...props} fadeIn={root !== undefined} />;
+  const man = props.widget.manifest;
+  return (
+    <div ref={el} className={s.card} aria-hidden>
+      <div className={s.cardShell} style={{ width: widthForUnits(man.sizes[man.defaultSize]!.w), height: dock.unit, zoom: dock.galleryZoom }} />
+      <span className={s.label}>{widgetName(man.id)}</span>
+    </div>
+  );
+});
+
 interface Props {
   widget: RegisteredWidget;
   onAdd: (id: string) => void;
+  /** Mounted late (LazyWidgetCard): fades in over its placeholder. */
+  fadeIn?: boolean;
 }
 
-export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
+export const WidgetCard = memo(function WidgetCard({ widget, onAdd, fadeIn }: Props) {
   const { implemented, manifest } = widget;
   const name = widgetName(manifest.id);
   const [added, setAdded] = useState(0);
@@ -58,7 +134,7 @@ export const WidgetCard = memo(function WidgetCard({ widget, onAdd }: Props) {
   };
 
   return (
-    <div className={`${s.card} ${implemented ? s.cardLive : s.cardSoon}`}>
+    <div className={`${s.card} ${implemented ? s.cardLive : s.cardSoon} ${fadeIn ? s.cardIn : ""}`}>
       <motion.button
         ref={setNodeRef}
         className={s.cardHit}

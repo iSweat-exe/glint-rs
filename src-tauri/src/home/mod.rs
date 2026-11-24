@@ -100,13 +100,21 @@ fn save<T: Serialize>(key: &str, value: &T) -> Result<(), String> {
 fn status() -> Status {
     Status {
         ha: load::<HaConfig>(HA_SECRET).map(|c| c.url),
-        hue: load::<HueConfig>(HUE_SECRET).map(|c| HueStatus { ip: c.ip, bridge_id: c.id, name: c.name }),
+        hue: load::<HueConfig>(HUE_SECRET).map(|c| HueStatus {
+            ip: c.ip,
+            bridge_id: c.id,
+            name: c.name,
+        }),
     }
 }
 
 /// Runs blocking network work off the main thread.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn hue_config() -> Option<HueConfig> {
@@ -127,20 +135,30 @@ fn snapshot(ids: Option<&[String]>) -> Result<Snapshot, String> {
     if let Some(c) = ha.filter(|_| wants("ha:")) {
         match ha::devices(&Net { hue: false }, &c) {
             Ok(d) => out.devices.extend(d),
-            Err(e) => out.errors.push(SourceError { source: "ha", message: e }),
+            Err(e) => out.errors.push(SourceError {
+                source: "ha",
+                message: e,
+            }),
         }
     }
     if let Some(c) = hue.filter(|_| wants("hue:")) {
         match hue::devices(&Net { hue: true }, &c) {
             Ok(d) => out.devices.extend(d),
-            Err(e) => out.errors.push(SourceError { source: "hue", message: e }),
+            Err(e) => out.errors.push(SourceError {
+                source: "hue",
+                message: e,
+            }),
         }
     }
     if let Some(ids) = ids {
         out.devices.retain(|d| ids.contains(&d.id));
     }
     for e in &out.errors {
-        log::warn!("home {}: {}", e.source, crate::diagnostics::redact(&e.message));
+        log::warn!(
+            "home {}: {}",
+            e.source,
+            crate::diagnostics::redact(&e.message)
+        );
     }
     Ok(out)
 }
@@ -177,9 +195,15 @@ pub async fn home_set(id: String, change: Change) -> Result<(), String> {
 pub async fn home_ha_connect(url: String, token: Option<String>) -> Result<Status, String> {
     blocking(move || {
         let base = net::parse_base(&url)?;
-        let token = match token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) {
+        let token = match token
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+        {
             Some(t) => t,
-            None => load::<HaConfig>(HA_SECRET).filter(|c| c.url == base.url()).map(|c| c.token).ok_or("Paste a long-lived access token")?,
+            None => load::<HaConfig>(HA_SECRET)
+                .filter(|c| c.url == base.url())
+                .map(|c| c.token)
+                .ok_or("Paste a long-lived access token")?,
         };
         let config = ha::connect(&Net { hue: false }, &base, token)?;
         save(HA_SECRET, &config)?;

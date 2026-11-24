@@ -9,27 +9,27 @@ use std::time::{Duration, UNIX_EPOCH};
 use base64::Engine;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use windows::core::{w, BOOL};
 use windows::Win32::Foundation::{HWND, LPARAM, SIZE};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, GetDIBits, GetObjectW, HBITMAP,
 };
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_LWIN, VK_MENU,
-    VIRTUAL_KEY,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_LWIN,
+    VK_MENU,
 };
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW, SIIGBF_BIGGERSIZEOK,
-    SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    SIIGBF_THUMBNAILONLY, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowTextLengthW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, GWL_EXSTYLE,
-    GW_OWNER, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, WS_EX_TOOLWINDOW,
+    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow,
+    GetWindowLongPtrW, GetWindowTextLengthW, IsIconic, IsWindowVisible, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
+use windows::core::{BOOL, w};
 
 use crate::win;
 
@@ -48,7 +48,8 @@ pub struct RunningWindow {
 /// process owning its `Windows.UI.Core.CoreWindow` child.
 fn uwp_exe(frame: HWND) -> Option<String> {
     use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
-    let child = unsafe { FindWindowExW(Some(frame), None, w!("Windows.UI.Core.CoreWindow"), None) }.ok()?;
+    let child =
+        unsafe { FindWindowExW(Some(frame), None, w!("Windows.UI.Core.CoreWindow"), None) }.ok()?;
     win::window_exe(child)
 }
 
@@ -86,9 +87,11 @@ pub fn focus_window(h: HWND) {
 /// Top-level, user-facing windows in z-order (front first).
 pub fn running_windows() -> Vec<RunningWindow> {
     unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let out = &mut *(lparam.0 as *mut Vec<isize>);
-        out.push(hwnd.0 as isize);
-        true.into()
+        unsafe {
+            let out = &mut *(lparam.0 as *mut Vec<isize>);
+            out.push(hwnd.0 as isize);
+            true.into()
+        }
     }
     let mut handles: Vec<isize> = Vec::new();
     unsafe {
@@ -117,11 +120,17 @@ pub fn running_windows() -> Vec<RunningWindow> {
                 let mut class = [0u16; 64];
                 let n = GetClassNameW(h, &mut class) as usize;
                 let class = String::from_utf16_lossy(&class[..n]);
-                if matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+                if matches!(
+                    class.as_str(),
+                    "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                ) {
                     return None;
                 }
                 let mut pid = 0u32;
-                windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(h, Some(&mut pid));
+                windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+                    h,
+                    Some(&mut pid),
+                );
                 if pid == own_pid {
                     return None;
                 }
@@ -130,7 +139,11 @@ pub fn running_windows() -> Vec<RunningWindow> {
             if win::file_key(&exe) == "applicationframehost.exe" {
                 exe = uwp_exe(h)?;
             }
-            Some(RunningWindow { hwnd: raw, key: win::file_key(&exe), exe })
+            Some(RunningWindow {
+                hwnd: raw,
+                key: win::file_key(&exe),
+                exe,
+            })
         })
         .collect()
 }
@@ -198,7 +211,12 @@ fn disk_entry(path: &str) -> Option<(PathBuf, bool)> {
     // the key, so icons cached at an older, smaller size are not served again.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let size = (ICON_SIZE as u32).to_le_bytes();
-    for b in path.to_lowercase().bytes().chain(mtime.unwrap_or(0).to_le_bytes()).chain(size) {
+    for b in path
+        .to_lowercase()
+        .bytes()
+        .chain(mtime.unwrap_or(0).to_le_bytes())
+        .chain(size)
+    {
         h ^= b as u64;
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
@@ -210,18 +228,30 @@ const DATA_URL: &str = "data:image/png;base64,";
 fn disk_read(path: &str) -> Option<String> {
     let (file, dated) = disk_entry(path)?;
     if !dated {
-        let age = std::fs::metadata(&file).and_then(|m| m.modified()).ok()?.elapsed().unwrap_or_default();
+        let age = std::fs::metadata(&file)
+            .and_then(|m| m.modified())
+            .ok()?
+            .elapsed()
+            .unwrap_or_default();
         if age > DISK_TTL {
             return None;
         }
     }
     let png = std::fs::read(file).ok()?;
-    Some(format!("{DATA_URL}{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    Some(format!(
+        "{DATA_URL}{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    ))
 }
 
 fn disk_write(path: &str, url: &str) {
-    let Some((file, _)) = disk_entry(path) else { return };
-    let Some(png) = url.strip_prefix(DATA_URL).and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok()) else {
+    let Some((file, _)) = disk_entry(path) else {
+        return;
+    };
+    let Some(png) = url
+        .strip_prefix(DATA_URL)
+        .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+    else {
         return;
     };
     // Write then rename: a crash mid-write never leaves a truncated PNG behind.
@@ -296,16 +326,23 @@ fn extract_icon(path: &str, size: i32) -> Option<String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let wpath = win::wide(path);
-        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(win::pcwstr(&wpath), None).ok()?;
+        let factory: IShellItemImageFactory =
+            SHCreateItemFromParsingName(win::pcwstr(&wpath), None).ok()?;
         let hbmp = factory
-            .GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+            .GetImage(
+                SIZE { cx: size, cy: size },
+                SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK,
+            )
             .ok()?;
         let rgba = bitmap_rgba(hbmp);
         let _ = DeleteObject(hbmp.into());
         let (w, h, px) = rgba?;
         let (w, h, px) = crop_tiny(w, h, px);
         let png = encode_png(w, h, &px, png::ColorType::Rgba)?;
-        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+        Some(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ))
     }
 }
 
@@ -315,52 +352,84 @@ pub fn thumbnail(path: &str, size: i32) -> Option<String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let wpath = win::wide(path);
-        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(win::pcwstr(&wpath), None).ok()?;
-        let hbmp = factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_THUMBNAILONLY).ok()?;
+        let factory: IShellItemImageFactory =
+            SHCreateItemFromParsingName(win::pcwstr(&wpath), None).ok()?;
+        let hbmp = factory
+            .GetImage(SIZE { cx: size, cy: size }, SIIGBF_THUMBNAILONLY)
+            .ok()?;
         let rgba = bitmap_rgba(hbmp);
         let _ = DeleteObject(hbmp.into());
         let (w, h, px) = rgba?;
-        let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+        let rgb: Vec<u8> = px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
         let png = encode_png(w, h, &rgb, png::ColorType::Rgb)?;
-        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+        Some(format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ))
     }
 }
 
 unsafe fn bitmap_rgba(hbmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
-    let mut bm = BITMAP::default();
-    if GetObjectW(hbmp.into(), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as _)) == 0 {
-        return None;
-    }
-    let (w, h) = (bm.bmWidth, bm.bmHeight.abs());
-    let mut info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w,
-            biHeight: -h, // top-down
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
+    unsafe {
+        let mut bm = BITMAP::default();
+        if GetObjectW(
+            hbmp.into(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as _),
+        ) == 0
+        {
+            return None;
+        }
+        let (w, h) = (bm.bmWidth, bm.bmHeight.abs());
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
             ..Default::default()
-        },
-        ..Default::default()
-    };
-    let mut buf = vec![0u8; (w * h * 4) as usize];
-    let dc = CreateCompatibleDC(None);
-    let lines = GetDIBits(dc, hbmp, 0, h as u32, Some(buf.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
-    let _ = DeleteDC(dc);
-    if lines == 0 {
-        return None;
+        };
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        let dc = CreateCompatibleDC(None);
+        let lines = GetDIBits(
+            dc,
+            hbmp,
+            0,
+            h as u32,
+            Some(buf.as_mut_ptr() as _),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteDC(dc);
+        if lines == 0 {
+            return None;
+        }
+        // BGRA premultiplied -> RGBA straight alpha.
+        for px in buf.as_chunks_mut::<4>().0 {
+            let a = px[3] as u32;
+            let un = |c: u8| {
+                if a > 0 && a < 255 {
+                    (c as u32 * 255 / a).min(255) as u8
+                } else {
+                    c
+                }
+            };
+            let (b, g, r) = (px[0], px[1], px[2]);
+            px[0] = un(r);
+            px[1] = un(g);
+            px[2] = un(b);
+        }
+        Some((w as u32, h as u32, buf))
     }
-    // BGRA premultiplied -> RGBA straight alpha.
-    for px in buf.chunks_exact_mut(4) {
-        let a = px[3] as u32;
-        let un = |c: u8| if a > 0 && a < 255 { (c as u32 * 255 / a).min(255) as u8 } else { c };
-        let (b, g, r) = (px[0], px[1], px[2]);
-        px[0] = un(r);
-        px[1] = un(g);
-        px[2] = un(b);
-    }
-    Some((w as u32, h as u32, buf))
 }
 
 fn encode_png(w: u32, h: u32, pixels: &[u8], color: png::ColorType) -> Option<Vec<u8>> {
@@ -378,20 +447,30 @@ fn encode_png(w: u32, h: u32, pixels: &[u8], color: png::ColorType) -> Option<Ve
 // ---------------------------------------------------------------- activation
 
 pub(crate) unsafe fn key_tap(keys: &[VIRTUAL_KEY]) {
-    let mut inputs: Vec<INPUT> = Vec::new();
-    let mk = |vk: VIRTUAL_KEY, up: bool| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, ..Default::default() },
-        },
-    };
-    for &k in keys {
-        inputs.push(mk(k, false));
+    unsafe {
+        let mut inputs: Vec<INPUT> = Vec::new();
+        let mk = |vk: VIRTUAL_KEY, up: bool| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    dwFlags: if up {
+                        KEYEVENTF_KEYUP
+                    } else {
+                        Default::default()
+                    },
+                    ..Default::default()
+                },
+            },
+        };
+        for &k in keys {
+            inputs.push(mk(k, false));
+        }
+        for &k in keys.iter().rev() {
+            inputs.push(mk(k, true));
+        }
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
     }
-    for &k in keys.iter().rev() {
-        inputs.push(mk(k, true));
-    }
-    SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
 }
 
 pub fn launch(path: &str, args: Option<&str>) -> Result<(), String> {
@@ -402,12 +481,19 @@ pub fn launch(path: &str, args: Option<&str>) -> Result<(), String> {
             None,
             w!("open"),
             win::pcwstr(&file),
-            params.as_ref().map(|p| win::pcwstr(p)).unwrap_or(windows::core::PCWSTR::null()),
+            params
+                .as_ref()
+                .map(|p| win::pcwstr(p))
+                .unwrap_or(windows::core::PCWSTR::null()),
             None,
             SW_SHOWNORMAL,
         )
     };
-    if r.0 as isize > 32 { Ok(()) } else { Err(format!("could not launch {path}")) }
+    if r.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(format!("could not launch {path}"))
+    }
 }
 
 // ---------------------------------------------------------------- commands
@@ -438,7 +524,10 @@ pub async fn app_icon(path: String) -> Option<String> {
         return Some(hit);
     }
     let p = path.clone();
-    let icon = tauri::async_runtime::spawn_blocking(move || cached_icon(&p)).await.ok().flatten();
+    let icon = tauri::async_runtime::spawn_blocking(move || cached_icon(&p))
+        .await
+        .ok()
+        .flatten();
     if let Some(i) = &icon {
         icon_cache().lock().insert(path, i.clone());
     }
@@ -450,7 +539,9 @@ pub async fn app_icon(path: String) -> Option<String> {
 /// takes long enough to stall the UI thread a sync command would run on.
 #[tauri::command]
 pub async fn app_activate(app: AppRef) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || activate(app)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || activate(app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn activate(app: AppRef) -> Result<(), String> {
@@ -459,7 +550,10 @@ fn activate(app: AppRef) -> Result<(), String> {
         return Ok(());
     }
     let keys = app_keys(&app);
-    let wins: Vec<_> = running_windows().into_iter().filter(|w| keys.contains(&w.key)).collect();
+    let wins: Vec<_> = running_windows()
+        .into_iter()
+        .filter(|w| keys.contains(&w.key))
+        .collect();
     let Some(front) = wins.first() else {
         return launch(&app.path, app.args.as_deref());
     };
@@ -478,15 +572,31 @@ fn activate(app: AppRef) -> Result<(), String> {
 #[tauri::command]
 pub fn default_pins() -> Vec<PinnedApp> {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
-    let (local, pf, pf86, windir) = (env("LOCALAPPDATA"), env("ProgramFiles"), env("ProgramFiles(x86)"), env("WINDIR"));
+    let (local, pf, pf86, windir) = (
+        env("LOCALAPPDATA"),
+        env("ProgramFiles"),
+        env("ProgramFiles(x86)"),
+        env("WINDIR"),
+    );
     let exists = |p: &str| std::path::Path::new(p).exists();
-    let mut out = vec![PinnedApp { name: "Start".into(), path: START_MENU.into(), matches: vec![] }];
+    let mut out = vec![PinnedApp {
+        name: "Start".into(),
+        path: START_MENU.into(),
+        matches: vec![],
+    }];
     let mut push = |name: &str, path: String, matches: &[&str]| {
-        out.push(PinnedApp { name: name.into(), path, matches: matches.iter().map(|s| s.to_string()).collect() })
+        out.push(PinnedApp {
+            name: name.into(),
+            path,
+            matches: matches.iter().map(|s| s.to_string()).collect(),
+        })
     };
 
     push("File Explorer", format!("{windir}\\explorer.exe"), &[]);
-    for p in [format!("{local}\\Programs\\Microsoft VS Code\\Code.exe"), format!("{pf}\\Microsoft VS Code\\Code.exe")] {
+    for p in [
+        format!("{local}\\Programs\\Microsoft VS Code\\Code.exe"),
+        format!("{pf}\\Microsoft VS Code\\Code.exe"),
+    ] {
         if exists(&p) {
             push("Visual Studio Code", p, &[]);
             break;
@@ -500,10 +610,22 @@ pub fn default_pins() -> Vec<PinnedApp> {
         );
     }
     let browsers = [
-        ("Brave", format!("{pf}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe")),
-        ("Brave", format!("{local}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe")),
-        ("Google Chrome", format!("{pf}\\Google\\Chrome\\Application\\chrome.exe")),
-        ("Microsoft Edge", format!("{pf86}\\Microsoft\\Edge\\Application\\msedge.exe")),
+        (
+            "Brave",
+            format!("{pf}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"),
+        ),
+        (
+            "Brave",
+            format!("{local}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe"),
+        ),
+        (
+            "Google Chrome",
+            format!("{pf}\\Google\\Chrome\\Application\\chrome.exe"),
+        ),
+        (
+            "Microsoft Edge",
+            format!("{pf86}\\Microsoft\\Edge\\Application\\msedge.exe"),
+        ),
     ];
     if let Some((name, p)) = browsers.into_iter().find(|(_, p)| exists(p)) {
         push(name, p, &[]);
@@ -514,23 +636,30 @@ pub fn default_pins() -> Vec<PinnedApp> {
 // ---------------------------------------------------------------- installed apps
 
 /// `System.Link.TargetParsingPath`: the target of a Start-menu shortcut.
-const PKEY_LINK_TARGET: windows::Win32::Foundation::PROPERTYKEY = windows::Win32::Foundation::PROPERTYKEY {
-    fmtid: windows::core::GUID::from_u128(0xB9B4B3FC_2B51_4A42_B5D8_324146AFCF25),
-    pid: 2,
-};
+const PKEY_LINK_TARGET: windows::Win32::Foundation::PROPERTYKEY =
+    windows::Win32::Foundation::PROPERTYKEY {
+        fmtid: windows::core::GUID::from_u128(0xB9B4B3FC_2B51_4A42_B5D8_324146AFCF25),
+        pid: 2,
+    };
 
 /// Everything in Start > All apps (`shell:AppsFolder`): desktop and Store apps.
 fn list_installed() -> Vec<PinnedApp> {
     use windows::Win32::UI::Shell::{
-        BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+        BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2, SIGDN_NORMALDISPLAY,
+        SIGDN_PARENTRELATIVEPARSING,
     };
     use windows::core::Interface;
     let mut out = Vec::new();
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let folder = win::wide("shell:AppsFolder");
-        let Ok(root) = SHCreateItemFromParsingName::<_, _, IShellItem>(win::pcwstr(&folder), None) else { return out };
-        let Ok(items) = root.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return out };
+        let Ok(root) = SHCreateItemFromParsingName::<_, _, IShellItem>(win::pcwstr(&folder), None)
+        else {
+            return out;
+        };
+        let Ok(items) = root.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else {
+            return out;
+        };
         loop {
             let mut batch: [Option<IShellItem>; 1] = [None];
             let mut fetched = 0u32;
@@ -545,30 +674,41 @@ fn list_installed() -> Vec<PinnedApp> {
                     s
                 })
             };
-            let (Some(name), Some(id)) = (text(SIGDN_NORMALDISPLAY), text(SIGDN_PARENTRELATIVEPARSING)) else { continue };
+            let (Some(name), Some(id)) =
+                (text(SIGDN_NORMALDISPLAY), text(SIGDN_PARENTRELATIVEPARSING))
+            else {
+                continue;
+            };
             if name.is_empty() || id.is_empty() {
                 continue;
             }
             let lname = name.to_lowercase();
-            if lname.starts_with("uninstall") || lname.contains("désinstaller") || lname.ends_with(" help") {
+            if lname.starts_with("uninstall")
+                || lname.contains("désinstaller")
+                || lname.ends_with(" help")
+            {
                 continue;
             }
             // Exe behind the entry, so running windows light the dot up.
             let mut matches = Vec::new();
-            if let Ok(i2) = item.cast::<IShellItem2>() {
-                if let Ok(t) = i2.GetString(&PKEY_LINK_TARGET) {
-                    let target = t.to_string().unwrap_or_default();
-                    windows::Win32::System::Com::CoTaskMemFree(Some(t.0 as *const _));
-                    if target.to_lowercase().ends_with(".exe") {
-                        matches.push(win::file_key(&target));
-                    }
+            if let Ok(i2) = item.cast::<IShellItem2>()
+                && let Ok(t) = i2.GetString(&PKEY_LINK_TARGET)
+            {
+                let target = t.to_string().unwrap_or_default();
+                windows::Win32::System::Com::CoTaskMemFree(Some(t.0 as *const _));
+                if target.to_lowercase().ends_with(".exe") {
+                    matches.push(win::file_key(&target));
                 }
             }
             if id.to_lowercase().ends_with(".exe") {
                 matches.push(win::file_key(&id));
             }
             matches.dedup();
-            out.push(PinnedApp { name, path: format!(r"shell:AppsFolder\{id}"), matches });
+            out.push(PinnedApp {
+                name,
+                path: format!(r"shell:AppsFolder\{id}"),
+                matches,
+            });
         }
     }
     out.sort_by_key(|a| a.name.to_lowercase());
@@ -578,7 +718,9 @@ fn list_installed() -> Vec<PinnedApp> {
 
 #[tauri::command]
 pub async fn installed_apps() -> Vec<PinnedApp> {
-    tauri::async_runtime::spawn_blocking(list_installed).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(list_installed)
+        .await
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -590,12 +732,17 @@ mod tests {
         use base64::Engine;
         for (name, path) in [
             ("claude", r"shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude"),
-            ("chatgpt", r"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App"),
+            (
+                "chatgpt",
+                r"shell:AppsFolder\OpenAI.Codex_2p2nqsd0c76g0!App",
+            ),
         ] {
             match super::extract_icon(path, 128) {
                 Some(url) => {
                     let b64 = url.split(',').nth(1).unwrap();
-                    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(b64)
+                        .unwrap();
                     let out = std::env::temp_dir().join(format!("glint-icon-{name}.png"));
                     std::fs::write(&out, bytes).unwrap();
                     println!("{name}: {}", out.display());

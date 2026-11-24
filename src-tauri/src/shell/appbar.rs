@@ -21,8 +21,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Shell::{
-    SHAppBarMessage, ABE_BOTTOM, ABE_TOP, ABM_ACTIVATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
-    ABM_WINDOWPOSCHANGED, APPBARDATA,
+    ABE_BOTTOM, ABE_TOP, ABM_ACTIVATE, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    ABM_WINDOWPOSCHANGED, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{RegisterWindowMessageW, WM_APP};
 
@@ -118,8 +118,14 @@ pub fn notice(wparam: usize, lparam: isize) -> Notice {
 /// (physical px): from the screen edge to the far side of the pill.
 pub fn reserve_rect(edge: Edge, monitor: RECT, dock: RECT) -> RECT {
     match edge {
-        Edge::Bottom => RECT { top: dock.top.clamp(monitor.top, monitor.bottom), ..monitor },
-        Edge::Top => RECT { bottom: dock.bottom.clamp(monitor.top, monitor.bottom), ..monitor },
+        Edge::Bottom => RECT {
+            top: dock.top.clamp(monitor.top, monitor.bottom),
+            ..monitor
+        },
+        Edge::Top => RECT {
+            bottom: dock.bottom.clamp(monitor.top, monitor.bottom),
+            ..monitor
+        },
     }
 }
 
@@ -145,10 +151,14 @@ pub fn reserve(hwnd: HWND, edge: Edge, strip: Option<RECT>) {
         Edge::Top => ABE_TOP,
     };
     // Releasing: an empty rectangle on the edge.
-    let want = strip.unwrap_or(RECT::default());
+    let want = strip.unwrap_or_default();
     {
         let last = RESERVED.lock();
-        if last.as_ref().is_some_and(|(e, r)| *e == ab_edge && *r == want) || (strip.is_none() && last.is_none()) {
+        if last
+            .as_ref()
+            .is_some_and(|(e, r)| *e == ab_edge && *r == want)
+            || (strip.is_none() && last.is_none())
+        {
             return;
         }
     }
@@ -165,7 +175,15 @@ pub fn reserve(hwnd: HWND, edge: Edge, strip: Option<RECT>) {
         }
     }
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
-    log::info!("appbar: {} ({} px)", if strip.is_some() { "reserving space" } else { "released space" }, d.rc.bottom - d.rc.top);
+    log::info!(
+        "appbar: {} ({} px)",
+        if strip.is_some() {
+            "reserving space"
+        } else {
+            "released space"
+        },
+        d.rc.bottom - d.rc.top
+    );
     *RESERVED.lock() = strip.map(|_| (ab_edge, want));
 }
 
@@ -173,7 +191,12 @@ pub fn reserve(hwnd: HWND, edge: Edge, strip: Option<RECT>) {
 mod tests {
     use super::*;
 
-    const MON: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+    const MON: RECT = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
 
     #[test]
     fn notices_map_to_actions() {
@@ -186,16 +209,52 @@ mod tests {
 
     #[test]
     fn reserved_strip_reaches_from_the_edge_to_the_pill() {
-        let dock = RECT { left: 660, top: 1000, right: 1260, bottom: 1070 };
-        assert_eq!(reserve_rect(Edge::Bottom, MON, dock), RECT { left: 0, top: 1000, right: 1920, bottom: 1080 });
-        let top_dock = RECT { left: 660, top: 10, right: 1260, bottom: 80 };
-        assert_eq!(reserve_rect(Edge::Top, MON, top_dock), RECT { left: 0, top: 0, right: 1920, bottom: 80 });
+        let dock = RECT {
+            left: 660,
+            top: 1000,
+            right: 1260,
+            bottom: 1070,
+        };
+        assert_eq!(
+            reserve_rect(Edge::Bottom, MON, dock),
+            RECT {
+                left: 0,
+                top: 1000,
+                right: 1920,
+                bottom: 1080
+            }
+        );
+        let top_dock = RECT {
+            left: 660,
+            top: 10,
+            right: 1260,
+            bottom: 80,
+        };
+        assert_eq!(
+            reserve_rect(Edge::Top, MON, top_dock),
+            RECT {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 80
+            }
+        );
     }
 
     #[test]
     fn reserved_strip_stays_on_its_monitor() {
-        let second = RECT { left: 1920, top: 200, right: 4480, bottom: 1640 };
-        let dock = RECT { left: 2900, top: 1560, right: 3500, bottom: 1630 };
+        let second = RECT {
+            left: 1920,
+            top: 200,
+            right: 4480,
+            bottom: 1640,
+        };
+        let dock = RECT {
+            left: 2900,
+            top: 1560,
+            right: 3500,
+            bottom: 1630,
+        };
         let r = reserve_rect(Edge::Bottom, second, dock);
         assert_eq!((r.left, r.right, r.bottom), (1920, 4480, 1640));
         assert_eq!(r.top, 1560);
@@ -207,9 +266,16 @@ mod tests {
     #[test]
     fn window_still_reaches_the_edge_while_reserving() {
         // Work area after reserving 80 px at the bottom.
-        let work = RECT { bottom: 1000, ..MON };
+        let work = RECT {
+            bottom: 1000,
+            ..MON
+        };
         assert_eq!(window_span(Edge::Bottom, true, MON, work), (0, 1080));
-        assert_eq!(window_span(Edge::Bottom, false, MON, work), (0, 1000), "a visible taskbar is not covered");
+        assert_eq!(
+            window_span(Edge::Bottom, false, MON, work),
+            (0, 1000),
+            "a visible taskbar is not covered"
+        );
         let work_top = RECT { top: 80, ..MON };
         assert_eq!(window_span(Edge::Top, true, MON, work_top), (0, 1080));
     }

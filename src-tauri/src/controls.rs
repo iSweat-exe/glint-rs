@@ -8,25 +8,32 @@
 
 use std::os::windows::process::CommandExt;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use parking_lot::Mutex;
-use serde_json::{json, Value};
-use windows::core::PCWSTR;
+use serde_json::{Value, json};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{eCapture, eConsole, eRender, EDataFlow, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator};
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ};
-use windows::Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, VK_D, VK_LWIN, VK_N};
-use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, SHQueryRecycleBinW, SHQUERYRBINFO};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, PostMessageW, SendMessageTimeoutW, SystemParametersInfoW, HWND_BROADCAST, SMTO_ABORTIFHUNG,
-    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_INPUTLANGCHANGEREQUEST,
-    WM_SETTINGCHANGE,
+use windows::Win32::Media::Audio::{
+    EDataFlow, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eConsole, eRender,
 };
+use windows::Win32::System::Com::{
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STGM_READ,
+};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_DWORD, RegGetValueW, RegSetKeyValueW,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, VK_D, VK_LWIN, VK_N};
+use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, SHQUERYRBINFO, SHQueryRecycleBinW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetWindowThreadProcessId, HWND_BROADCAST, PostMessageW, SMTO_ABORTIFHUNG,
+    SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW, SystemParametersInfoW,
+    WM_INPUTLANGCHANGEREQUEST, WM_SETTINGCHANGE,
+};
+use windows::core::PCWSTR;
 
 use crate::providers::Provider;
 use crate::win;
@@ -39,23 +46,50 @@ fn reg_dword(key: &str, name: &str) -> Option<u32> {
     let (k, n) = (win::wide(key), win::wide(name));
     let mut v = 0u32;
     let mut size = 4u32;
-    unsafe { RegGetValueW(HKEY_CURRENT_USER, win::pcwstr(&k), win::pcwstr(&n), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as *mut _), Some(&mut size)) }
-        .ok()
-        .ok()?;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            win::pcwstr(&k),
+            win::pcwstr(&n),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut v as *mut u32 as *mut _),
+            Some(&mut size),
+        )
+    }
+    .ok()
+    .ok()?;
     Some(v)
 }
 
 fn set_reg_dword(key: &str, name: &str, value: u32) -> Result<(), String> {
     let (k, n) = (win::wide(key), win::wide(name));
-    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, win::pcwstr(&k), win::pcwstr(&n), REG_DWORD.0, Some(&value as *const u32 as *const _), 4) }
-        .ok()
-        .map_err(|e| e.to_string())
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            win::pcwstr(&k),
+            win::pcwstr(&n),
+            REG_DWORD.0,
+            Some(&value as *const u32 as *const _),
+            4,
+        )
+    }
+    .ok()
+    .map_err(|e| e.to_string())
 }
 
 fn broadcast(area: &str) {
     let w = win::wide(area);
     unsafe {
-        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
+        let _ = SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(w.as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            200,
+            None,
+        );
     }
 }
 
@@ -89,7 +123,9 @@ fn set_dnd(on: bool) -> Result<(), String> {
 
 /// Three-letter code of the foreground window's layout, as the taskbar shows it ("ENG", "FRA").
 fn language() -> Option<(String, String)> {
-    use windows::Win32::Globalization::{GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO639LANGNAME2, LOCALE_SLOCALIZEDDISPLAYNAME};
+    use windows::Win32::Globalization::{
+        GetLocaleInfoEx, LCIDToLocaleName, LOCALE_SISO639LANGNAME2, LOCALE_SLOCALIZEDDISPLAYNAME,
+    };
     unsafe {
         let fg = GetForegroundWindow();
         let thread = GetWindowThreadProcessId(fg, None);
@@ -124,7 +160,8 @@ fn next_language() {
 fn endpoint(flow: EDataFlow) -> Option<IMMDevice> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let en: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
         en.GetDefaultAudioEndpoint(flow, eConsole).ok()
     }
 }
@@ -147,8 +184,15 @@ fn device_name(dev: &IMMDevice) -> Option<String> {
 fn output() -> Option<Value> {
     let dev = endpoint(eRender)?;
     let vol = volume_of(&dev)?;
-    let (level, muted) = unsafe { (vol.GetMasterVolumeLevelScalar().ok()?, vol.GetMute().ok()?.as_bool()) };
-    Some(json!({ "name": device_name(&dev).unwrap_or_else(|| "Speakers".into()), "percent": (level * 100.0).round(), "muted": muted }))
+    let (level, muted) = unsafe {
+        (
+            vol.GetMasterVolumeLevelScalar().ok()?,
+            vol.GetMute().ok()?.as_bool(),
+        )
+    };
+    Some(
+        json!({ "name": device_name(&dev).unwrap_or_else(|| "Speakers".into()), "percent": (level * 100.0).round(), "muted": muted }),
+    )
 }
 
 fn mic_muted() -> Option<bool> {
@@ -157,9 +201,12 @@ fn mic_muted() -> Option<bool> {
 }
 
 fn set_volume(percent: f64) -> Result<(), String> {
-    let vol = endpoint(eRender).and_then(|d| volume_of(&d)).ok_or("no audio output")?;
+    let vol = endpoint(eRender)
+        .and_then(|d| volume_of(&d))
+        .ok_or("no audio output")?;
     unsafe {
-        vol.SetMasterVolumeLevelScalar((percent / 100.0).clamp(0.0, 1.0) as f32, std::ptr::null()).map_err(|e| e.to_string())?;
+        vol.SetMasterVolumeLevelScalar((percent / 100.0).clamp(0.0, 1.0) as f32, std::ptr::null())
+            .map_err(|e| e.to_string())?;
         if percent > 0.0 {
             let _ = vol.SetMute(false, std::ptr::null());
         }
@@ -168,7 +215,9 @@ fn set_volume(percent: f64) -> Result<(), String> {
 }
 
 fn toggle_mute(flow: EDataFlow) -> Result<(), String> {
-    let vol = endpoint(flow).and_then(|d| volume_of(&d)).ok_or("no audio device")?;
+    let vol = endpoint(flow)
+        .and_then(|d| volume_of(&d))
+        .ok_or("no audio device")?;
     unsafe {
         let m = vol.GetMute().map_err(|e| e.to_string())?.as_bool();
         vol.SetMute(!m, std::ptr::null()).map_err(|e| e.to_string())
@@ -186,7 +235,11 @@ struct Brightness {
 
 fn brightness() -> &'static Brightness {
     static B: OnceLock<Brightness> = OnceLock::new();
-    B.get_or_init(|| Brightness { value: Mutex::new(None), read_at: Mutex::new(None), busy: AtomicBool::new(false) })
+    B.get_or_init(|| Brightness {
+        value: Mutex::new(None),
+        read_at: Mutex::new(None),
+        busy: AtomicBool::new(false),
+    })
 }
 
 fn powershell(script: &str) -> Option<String> {
@@ -195,7 +248,9 @@ fn powershell(script: &str) -> Option<String> {
         .creation_flags(NO_WINDOW)
         .output()
         .ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// A PC whose screens expose no WMI brightness (most desktops) is asked again
@@ -204,8 +259,12 @@ const NO_PANEL_RETRY: Duration = Duration::from_secs(10 * 60);
 
 fn brightness_now() -> Option<f64> {
     let b = brightness();
-    let every = if b.value.lock().is_some() { Duration::from_secs(20) } else { NO_PANEL_RETRY };
-    let stale = b.read_at.lock().map_or(true, |t| t.elapsed() > every);
+    let every = if b.value.lock().is_some() {
+        Duration::from_secs(20)
+    } else {
+        NO_PANEL_RETRY
+    };
+    let stale = b.read_at.lock().is_none_or(|t| t.elapsed() > every);
     if stale && !b.busy.swap(true, Ordering::SeqCst) {
         std::thread::spawn(|| {
             let b = brightness();
@@ -240,7 +299,10 @@ fn set_brightness(percent: f64) {
 // ---------------------------------------------------------------- recycle bin
 
 fn bin() -> Value {
-    let mut info = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    let mut info = SHQUERYRBINFO {
+        cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
+        ..Default::default()
+    };
     match unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut info) } {
         Ok(()) => json!({ "items": info.i64NumItems, "bytes": info.i64Size }),
         Err(_) => Value::Null,
@@ -251,7 +313,15 @@ fn bin() -> Value {
 
 fn current_wallpaper() -> Option<String> {
     let mut buf = [0u16; 520];
-    unsafe { SystemParametersInfoW(SPI_GETDESKWALLPAPER, buf.len() as u32, Some(buf.as_mut_ptr() as *mut _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.ok()?;
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETDESKWALLPAPER,
+            buf.len() as u32,
+            Some(buf.as_mut_ptr() as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }
+    .ok()?;
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     let p = String::from_utf16_lossy(&buf[..end]);
     (!p.is_empty()).then_some(p)
@@ -266,7 +336,10 @@ const WALLPAPER_RAW_MAX: u64 = 2 * 1024 * 1024;
 /// The desktop picture for the wallpaper widget, as a data URL.
 #[tauri::command]
 pub async fn wallpaper_current() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(wallpaper_preview).await.ok().flatten()
+    tauri::async_runtime::spawn_blocking(wallpaper_preview)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// A small preview of the desktop picture, kept until the file changes. It
@@ -281,17 +354,24 @@ pub(crate) fn wallpaper_preview() -> Option<String> {
     let meta = std::fs::metadata(&path).ok()?;
     // The path alone is not enough: "Next wallpaper" rewrites the same files.
     let stamp = (path.clone(), meta.len(), meta.modified().ok()?);
-    if let Some((at, url)) = LAST.lock().as_ref() {
-        if *at == stamp {
-            return Some(url.clone());
-        }
+    if let Some((at, url)) = LAST.lock().as_ref()
+        && *at == stamp
+    {
+        return Some(url.clone());
     }
     let url = match crate::apps::thumbnail(&path, WALLPAPER_PREVIEW) {
         Some(url) => url,
         None if meta.len() <= WALLPAPER_RAW_MAX => {
             let bytes = std::fs::read(&path).ok()?;
-            let mime = if path.to_lowercase().ends_with(".png") { "image/png" } else { "image/jpeg" };
-            format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))
+            let mime = if path.to_lowercase().ends_with(".png") {
+                "image/png"
+            } else {
+                "image/jpeg"
+            };
+            format!(
+                "data:{mime};base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&bytes)
+            )
         }
         None => return None,
     };
@@ -304,7 +384,9 @@ const BING_DAYS: usize = 8;
 
 /// The last eight Bing pictures of the day, newest first.
 fn bing_archive() -> Result<Vec<Value>, String> {
-    let meta = crate::web::get_text(&format!("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n={BING_DAYS}&mkt=en-US"))?;
+    let meta = crate::web::get_text(&format!(
+        "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n={BING_DAYS}&mkt=en-US"
+    ))?;
     let v: Value = serde_json::from_str(&meta).map_err(|e| e.to_string())?;
     Ok(v["images"].as_array().cloned().unwrap_or_default())
 }
@@ -312,7 +394,11 @@ fn bing_archive() -> Result<Vec<Value>, String> {
 /// A picture's address base, checked to stay on bing.com.
 fn bing_base(image: &Value) -> Result<&str, String> {
     let base = image["urlbase"].as_str().ok_or("no picture")?;
-    if base.starts_with("/th?id=") { Ok(base) } else { Err("unexpected picture address".into()) }
+    if base.starts_with("/th?id=") {
+        Ok(base)
+    } else {
+        Err("unexpected picture address".into())
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -357,7 +443,9 @@ pub async fn wallpaper_apply(idx: usize) -> Result<(), String> {
     if idx >= BING_DAYS {
         return Err("no such picture".into());
     }
-    tauri::async_runtime::spawn_blocking(move || apply_bing(idx)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || apply_bing(idx))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Sets the next Bing picture of the day (the last eight, in turn) as the wallpaper.
@@ -367,7 +455,9 @@ fn next_wallpaper() -> Result<(), String> {
 }
 
 fn apply_bing(idx: usize) -> Result<(), String> {
-    let meta = crate::web::get_text(&format!("https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n=1&mkt=en-US"))?;
+    let meta = crate::web::get_text(&format!(
+        "https://www.bing.com/HPImageArchive.aspx?format=js&idx={idx}&n=1&mkt=en-US"
+    ))?;
     let v: Value = serde_json::from_str(&meta).map_err(|e| e.to_string())?;
     let base = bing_base(&v["images"][0])?;
     let bytes = crate::web::get_bytes(&format!("https://www.bing.com{base}_UHD.jpg"))?;
@@ -376,7 +466,15 @@ fn apply_bing(idx: usize) -> Result<(), String> {
     let file = dir.join(format!("bing-{idx}.jpg"));
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
     let w = win::wide(&file.to_string_lossy());
-    unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(w.as_ptr() as *mut _), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) }.map_err(|e| e.to_string())
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            Some(w.as_ptr() as *mut _),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        )
+    }
+    .map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------- provider
@@ -417,7 +515,8 @@ pub async fn system_action(action: String, value: Option<f64>) -> Result<(), Str
         "show-desktop" => keys(&[VK_LWIN, VK_D]),
         "notifications" => keys(&[VK_LWIN, VK_N]),
         "keyboard" => crate::apps::launch("osk.exe", None)?,
-        "lock" => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| e.to_string())?,
+        "lock" => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }
+            .map_err(|e| e.to_string())?,
         "screenshot-window" => crate::apps::launch("ms-screenclip:?clippingMode=Window", None)?,
         "screenshot-region" => crate::apps::launch("ms-screenclip:?clippingMode=Rectangle", None)?,
         "screenshot-screen" => crate::apps::launch("ms-screenclip:?clippingMode=Fullscreen", None)?,
@@ -429,7 +528,8 @@ pub async fn system_action(action: String, value: Option<f64>) -> Result<(), Str
         "mute-mic" => toggle_mute(eCapture)?,
         "brightness" => set_brightness(value.ok_or("missing value")?),
         // Windows asks for confirmation itself (no SHERB_NOCONFIRMATION).
-        "empty-bin" => unsafe { SHEmptyRecycleBinW(Some(HWND::default()), PCWSTR::null(), 0) }.map_err(|e| e.to_string())?,
+        "empty-bin" => unsafe { SHEmptyRecycleBinW(Some(HWND::default()), PCWSTR::null(), 0) }
+            .map_err(|e| e.to_string())?,
         "wallpaper-next" => next_wallpaper()?,
         _ => return Err(format!("unknown action '{action}'")),
     }
@@ -455,7 +555,8 @@ pub fn system_open(target: String) -> Result<(), String> {
 /// `steam://rungameid/<appid>` and nothing else: other steam:// commands can
 /// uninstall games or change Steam settings, so they stay out of reach.
 fn steam_game(t: &str) -> bool {
-    t.strip_prefix("steam://rungameid/").is_some_and(|id| (1..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()))
+    t.strip_prefix("steam://rungameid/")
+        .is_some_and(|id| (1..=10).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[cfg(test)]
@@ -465,7 +566,13 @@ mod tests {
     #[test]
     fn only_plain_steam_game_launches() {
         assert!(steam_game("steam://rungameid/620"));
-        for bad in ["steam://rungameid/", "steam://rungameid/620/x", "steam://uninstall/620", "steam://rungameid/620 -x", "steam://rungameid/12345678901"] {
+        for bad in [
+            "steam://rungameid/",
+            "steam://rungameid/620/x",
+            "steam://uninstall/620",
+            "steam://rungameid/620 -x",
+            "steam://rungameid/12345678901",
+        ] {
             assert!(!steam_game(bad), "{bad}");
         }
     }

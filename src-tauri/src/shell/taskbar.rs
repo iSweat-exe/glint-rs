@@ -7,13 +7,15 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
-use windows::Win32::UI::Shell::{SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA};
-use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOWNA,
+use windows::Win32::UI::Shell::{
+    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, IsWindowVisible, SW_HIDE, SW_SHOWNA, ShowWindow,
+};
+use windows::core::w;
 
 #[derive(Serialize, Deserialize)]
 struct Marker {
@@ -24,7 +26,8 @@ struct Marker {
 fn tray_windows() -> Vec<HWND> {
     let mut out = Vec::new();
     unsafe {
-        if let Ok(main) = FindWindowW(w!("Shell_TrayWnd"), None) {
+        // Not FindWindow: Glint's own tray listener is a Shell_TrayWnd too (tray_spy.rs).
+        if let Some(main) = crate::tray_spy::real_tray() {
             out.push(main);
         }
         let mut prev: Option<HWND> = None;
@@ -118,16 +121,25 @@ pub fn hide_with(t: &impl Tray, marker: &Path) {
         return;
     };
     if !marker.exists() {
-        let m = Marker { state: t.get_state(main) };
+        let m = Marker {
+            state: t.get_state(main),
+        };
         if let Some(dir) = marker.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Err(e) = std::fs::write(marker, serde_json::to_vec(&m).unwrap_or_default()) {
             // Without a marker we could not guarantee restoration: do nothing.
-            log::error!("taskbar: could not write {}: {e}; leaving the taskbar alone", marker.display());
+            log::error!(
+                "taskbar: could not write {}: {e}; leaving the taskbar alone",
+                marker.display()
+            );
             return;
         }
-        log::info!("taskbar: hiding {} bar(s), original state {}", trays.len(), m.state);
+        log::info!(
+            "taskbar: hiding {} bar(s), original state {}",
+            trays.len(),
+            m.state
+        );
     }
     t.set_state(main, ABS_AUTOHIDE);
     for w in trays {
@@ -152,7 +164,9 @@ pub fn keep_hidden_with(t: &impl Tray) {
 /// The state to put back from a marker's bytes. An unreadable marker still
 /// restores, to the Windows default (0, always shown): never stays hidden.
 pub fn marker_state(bytes: &[u8]) -> u32 {
-    serde_json::from_slice::<Marker>(bytes).map(|m| m.state).unwrap_or(0)
+    serde_json::from_slice::<Marker>(bytes)
+        .map(|m| m.state)
+        .unwrap_or(0)
 }
 
 /// Restores the taskbar if a marker exists. Safe to call any number of times.
@@ -161,14 +175,19 @@ pub fn restore(marker: &Path) {
 }
 
 pub fn restore_with(t: &impl Tray, marker: &Path) {
-    let Ok(bytes) = std::fs::read(marker) else { return };
+    let Ok(bytes) = std::fs::read(marker) else {
+        return;
+    };
     let state = marker_state(&bytes);
     let trays = t.windows();
     let Some(&main) = trays.first() else {
         // Explorer is restarting (sign-in, crash). It saves auto-hide itself,
         // so deleting the marker now would leave auto-hide on for good: keep
         // it, the next start or toggle restores.
-        log::warn!("taskbar: no Shell_TrayWnd to restore, keeping {}", marker.display());
+        log::warn!(
+            "taskbar: no Shell_TrayWnd to restore, keeping {}",
+            marker.display()
+        );
         return;
     };
     t.set_state(main, state);
@@ -193,7 +212,11 @@ mod tests {
 
     impl Fake {
         fn new(bars: usize, state: u32) -> Self {
-            Fake { bars, state: RefCell::new(state), hidden: RefCell::new(vec![false; bars]) }
+            Fake {
+                bars,
+                state: RefCell::new(state),
+                hidden: RefCell::new(vec![false; bars]),
+            }
         }
     }
 
@@ -230,7 +253,11 @@ mod tests {
         hide_with(&t, &m);
         assert!(m.exists(), "marker written before touching the taskbar");
         assert_eq!(*t.state.borrow(), ABS_AUTOHIDE);
-        assert_eq!(*t.hidden.borrow(), vec![true, true], "every screen's bar is hidden");
+        assert_eq!(
+            *t.hidden.borrow(),
+            vec![true, true],
+            "every screen's bar is hidden"
+        );
         restore_with(&t, &m);
         assert_eq!(*t.state.borrow(), ALWAYS_ON_TOP);
         assert_eq!(*t.hidden.borrow(), vec![false, false]);
@@ -257,7 +284,11 @@ mod tests {
         hide_with(&t, &m);
         hide_with(&t, &m);
         restore_with(&t, &m);
-        assert_eq!(*t.state.borrow(), ALWAYS_ON_TOP, "auto-hide must never be saved as the original");
+        assert_eq!(
+            *t.state.borrow(),
+            ALWAYS_ON_TOP,
+            "auto-hide must never be saved as the original"
+        );
     }
 
     #[test]

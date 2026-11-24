@@ -13,6 +13,9 @@
   overflow: hidden;
   transform-origin: 50% 100%;
   isolation: isolate;
+  /* Its own compositor layer from the first frame: the open and close springs
+     move it without repainting the 116 cards inside. */
+  will-change: transform, opacity;
   transition: background var(--dur-base) var(--ease);
 }
 
@@ -332,6 +335,24 @@
   --c-surface: var(--c-card);
   --c-surface-stroke: var(--c-card-stroke);
   pointer-events: none;
+}
+
+/* A card waiting its turn (previewQueue.ts): its bare shape, same size. */
+.cardShell {
+  border-radius: var(--r-item);
+  background: var(--c-card);
+  box-shadow: inset 0 0 0 0.5px var(--c-card-stroke);
+}
+
+/* The real card fades in over where its shape was. */
+.cardIn .cardHit {
+  animation: previewIn var(--dur-base) var(--ease) backwards;
+}
+
+@keyframes previewIn {
+  from {
+    opacity: 0;
+  }
 }
 
 .added {

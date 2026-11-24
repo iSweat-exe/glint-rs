@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use serde::Serialize;
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetBestRoute, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho2, ICMP_ECHO_REPLY, MIB_IPFORWARDROW,
+    GetBestRoute, ICMP_ECHO_REPLY, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho2, MIB_IPFORWARDROW,
 };
 
 /// A reply slower than this counts as lost: a game would stutter anyway.
@@ -61,7 +61,11 @@ fn parse_target(raw: &str) -> Result<Target, String> {
                 && !label.ends_with('-')
                 && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         });
-    if ok { Ok(Target::Host(t)) } else { Err("invalid host".into()) }
+    if ok {
+        Ok(Target::Host(t))
+    } else {
+        Err("invalid host".into())
+    }
 }
 
 /// IPv4 addresses are passed to iphlpapi in network byte order, which is
@@ -107,10 +111,10 @@ fn resolve(target: &Target) -> Result<Ipv4Addr, String> {
         Target::Host(h) => h.as_str(),
     };
     let cache = CACHE.get_or_init(Default::default);
-    if let Some((ip, at)) = cache.lock().get(key) {
-        if at.elapsed() < RESOLVE_TTL {
-            return Ok(*ip);
-        }
+    if let Some((ip, at)) = cache.lock().get(key)
+        && at.elapsed() < RESOLVE_TTL
+    {
+        return Ok(*ip);
     }
     let ip = match target {
         Target::Gateway => gateway()?,
@@ -158,12 +162,17 @@ fn echo(ip: Ipv4Addr) -> Result<Option<u32>, String> {
 fn send(raw: &str) -> Result<PingReply, String> {
     let target = parse_target(raw)?;
     let ip = resolve(&target)?;
-    Ok(PingReply { address: ip.to_string(), rtt: echo(ip)? })
+    Ok(PingReply {
+        address: ip.to_string(),
+        rtt: echo(ip)?,
+    })
 }
 
 #[tauri::command]
 pub async fn ping_send(target: String) -> Result<PingReply, String> {
-    tauri::async_runtime::spawn_blocking(move || send(&target)).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || send(&target))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -173,9 +182,24 @@ mod tests {
     #[test]
     fn targets() {
         assert_eq!(parse_target("gateway"), Ok(Target::Gateway));
-        assert_eq!(parse_target(" 1.1.1.1 "), Ok(Target::Host("1.1.1.1".into())));
-        assert_eq!(parse_target("Game-Server.example.COM."), Ok(Target::Host("game-server.example.com".into())));
-        for bad in ["", "a b", "http://x.com", "x..com", "-x.com", "x.com/path", "a;b", "[::1]"] {
+        assert_eq!(
+            parse_target(" 1.1.1.1 "),
+            Ok(Target::Host("1.1.1.1".into()))
+        );
+        assert_eq!(
+            parse_target("Game-Server.example.COM."),
+            Ok(Target::Host("game-server.example.com".into()))
+        );
+        for bad in [
+            "",
+            "a b",
+            "http://x.com",
+            "x..com",
+            "-x.com",
+            "x.com/path",
+            "a;b",
+            "[::1]",
+        ] {
             assert!(parse_target(bad).is_err(), "{bad:?} should be refused");
         }
         assert!(parse_target(&"a.".repeat(130)).is_err());

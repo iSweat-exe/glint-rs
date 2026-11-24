@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::win;
 
@@ -14,7 +14,8 @@ pub fn disk() -> Value {
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
     let root = win::wide(&format!("{drive}\\"));
     let (mut free, mut total) = (0u64, 0u64);
-    let ok = unsafe { GetDiskFreeSpaceExW(win::pcwstr(&root), Some(&mut free), Some(&mut total), None) };
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(win::pcwstr(&root), Some(&mut free), Some(&mut total), None) };
     if ok.is_err() || total == 0 {
         return Value::Null;
     }
@@ -30,7 +31,8 @@ fn net_totals() -> Option<(u64, u64)> {
         if GetIfTable2(&mut table).is_err() || table.is_null() {
             return None;
         }
-        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        let rows =
+            std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
         let (mut rx, mut tx) = (0u64, 0u64);
         for r in rows {
             let hardware = r.InterfaceAndOperStatusFlags._bitfield & 1 != 0;
@@ -50,12 +52,16 @@ pub struct Network {
 
 impl Network {
     pub fn new() -> Self {
-        Self { prev: Mutex::new(None) }
+        Self {
+            prev: Mutex::new(None),
+        }
     }
 
     /// Download / upload speed since the previous call, bytes per second.
     pub fn rates(&self) -> Value {
-        let Some((rx, tx)) = net_totals() else { return Value::Null };
+        let Some((rx, tx)) = net_totals() else {
+            return Value::Null;
+        };
         let now = Instant::now();
         let mut prev = self.prev.lock();
         let out = match *prev {
@@ -79,8 +85,8 @@ pub fn thermal_zones() -> Vec<f64> {
 
 fn temperature_list() -> Option<Vec<f64>> {
     use windows::Win32::System::Performance::{
-        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PDH_FMT_COUNTERVALUE_ITEM_W,
-        PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+        PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
     };
     unsafe {
         let mut q = PDH_HQUERY::default();
@@ -90,20 +96,30 @@ fn temperature_list() -> Option<Vec<f64>> {
         let path = win::wide(r"\Thermal Zone Information(*)\Temperature");
         let mut c = PDH_HCOUNTER::default();
         let result = (|| {
-            if PdhAddEnglishCounterW(q, win::pcwstr(&path), 0, &mut c) != 0 || PdhCollectQueryData(q) != 0 {
+            if PdhAddEnglishCounterW(q, win::pcwstr(&path), 0, &mut c) != 0
+                || PdhCollectQueryData(q) != 0
+            {
                 return None;
             }
             let (mut size, mut count) = (0u32, 0u32);
-            if PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &mut size, &mut count, None) != PDH_MORE_DATA {
+            if PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &mut size, &mut count, None)
+                != PDH_MORE_DATA
+            {
                 return None;
             }
             let mut buf = vec![0u8; size as usize];
             let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-            if PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items)) != 0 {
+            if PdhGetFormattedCounterArrayW(c, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items))
+                != 0
+            {
                 return None;
             }
             let list = std::slice::from_raw_parts(items, count as usize);
-            Some(list.iter().map(|i| i.FmtValue.Anonymous.doubleValue - 273.15).collect()) // Kelvin
+            Some(
+                list.iter()
+                    .map(|i| i.FmtValue.Anonymous.doubleValue - 273.15)
+                    .collect(),
+            ) // Kelvin
         })();
         let _ = PdhCloseQuery(q);
         result

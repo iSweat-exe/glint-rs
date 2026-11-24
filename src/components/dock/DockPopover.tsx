@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { apps, isTauri, tray, type TrayItem } from "../../lib/tauri";
 import { useBarMetrics } from "../../lib/useBarMetrics";
 import type { FolderItem, WidgetItem } from "../../store/layoutModel";
@@ -14,6 +14,7 @@ import { AiPanel } from "./panels/AiPanel";
 import { AudioPanel } from "./panels/AudioPanel";
 import { ClipboardPanel } from "./panels/ClipboardPanel";
 import { HomePanel } from "./panels/HomePanel";
+import { PostHogPanel } from "../widget-kit/online/PostHogPanel";
 import { OsuPanel } from "../widget-kit/osu/OsuPanel";
 import { PANEL_KINDS, type PanelKind } from "../../widgets/types";
 import { GlassLayer } from "./GlassLayer";
@@ -187,15 +188,29 @@ function PanelBody({ kind, item }: { kind: PanelKind; item: WidgetItem }) {
       return <ClipboardPanel />;
     case "home":
       return <HomePanel item={item} />;
+    case "posthog":
+      return <PostHogPanel item={item} />;
     default:
       return null;
   }
 }
 
-function Cell({ label, onClick, children, badge }: { label: string; onClick: () => void; children: ReactNode; badge?: ReactNode }) {
+function Cell({
+  label,
+  onClick,
+  onContextMenu,
+  children,
+  badge,
+}: {
+  label: string;
+  onClick: () => void;
+  onContextMenu?: (e: MouseEvent) => void;
+  children: ReactNode;
+  badge?: ReactNode;
+}) {
   return (
     <div className={s.cell}>
-      <motion.button className={s.cellButton} title={label} aria-label={label} whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onClick}>
+      <motion.button className={s.cellButton} title={label} aria-label={label} whileTap={{ scale: 0.9 }} transition={m.spring} onClick={onClick} onContextMenu={onContextMenu}>
         {children}
       </motion.button>
       {badge}
@@ -296,6 +311,13 @@ function TrayGrid() {
               onClick={() => {
                 close();
                 void apps.activate({ name: t.name, path: t.path }).catch(logged(`launch ${t.name}`));
+              }}
+              // The app's own menu, as on the taskbar. It takes focus, which
+              // closes the popover by itself.
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (isTauri) void tray.menu(t.path);
               }}
             >
               <span className={s.trayButton}>

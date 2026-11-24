@@ -2,11 +2,11 @@
 //! Windows Credential Manager. The UI can store, test and delete a secret but
 //! never read it back: only Rust providers call `get`.
 
-use windows::core::PWSTR;
 use windows::Win32::Security::Credentials::{
-    CredDeleteW, CredEnumerateW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_FLAGS,
-    CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
+    CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW,
+    CredEnumerateW, CredFree, CredReadW, CredWriteW,
 };
+use windows::core::PWSTR;
 
 use crate::win;
 
@@ -15,8 +15,16 @@ fn target(key: &str) -> Vec<u16> {
 }
 
 fn valid(key: &str) -> Result<(), String> {
-    let ok = !key.is_empty() && key.len() <= 128 && key.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c));
-    if ok { Ok(()) } else { Err("invalid secret key".into()) }
+    let ok = !key.is_empty()
+        && key.len() <= 128
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c));
+    if ok {
+        Ok(())
+    } else {
+        Err("invalid secret key".into())
+    }
 }
 
 /// Rust-only accessor for providers.
@@ -28,7 +36,8 @@ pub fn get(key: &str) -> Option<String> {
         let mut p: *mut CREDENTIALW = std::ptr::null_mut();
         CredReadW(win::pcwstr(&t), CRED_TYPE_GENERIC, None, &mut p).ok()?;
         let c = &*p;
-        let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
+        let bytes =
+            std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
         CredFree(p as _);
         String::from_utf8(bytes).ok()
     }
@@ -88,7 +97,9 @@ pub fn migrate_prefix(old: &str, new: &str) -> usize {
             }
             let name = c.TargetName.to_string().unwrap_or_default();
             if let Some(key) = name.strip_prefix(old) {
-                let blob = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec();
+                let blob =
+                    std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize)
+                        .to_vec();
                 found.push((key.to_string(), blob));
             }
         }

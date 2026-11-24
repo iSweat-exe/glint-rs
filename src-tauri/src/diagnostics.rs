@@ -21,10 +21,16 @@ const LOG_FILE: &str = "glint";
 const UNSEEN: &str = "crash-unseen";
 
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    let level = if cfg!(debug_assertions) { log::LevelFilter::Debug } else { log::LevelFilter::Info };
+    let level = if cfg!(debug_assertions) {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Info
+    };
     tauri_plugin_log::Builder::new()
         .clear_targets()
-        .target(Target::new(TargetKind::LogDir { file_name: Some(LOG_FILE.into()) }))
+        .target(Target::new(TargetKind::LogDir {
+            file_name: Some(LOG_FILE.into()),
+        }))
         .target(Target::new(TargetKind::Stdout))
         .level(level)
         // Chatty dependencies: their warnings are kept, their info lines are not.
@@ -49,16 +55,29 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
         "Glint {} starting (Windows build {}, {})",
         app.package_info().version,
         crate::win::os_build().unwrap_or_default(),
-        if cfg!(debug_assertions) { "debug" } else { "release" }
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
     );
 }
 
 fn now_ms() -> u128 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0)
 }
 
 /// The text of a crash report; pure so it can be tested.
-pub fn crash_report(version: &str, message: &str, location: &str, thread: &str, backtrace: &str) -> String {
+pub fn crash_report(
+    version: &str,
+    message: &str,
+    location: &str,
+    thread: &str,
+    backtrace: &str,
+) -> String {
     format!(
         "Glint {version} crashed\n\
          thread: {thread}\n\
@@ -77,8 +96,14 @@ fn install_panic_hook(version: String) {
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "unknown panic".into());
-        let location = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
         let backtrace = std::backtrace::Backtrace::force_capture().to_string();
         log::error!("panic on thread {thread} at {location}: {message}");
         if let Some(dir) = LOG_DIR.get() {
@@ -96,7 +121,11 @@ pub fn newest_crash(dir: &Path) -> Option<PathBuf> {
     std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("crash-") && n.ends_with(".txt")))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("crash-") && n.ends_with(".txt"))
+        })
         .max_by_key(|p| {
             p.file_stem()
                 .and_then(|s| s.to_str())
@@ -121,7 +150,11 @@ pub fn redact(text: &str) -> String {
             if cut < word.len() {
                 out.push_str("?…");
             }
-        } else if word.len() >= 32 && word.chars().all(|c| c.is_ascii_alphanumeric() || "-_.=+/".contains(c)) {
+        } else if word.len() >= 32
+            && word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.=+/".contains(c))
+        {
             out.push_str("[redacted]");
         } else {
             out.push_str(word);
@@ -132,7 +165,13 @@ pub fn redact(text: &str) -> String {
 
 /// "calendar.google.com" from a URL, for logs that must not carry the URL.
 pub fn host_of(url: &str) -> String {
-    url.split("://").nth(1).unwrap_or(url).split(['/', '?', '#']).next().unwrap_or("").to_string()
+    url.split("://")
+        .nth(1)
+        .unwrap_or(url)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_string()
 }
 
 /// UI messages and errors (window.onerror, failed fetches) into the same log.
@@ -152,7 +191,11 @@ pub fn log_frontend(level: String, message: String) {
 #[tauri::command]
 pub fn diagnostics_open_logs() -> Result<(), String> {
     let dir = LOG_DIR.get().ok_or("no log folder")?;
-    std::process::Command::new("explorer").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+    std::process::Command::new("explorer")
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// The first line of the last crash, once: true only the first time it is
@@ -166,7 +209,10 @@ pub fn diagnostics_last_crash() -> Option<String> {
     }
     let _ = std::fs::remove_file(unseen);
     let report = std::fs::read_to_string(newest_crash(dir)?).ok()?;
-    report.lines().find_map(|l| l.strip_prefix("message: ")).map(str::to_string)
+    report
+        .lines()
+        .find_map(|l| l.strip_prefix("message: "))
+        .map(str::to_string)
 }
 
 #[cfg(test)]
@@ -186,22 +232,37 @@ mod tests {
     fn newest_crash_is_picked_by_time_not_name_order() {
         let dir = std::env::temp_dir().join(format!("glint-diag-{}", now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
-        for n in ["crash-900.txt", "crash-10000.txt", "crash-abc.txt", "glint.log"] {
+        for n in [
+            "crash-900.txt",
+            "crash-10000.txt",
+            "crash-abc.txt",
+            "glint.log",
+        ] {
             std::fs::write(dir.join(n), "x").unwrap();
         }
-        assert_eq!(newest_crash(&dir).unwrap().file_name().unwrap(), "crash-10000.txt");
+        assert_eq!(
+            newest_crash(&dir).unwrap().file_name().unwrap(),
+            "crash-10000.txt"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn secrets_never_reach_the_log() {
-        let r = redact("GET https://calendar.google.com/calendar/ical/x/private-abc123/basic.ics?token=s3cr3t failed");
+        let r = redact(
+            "GET https://calendar.google.com/calendar/ical/x/private-abc123/basic.ics?token=s3cr3t failed",
+        );
         assert!(!r.contains("s3cr3t"));
-        assert!(r.contains("https://calendar.google.com/calendar/ical/x/private-abc123/basic.ics?…"));
+        assert!(
+            r.contains("https://calendar.google.com/calendar/ical/x/private-abc123/basic.ics?…")
+        );
         let r = redact("Bearer sk-ant-oat01-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 refused");
         assert_eq!(r, "Bearer [redacted] refused");
         assert_eq!(redact("Open-Meteo 503"), "Open-Meteo 503");
-        assert_eq!(host_of("https://p01-caldav.icloud.com/published/2/ABC?x=1"), "p01-caldav.icloud.com");
+        assert_eq!(
+            host_of("https://p01-caldav.icloud.com/published/2/ABC?x=1"),
+            "p01-caldav.icloud.com"
+        );
     }
 
     #[test]

@@ -12,15 +12,15 @@ pub mod ai_usage;
 mod apps;
 pub mod clipboard;
 mod hardware;
-mod sensors;
+pub mod media;
 mod processes;
 mod screen_time;
-pub mod media;
+mod sensors;
 mod system;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::Mutex;
@@ -58,7 +58,8 @@ pub struct Registry {
 /// Providers asked to take a snapshot now instead of at their next tick
 /// (Windows told us something changed: a new track, play/pause...).
 fn wakes() -> &'static Mutex<std::collections::HashSet<&'static str>> {
-    static W: std::sync::OnceLock<Mutex<std::collections::HashSet<&'static str>>> = std::sync::OnceLock::new();
+    static W: std::sync::OnceLock<Mutex<std::collections::HashSet<&'static str>>> =
+        std::sync::OnceLock::new();
     W.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
 }
 
@@ -68,7 +69,10 @@ pub fn wake(id: &'static str) {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 impl Registry {
@@ -91,13 +95,18 @@ impl Registry {
     }
 
     fn get(&self, id: &str) -> Result<Arc<dyn Provider>, String> {
-        self.providers.get(id).cloned().ok_or_else(|| format!("unknown provider '{id}'"))
+        self.providers
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("unknown provider '{id}'"))
     }
-
 
     fn subscribe(&self, app: AppHandle, id: &str, interval: Option<u64>) -> Result<(), String> {
         let p = self.get(id)?;
-        let want = interval.map(Duration::from_millis).unwrap_or(p.default_interval()).max(Duration::from_millis(250));
+        let want = interval
+            .map(Duration::from_millis)
+            .unwrap_or(p.default_interval())
+            .max(Duration::from_millis(250));
         let mut subs = self.subs.lock();
         if let Some(s) = subs.get_mut(p.id()) {
             s.count += 1;
@@ -110,13 +119,22 @@ impl Registry {
             return Ok(());
         }
         let stop = self.spawn(app, p.clone(), want);
-        subs.insert(p.id(), Subscription { count: 1, interval: want, stop });
+        subs.insert(
+            p.id(),
+            Subscription {
+                count: 1,
+                interval: want,
+                stop,
+            },
+        );
         Ok(())
     }
 
     fn unsubscribe(&self, id: &str) {
         let mut subs = self.subs.lock();
-        let Some(key) = subs.keys().find(|k| **k == id).copied() else { return };
+        let Some(key) = subs.keys().find(|k| **k == id).copied() else {
+            return;
+        };
         if let Some(s) = subs.get_mut(key) {
             s.count = s.count.saturating_sub(1);
             if s.count == 0 {
@@ -146,7 +164,11 @@ impl Registry {
             while !flag.load(Ordering::SeqCst) {
                 match p.snapshot() {
                     Ok(data) => {
-                        let payload = Payload { source: p.id(), data, ts: now_ms() };
+                        let payload = Payload {
+                            source: p.id(),
+                            data,
+                            ts: now_ms(),
+                        };
                         if sent.as_ref() != Some(&payload.data) {
                             let _ = app.emit(&event, &payload);
                             sent = Some(payload.data.clone());
@@ -161,7 +183,10 @@ impl Registry {
                 }
                 // Sleep in small steps so unsubscribe stops the thread promptly.
                 let mut slept = Duration::ZERO;
-                while slept < every && !flag.load(Ordering::SeqCst) && !wakes().lock().remove(p.id()) {
+                while slept < every
+                    && !flag.load(Ordering::SeqCst)
+                    && !wakes().lock().remove(p.id())
+                {
                     let step = Duration::from_millis(100).min(every - slept);
                     std::thread::sleep(step);
                     slept += step;
@@ -184,11 +209,18 @@ pub fn provider_list(reg: State<'_, Registry>) -> Vec<&'static str> {
 /// Reads a provider now. Snapshots block (file reads, WinRT calls, the opt-in
 /// HTTP request), so they run on the blocking pool, not on an async worker.
 #[tauri::command]
-pub async fn provider_snapshot(reg: State<'_, Registry>, source: String) -> Result<Payload, String> {
+pub async fn provider_snapshot(
+    reg: State<'_, Registry>,
+    source: String,
+) -> Result<Payload, String> {
     let p = reg.get(&source)?;
     let last = reg.last.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let payload = Payload { source: p.id(), data: p.snapshot()?, ts: now_ms() };
+        let payload = Payload {
+            source: p.id(),
+            data: p.snapshot()?,
+            ts: now_ms(),
+        };
         last.lock().insert(p.id(), payload.clone());
         Ok(payload)
     })
@@ -197,7 +229,12 @@ pub async fn provider_snapshot(reg: State<'_, Registry>, source: String) -> Resu
 }
 
 #[tauri::command]
-pub fn provider_subscribe(app: AppHandle, reg: State<'_, Registry>, source: String, interval_ms: Option<u64>) -> Result<(), String> {
+pub fn provider_subscribe(
+    app: AppHandle,
+    reg: State<'_, Registry>,
+    source: String,
+    interval_ms: Option<u64>,
+) -> Result<(), String> {
     reg.subscribe(app, &source, interval_ms)
 }
 

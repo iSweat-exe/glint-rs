@@ -18,14 +18,26 @@ fn locate() -> windows::core::Result<Result<Position, String>> {
     }
     let locator = Geolocator::new()?;
     locator.SetDesiredAccuracy(PositionAccuracy::Default)?;
-    let p = locator.GetGeopositionAsync()?.get()?.Coordinate()?.Point()?.Position()?;
+    let p = locator
+        .GetGeopositionAsync()?
+        .get()?
+        .Coordinate()?
+        .Point()?
+        .Position()?;
     let round = |v: f64| (v * 100.0).round() / 100.0;
-    Ok(Ok(Position { lat: round(p.Latitude), lon: round(p.Longitude) }))
+    Ok(Ok(Position {
+        lat: round(p.Latitude),
+        lon: round(p.Longitude),
+    }))
 }
 
 #[tauri::command]
 pub async fn geo_locate() -> Result<Position, String> {
-    tauri::async_runtime::spawn_blocking(|| locate().map_err(|e| e.message().to_string()).and_then(|r| r))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(|| {
+        locate()
+            .map_err(|e| e.message().to_string())
+            .and_then(|r| r)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

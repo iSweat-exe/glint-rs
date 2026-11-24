@@ -10,8 +10,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use parking_lot::Mutex;
-use serde_json::{json, Value};
-use windows::core::Interface;
+use serde_json::{Value, json};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session,
@@ -19,7 +18,8 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 use windows::Storage::Streams::DataReader;
-use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
+use windows::core::Interface;
 use windows_future::IAsyncOperation;
 
 use super::Provider;
@@ -47,21 +47,26 @@ fn manager() -> R<Manager> {
         wake();
         Ok(())
     }));
-    let _ = fresh.SessionsChanged(&TypedEventHandler::new(move |m: windows_core::Ref<Manager>, _| {
-        if let Some(m) = m.as_ref() {
-            hook_sessions(m);
-        }
-        wake();
-        Ok(())
-    }));
+    let _ = fresh.SessionsChanged(&TypedEventHandler::new(
+        move |m: windows_core::Ref<Manager>, _| {
+            if let Some(m) = m.as_ref() {
+                hook_sessions(m);
+            }
+            wake();
+            Ok(())
+        },
+    ));
     hook_sessions(&fresh);
     *m = Some(fresh.clone());
     Ok(fresh)
 }
 
+/// A session and its three handler tokens.
+type Hooked = (Session, i64, i64, i64);
+
 /// Sessions we listen to, with their handler tokens (dropped when they go).
-fn hooked() -> &'static Mutex<Vec<(Session, i64, i64, i64)>> {
-    static H: OnceLock<Mutex<Vec<(Session, i64, i64, i64)>>> = OnceLock::new();
+fn hooked() -> &'static Mutex<Vec<Hooked>> {
+    static H: OnceLock<Mutex<Vec<Hooked>>> = OnceLock::new();
     H.get_or_init(|| Mutex::new(Vec::new()))
 }
 
@@ -100,7 +105,9 @@ fn sources() -> &'static Mutex<Vec<String>> {
 }
 
 fn aumid(s: &Session) -> String {
-    s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default()
+    s.SourceAppUserModelId()
+        .map(|a| a.to_string())
+        .unwrap_or_default()
 }
 
 /// Stable key for an app across sessions: "spotify", "brave", "vlc".
@@ -109,12 +116,19 @@ fn app_key(aumid: &str) -> String {
 }
 
 fn is_playing(s: &Session) -> bool {
-    s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).map(|p| p == Status::Playing).unwrap_or(false)
+    s.GetPlaybackInfo()
+        .and_then(|i| i.PlaybackStatus())
+        .map(|p| p == Status::Playing)
+        .unwrap_or(false)
 }
 
 fn all_sessions(m: &Manager) -> Vec<Session> {
-    let Ok(list) = m.GetSessions() else { return Vec::new() };
-    (0..list.Size().unwrap_or(0)).filter_map(|i| list.GetAt(i).ok()).collect()
+    let Ok(list) = m.GetSessions() else {
+        return Vec::new();
+    };
+    (0..list.Size().unwrap_or(0))
+        .filter_map(|i| list.GetAt(i).ok())
+        .collect()
 }
 
 /// The session the widgets show and control: Windows' current one, or, when
@@ -126,13 +140,20 @@ fn session() -> Option<Session> {
     if allowed.is_empty() {
         return m.GetCurrentSession().ok();
     }
-    let mine: Vec<Session> = all_sessions(&m).into_iter().filter(|s| allowed.contains(&app_key(&aumid(s)))).collect();
-    if let Ok(cur) = m.GetCurrentSession() {
-        if allowed.contains(&app_key(&aumid(&cur))) && is_playing(&cur) {
-            return Some(cur);
-        }
+    let mine: Vec<Session> = all_sessions(&m)
+        .into_iter()
+        .filter(|s| allowed.contains(&app_key(&aumid(s))))
+        .collect();
+    if let Ok(cur) = m.GetCurrentSession()
+        && allowed.contains(&app_key(&aumid(&cur)))
+        && is_playing(&cur)
+    {
+        return Some(cur);
     }
-    mine.iter().find(|s| is_playing(s)).cloned().or_else(|| mine.into_iter().next())
+    mine.iter()
+        .find(|s| is_playing(s))
+        .cloned()
+        .or_else(|| mine.into_iter().next())
 }
 
 /// Every app with a media session right now, for the Now Playing panel.
@@ -174,23 +195,46 @@ const ART_RETRIES: u32 = 8;
 
 fn art() -> &'static Mutex<Art> {
     static A: OnceLock<Mutex<Art>> = OnceLock::new();
-    A.get_or_init(|| Mutex::new(Art { key: String::new(), url: None, misses: 0 }))
+    A.get_or_init(|| {
+        Mutex::new(Art {
+            key: String::new(),
+            url: None,
+            misses: 0,
+        })
+    })
 }
 
-fn read_thumbnail(props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties) -> R<Option<String>> {
-    let Ok(thumb) = props.Thumbnail() else { return Ok(None) };
+fn read_thumbnail(
+    props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
+) -> R<Option<String>> {
+    let Ok(thumb) = props.Thumbnail() else {
+        return Ok(None);
+    };
     let stream = thumb.OpenReadAsync()?.get()?;
     let size = stream.Size()? as u32;
     if size == 0 || size > 8 * 1024 * 1024 {
         return Ok(None);
     }
-    let mime = stream.ContentType().map(|c| c.to_string()).unwrap_or_default();
+    let mime = stream
+        .ContentType()
+        .map(|c| c.to_string())
+        .unwrap_or_default();
     let reader = DataReader::CreateDataReader(&stream)?;
-    reader.LoadAsync(size)?.cast::<IAsyncOperation<u32>>()?.get()?;
+    reader
+        .LoadAsync(size)?
+        .cast::<IAsyncOperation<u32>>()?
+        .get()?;
     let mut buf = vec![0u8; size as usize];
     reader.ReadBytes(&mut buf)?;
-    let mime = if mime.starts_with("image/") { mime } else { "image/png".into() };
-    Ok(Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(buf))))
+    let mime = if mime.starts_with("image/") {
+        mime
+    } else {
+        "image/png".into()
+    };
+    Ok(Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(buf)
+    )))
 }
 
 /// "Spotify.exe" → "Spotify", "Chrome" → "Chrome", AUMIDs → last readable part.
@@ -218,8 +262,14 @@ fn snapshot_session(s: &Session) -> R<Value> {
     let props = s.TryGetMediaPropertiesAsync()?.get()?;
     let title = props.Title()?.to_string();
     let artist = props.Artist()?.to_string();
-    let album = props.AlbumTitle().map(|a| a.to_string()).unwrap_or_default();
-    let app = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
+    let album = props
+        .AlbumTitle()
+        .map(|a| a.to_string())
+        .unwrap_or_default();
+    let app = s
+        .SourceAppUserModelId()
+        .map(|a| a.to_string())
+        .unwrap_or_default();
 
     let info = s.GetPlaybackInfo()?;
     let playing = info.PlaybackStatus()? == Status::Playing;
@@ -239,13 +289,21 @@ fn snapshot_session(s: &Session) -> R<Value> {
     if needs_art {
         let url = read_thumbnail(&props).unwrap_or(None);
         let mut a = art().lock();
-        a.misses = if a.key == key && url.is_none() { a.misses + 1 } else { u32::from(url.is_none()) };
+        a.misses = if a.key == key && url.is_none() {
+            a.misses + 1
+        } else {
+            u32::from(url.is_none())
+        };
         a.key = key.clone();
         a.url = url;
     }
     // The UI fetches the cover once per artKey: a cover that arrives later
     // changes the key, so it is fetched then.
-    let art_key = if art().lock().url.is_some() { format!("{key}|art") } else { key };
+    let art_key = if art().lock().url.is_some() {
+        format!("{key}|art")
+    } else {
+        key
+    };
 
     Ok(json!({
         "session": {
@@ -300,7 +358,12 @@ pub fn media_artwork() -> Option<String> {
 /// Locks Now Playing to these apps (keys from `players`); empty = any app.
 #[tauri::command]
 pub fn media_set_sources(apps: Vec<String>) {
-    let clean: Vec<String> = apps.into_iter().map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty() && a.len() <= 64).take(32).collect();
+    let clean: Vec<String> = apps
+        .into_iter()
+        .map(|a| a.trim().to_lowercase())
+        .filter(|a| !a.is_empty() && a.len() <= 64)
+        .take(32)
+        .collect();
     *sources().lock() = clean;
 }
 
@@ -331,7 +394,10 @@ mod tests {
     fn app_names_are_friendly() {
         assert_eq!(app_name("Spotify.exe"), "Spotify");
         assert_eq!(app_name("Brave"), "Brave");
-        assert_eq!(app_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), "Media Player");
+        assert_eq!(
+            app_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"),
+            "Media Player"
+        );
         assert_eq!(app_name(r"C:\Apps\foobar2000.exe"), "foobar2000");
     }
 
@@ -346,7 +412,11 @@ mod tests {
         } else {
             println!(
                 "app={} playing={} title={:?} pos={}ms/{}ms art={}",
-                s["app"], s["playing"], s["title"], s["positionMs"], s["durationMs"],
+                s["app"],
+                s["playing"],
+                s["title"],
+                s["positionMs"],
+                s["durationMs"],
                 media_artwork().map(|a| a.len()).unwrap_or(0)
             );
         }

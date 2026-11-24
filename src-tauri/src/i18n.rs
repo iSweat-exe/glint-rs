@@ -53,7 +53,9 @@ pub fn system() -> Locale {
 }
 
 pub fn current() -> Locale {
-    ALL.get(CURRENT.load(Ordering::Relaxed) as usize).copied().unwrap_or_else(system)
+    ALL.get(CURRENT.load(Ordering::Relaxed) as usize)
+        .copied()
+        .unwrap_or_else(system)
 }
 
 pub enum Msg<'a> {

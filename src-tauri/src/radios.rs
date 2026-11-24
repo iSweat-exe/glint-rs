@@ -9,7 +9,6 @@ use parking_lot::Mutex;
 use serde::Serialize;
 use windows::Devices::Radios::{Radio, RadioAccessStatus, RadioKind, RadioState};
 
-
 #[derive(Serialize, Default)]
 pub struct RadiosState {
     /// `None` when the machine has no such radio.
@@ -22,7 +21,9 @@ pub struct RadiosState {
 static BEFORE_AIRPLANE: Mutex<Vec<i32>> = Mutex::new(Vec::new());
 
 fn radios() -> Vec<Radio> {
-    let Ok(op) = Radio::GetRadiosAsync() else { return vec![] };
+    let Ok(op) = Radio::GetRadiosAsync() else {
+        return vec![];
+    };
     let Ok(list) = op.get() else { return vec![] };
     list.into_iter().collect()
 }
@@ -43,12 +44,28 @@ pub(crate) fn read() -> RadiosState {
     };
     let wifi = of(RadioKind::WiFi);
     let bluetooth = of(RadioKind::Bluetooth);
-    let any_on = all.iter().filter(|r| matches!(kind(r), RadioKind::WiFi | RadioKind::Bluetooth | RadioKind::MobileBroadband)).any(on);
-    RadiosState { wifi, bluetooth, airplane: !all.is_empty() && !any_on }
+    let any_on = all
+        .iter()
+        .filter(|r| {
+            matches!(
+                kind(r),
+                RadioKind::WiFi | RadioKind::Bluetooth | RadioKind::MobileBroadband
+            )
+        })
+        .any(on);
+    RadiosState {
+        wifi,
+        bluetooth,
+        airplane: !all.is_empty() && !any_on,
+    }
 }
 
 fn set(r: &Radio, state: bool) -> Result<(), String> {
-    let target = if state { RadioState::On } else { RadioState::Off };
+    let target = if state {
+        RadioState::On
+    } else {
+        RadioState::Off
+    };
     let op = r.SetStateAsync(target).map_err(|e| e.to_string())?;
     match op.get().map_err(|e| e.to_string())? {
         RadioAccessStatus::Allowed => Ok(()),
@@ -67,15 +84,29 @@ fn toggle(which: &str, state: bool) -> Result<(), String> {
     let all = radios();
     match which {
         "wifi" | "bluetooth" => {
-            let k = if which == "wifi" { RadioKind::WiFi } else { RadioKind::Bluetooth };
+            let k = if which == "wifi" {
+                RadioKind::WiFi
+            } else {
+                RadioKind::Bluetooth
+            };
             for r in all.iter().filter(|r| kind(r) == k) {
                 set(r, state)?;
             }
         }
         "airplane" => {
-            let wireless = |r: &&Radio| matches!(kind(r), RadioKind::WiFi | RadioKind::Bluetooth | RadioKind::MobileBroadband);
+            let wireless = |r: &&Radio| {
+                matches!(
+                    kind(r),
+                    RadioKind::WiFi | RadioKind::Bluetooth | RadioKind::MobileBroadband
+                )
+            };
             if state {
-                *BEFORE_AIRPLANE.lock() = all.iter().filter(wireless).filter(|r| on(r)).map(|r| kind(r).0).collect();
+                *BEFORE_AIRPLANE.lock() = all
+                    .iter()
+                    .filter(wireless)
+                    .filter(|r| on(r))
+                    .map(|r| kind(r).0)
+                    .collect();
                 for r in all.iter().filter(wireless) {
                     set(r, false)?;
                 }
@@ -96,7 +127,9 @@ fn toggle(which: &str, state: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn radios_state() -> RadiosState {
-    tauri::async_runtime::spawn_blocking(read).await.unwrap_or_default()
+    tauri::async_runtime::spawn_blocking(read)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]

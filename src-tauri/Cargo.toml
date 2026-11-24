@@ -2,7 +2,7 @@
 name = "glint"
 version = "0.1.0"
 description = "A floating dock with widgets for Windows"
-edition = "2021"
+edition = "2024"
 rust-version = "1.90"
 
 [lib]
@@ -21,7 +21,8 @@ window-vibrancy = "0.8"
 png = "0.18"
 base64 = "0.22"
 parking_lot = "0.12"
-log = "0.4"
+# Debug and trace logs are compiled out of releases (the release filter was Info anyway).
+log = { version = "0.4", features = ["release_max_level_info"] }
 tauri-plugin-updater = "2"
 tauri-plugin-log = "2"
 
@@ -68,6 +69,8 @@ features = [
   "Win32_System_Wmi",
   "Win32_Graphics_Direct3D",
   "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_DirectComposition",
   "Win32_Graphics_Dxgi",
   "Win32_Graphics_Dxgi_Common",
   "Win32_System_WinRT",
@@ -119,4 +122,28 @@ strip = true
 opt-level = 2
 
 [profile.release.package.glint]
+opt-level = 3
+
+# Dependencies stay size-optimised ("s" above), except those on hot paths:
+# every IPC message is serde_json, every app icon and wallpaper preview is
+# PNG-encoded (deflate, checksums) then base64.
+[profile.release.package.serde_json]
+opt-level = 3
+
+[profile.release.package.base64]
+opt-level = 3
+
+[profile.release.package.png]
+opt-level = 3
+
+[profile.release.package.fdeflate]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.crc32fast]
+opt-level = 3
+
+[profile.release.package.simd-adler32]
 opt-level = 3

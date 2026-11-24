@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { attachSurface, gpuStatus, subscribeGpu, type SurfaceHandle } from "../../glass/gpu";
 import { glassMaps, type GlassLook, type GlassMaps } from "../../glass/liquid";
+import { nativeStatus, registerSurface, setNativeLook, subscribeNative, type NativeSurfaceHandle } from "../../glass/native";
 import s from "./Dock.module.css";
 
 /** A size settles for this long before its maps are rebuilt (they walk every pixel). */
@@ -41,8 +42,33 @@ function GlassFilter({ id, width, height, maps, look }: { id: string; width: num
  * is the SVG filter below.
  */
 export function LiquidGlass({ radius, look }: { radius: number; look: GlassLook }) {
+  const native = useSyncExternalStore(subscribeNative, nativeStatus, () => "off" as const) === "ready";
   const gpu = useSyncExternalStore(subscribeGpu, gpuStatus, () => "off" as const) === "ready";
+  if (native) return <NativeGlass radius={radius} look={look} />;
   return gpu ? <GpuGlass radius={radius} look={look} /> : <SvgGlass radius={radius} look={look} />;
+}
+
+/**
+ * The native glass (src/glass/native.ts): Rust draws it under the page, so
+ * only the tint layer is here; its place goes to Rust when it moves.
+ */
+function NativeGlass({ radius, look }: { radius: number; look: GlassLook }) {
+  const el = useRef<HTMLDivElement>(null);
+  const handle = useRef<NativeSurfaceHandle | null>(null);
+  const latest = useRef(radius);
+  latest.current = radius;
+  useEffect(() => {
+    if (!el.current) return;
+    const h = registerSurface(el.current, latest.current);
+    handle.current = h;
+    return () => {
+      h.stop();
+      handle.current = null;
+    };
+  }, []);
+  useEffect(() => handle.current?.update(radius), [radius]);
+  useEffect(() => setNativeLook(look), [look]);
+  return <div ref={el} className={`${s.glass} ${s.liquid}`} aria-hidden data-glass="" />;
 }
 
 /** The GPU glass: its canvas sits under the tint layer, which keeps its colour, stroke and shadow. */

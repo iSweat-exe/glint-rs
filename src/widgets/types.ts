@@ -84,7 +84,7 @@ export interface WidgetManifest {
 }
 
 /** Detail panels a widget can open above the dock when clicked. */
-export const PANEL_KINDS = ["calendar", "screen-time", "media", "clock", "weather", "system", "osu", "ai", "wallpaper", "audio", "clipboard", "home"] as const;
+export const PANEL_KINDS = ["calendar", "screen-time", "media", "clock", "weather", "system", "osu", "ai", "wallpaper", "audio", "clipboard", "home", "posthog"] as const;
 export type PanelKind = (typeof PANEL_KINDS)[number];
 
 export type WidgetSettings = Record<string, unknown>;

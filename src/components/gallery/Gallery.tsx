@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { forwardRef, useCallback, useDeferredValue, useEffect, useMemo, useRef } from "react";
+import { forwardRef, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useLayout, widgetCount } from "../../store/layout";
 import { useUi } from "../../store/ui";
 import { useBarMetrics } from "../../lib/useBarMetrics";
@@ -7,13 +7,56 @@ import { dock, motion as m, radii } from "../../styles/tokens";
 import { AppsPanel } from "./AppsPanel";
 import { CATEGORIES, categoryName } from "../../widgets/categories";
 import { allWidgets } from "../../widgets/registry";
-import { groupWidgets } from "../../widgets/search";
+import { groupWidgets, type WidgetGroup } from "../../widgets/search";
 import { CategoryGlyph } from "./CategoryGlyph";
 import { WeatherLocationPicker } from "./WeatherLocationPicker";
-import { WidgetCard } from "./WidgetCard";
+import { LazyWidgetCard, PreviewScrollRoot } from "./WidgetCard";
+import { requestPreview } from "./previewQueue";
 import s from "./Gallery.module.css";
 import { fmt, messages } from "../../i18n";
 import { useDialogFocus } from "../../lib/a11y";
+
+/** Cards in the open frame: about a screenful. The rest follow, a batch per frame. */
+const FIRST_CARDS = 24;
+const CARD_BATCH = 12;
+
+/**
+ * The cards, by category. Only the first screenful is in the open frame; the
+ * others are appended a batch per frame (previewQueue.ts) while the panel
+ * animates. Its own component, so a batch re-renders the grid, not the panel.
+ */
+const GalleryGrid = memo(function GalleryGrid({ groups, onAdd }: { groups: WidgetGroup[]; onAdd: (id: string) => void }) {
+  const [limit, setLimit] = useState(FIRST_CARDS);
+  const total = useMemo(() => groups.reduce((n, g) => n + g.widgets.length, 0), [groups]);
+  useEffect(() => {
+    if (limit >= total) return;
+    return requestPreview(() => setLimit((l) => l + CARD_BATCH));
+  }, [limit, total]);
+  const shown = useMemo(() => {
+    let left = limit;
+    return groups
+      .map((g) => {
+        const widgets = g.widgets.slice(0, Math.max(0, left));
+        left -= widgets.length;
+        return { ...g, widgets };
+      })
+      .filter((g) => g.widgets.length > 0);
+  }, [groups, limit]);
+  return shown.map((g) => (
+    <div key={g.category} className={s.group}>
+      <h2 className={s.groupTitle}>
+        <CategoryGlyph id={g.category} size={18} />
+        {categoryName(g.category)}
+        {g.category === "weather" && <WeatherLocationPicker />}
+      </h2>
+      <div className={s.grid}>
+        {g.widgets.map((w) => (
+          <LazyWidgetCard key={w.manifest.id} widget={w} onAdd={onAdd} />
+        ))}
+      </div>
+    </div>
+  ));
+});
 
 export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
   const category = useUi((u) => u.category);
@@ -45,7 +88,12 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
     return () => clearTimeout(t);
   }, []);
 
+  // Back to the top on another category. Not on open: it's already there, and
+  // scrolling forced a layout of the whole panel in the open frame.
+  const shownCategory = useRef(category);
   useEffect(() => {
+    if (shownCategory.current === category) return;
+    shownCategory.current = category;
     scrollRef.current?.scrollTo({ top: 0 });
   }, [category]);
 
@@ -75,10 +123,18 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
         width: `min(${dock.galleryWidth}px, calc(100vw - 48px))`,
         height: `min(${dock.galleryHeight}px, calc(100vh - ${bar.bottom + bar.height + 34}px))`,
       }}
-      initial={{ opacity: 0, y: top ? -14 : 14, scale: 0.985 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: top ? -10 : 10, scale: 0.985, transition: { duration: m.duration.fast, ease: m.ease } }}
-      transition={m.springGentle}
+      // Rises out of the dock edge and settles, like the dock's popovers; the
+      // close plays it back. Springs on both ways, so a reopen mid-close (or
+      // the reverse) turns around from where it is. Only transform and
+      // opacity move (composited); Reduce Motion keeps the fade alone.
+      initial={{ opacity: 0, y: top ? -18 : 18, scale: 0.95 }}
+      animate={{ opacity: 1, y: 0, scale: 1, transition: { ...m.springPanel, opacity: { duration: m.duration.fast, ease: "easeOut" } } }}
+      exit={{
+        opacity: 0,
+        y: top ? -12 : 12,
+        scale: 0.965,
+        transition: { ...m.springPanel, opacity: { duration: m.duration.base, ease: "easeIn", delay: 0.03 } },
+      }}
       onContextMenu={(e) => e.preventDefault()}
     >
       <aside className={s.sidebar}>
@@ -140,22 +196,11 @@ export const Gallery = forwardRef<HTMLDivElement>(function Gallery(_, ref) {
         </header>
 
         <div ref={scrollRef} className={s.scroll}>
+          <PreviewScrollRoot.Provider value={scrollRef}>
           {onDock && <AppsPanel />}
           {!onDock && groups.length === 0 && <p className={s.emptyState}>{fmt(t.noMatch, { query })}</p>}
-          {groups.map((g) => (
-            <div key={g.category} className={s.group}>
-              <h2 className={s.groupTitle}>
-                <CategoryGlyph id={g.category} size={18} />
-                {categoryName(g.category)}
-                {g.category === "weather" && <WeatherLocationPicker />}
-              </h2>
-              <div className={s.grid}>
-                {g.widgets.map((w) => (
-                  <WidgetCard key={w.manifest.id} widget={w} onAdd={onAdd} />
-                ))}
-              </div>
-            </div>
-          ))}
+          <GalleryGrid groups={groups} onAdd={onAdd} />
+          </PreviewScrollRoot.Provider>
         </div>
       </section>
     </motion.div>

@@ -10,13 +10,15 @@
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsIconic,
-    IsWindowVisible, GA_ROOTOWNER, GWL_STYLE, WS_CAPTION,
+    GA_ROOTOWNER, GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, WS_CAPTION,
 };
 
-use super::{dock, events, set_hidden, state, DockGeometry, Edge};
+use super::{DockGeometry, Edge, dock, events, set_hidden, state};
 
 /// Without the event hooks (they failed to start): ask this often, as before.
 const POLL: Duration = Duration::from_millis(100);
@@ -76,7 +78,12 @@ pub fn spawn() {
             let (geometry, hold, hidden, reserve) = {
                 let s = state().lock();
                 let expanded = s.shape.as_ref().is_some_and(|x| x.expanded);
-                (s.geometry, expanded || s.interactive || s.moving || !s.shown, s.hidden, s.reserve)
+                (
+                    s.geometry,
+                    expanded || s.interactive || s.moving || !s.shown,
+                    s.hidden,
+                    s.reserve,
+                )
             };
             let Some(g) = geometry else { continue };
             // Gallery, edit mode, screen switch: the dock must stay put.
@@ -154,7 +161,11 @@ pub fn spawn() {
                 }
                 continue;
             }
-            let linger = if peeking && !fullscreen { PEEK_LINGER } else { Duration::ZERO };
+            let linger = if peeking && !fullscreen {
+                PEEK_LINGER
+            } else {
+                Duration::ZERO
+            };
             let since = *away_since.get_or_insert(now);
             let away = now.duration_since(since);
             if away >= linger {
@@ -235,13 +246,21 @@ fn overlaps(w: HWND, d: RECT) -> bool {
         }
         // Cloaked: suspended UWP apps, windows on another virtual desktop.
         let mut cloaked = 0u32;
-        if DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok() && cloaked != 0 {
+        if DwmGetWindowAttribute(w, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4).is_ok()
+            && cloaked != 0
+        {
             return false;
         }
         // The visible frame, without the invisible resize borders of GetWindowRect.
         let mut r = RECT::default();
         let size = std::mem::size_of::<RECT>() as u32;
-        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut RECT as *mut _, size).is_err()
+        if DwmGetWindowAttribute(
+            w,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut r as *mut RECT as *mut _,
+            size,
+        )
+        .is_err()
             && GetWindowRect(w, &mut r).is_err()
         {
             return false;
@@ -258,7 +277,10 @@ pub(crate) fn rects_overlap(a: &RECT, b: &RECT) -> bool {
 
 /// A window rect covering a whole monitor (with or without spill-over).
 pub(crate) fn covers_monitor(r: &RECT, monitor: &RECT) -> bool {
-    r.left <= monitor.left && r.top <= monitor.top && r.right >= monitor.right && r.bottom >= monitor.bottom
+    r.left <= monitor.left
+        && r.top <= monitor.top
+        && r.right >= monitor.right
+        && r.bottom >= monitor.bottom
 }
 
 #[cfg(test)]
@@ -266,7 +288,12 @@ mod tests {
     use super::*;
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
-        RECT { left, top, right, bottom }
+        RECT {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     /// A dock centred at the bottom of `monitor`.
@@ -276,27 +303,53 @@ mod tests {
             Edge::Bottom => rect(cx - 300, monitor.bottom - 80, cx + 300, monitor.bottom - 10),
             Edge::Top => rect(cx - 300, monitor.top + 10, cx + 300, monitor.top + 80),
         };
-        DockGeometry { dock, bounds: dock, edge, origin: (monitor.left, monitor.top), monitor, scale: 1.0 }
+        DockGeometry {
+            dock,
+            bounds: dock,
+            edge,
+            origin: (monitor.left, monitor.top),
+            monitor,
+            scale: 1.0,
+        }
     }
 
-    const PRIMARY: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+    const PRIMARY: RECT = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
     /// A second screen to the right, taller and lower (mixed layouts are common).
-    const RIGHT: RECT = RECT { left: 1920, top: 200, right: 4480, bottom: 1640 };
+    const RIGHT: RECT = RECT {
+        left: 1920,
+        top: 200,
+        right: 4480,
+        bottom: 1640,
+    };
 
     #[test]
     fn edge_peek_only_under_the_dock_on_its_screen() {
         let g = geometry(PRIMARY, Edge::Bottom);
         assert!(at_edge(POINT { x: 960, y: 1079 }, &g, 0));
         assert!(!at_edge(POINT { x: 960, y: 1000 }, &g, 0), "above the edge");
-        assert!(!at_edge(POINT { x: 50, y: 1079 }, &g, 0), "edge but far from the dock");
-        assert!(!at_edge(POINT { x: 2500, y: 1639 }, &g, 0), "another screen's edge");
+        assert!(
+            !at_edge(POINT { x: 50, y: 1079 }, &g, 0),
+            "edge but far from the dock"
+        );
+        assert!(
+            !at_edge(POINT { x: 2500, y: 1639 }, &g, 0),
+            "another screen's edge"
+        );
     }
 
     #[test]
     fn edge_peek_on_a_secondary_screen_with_offsets() {
         let g = geometry(RIGHT, Edge::Bottom);
         assert!(at_edge(POINT { x: 3200, y: 1639 }, &g, 0));
-        assert!(!at_edge(POINT { x: 960, y: 1079 }, &g, 0), "the primary's edge does not count");
+        assert!(
+            !at_edge(POINT { x: 960, y: 1079 }, &g, 0),
+            "the primary's edge does not count"
+        );
     }
 
     #[test]
@@ -309,25 +362,43 @@ mod tests {
     #[test]
     fn near_dock_includes_the_gap_to_the_edge() {
         let g = geometry(PRIMARY, Edge::Bottom);
-        assert!(near_dock(POINT { x: 960, y: 1075 }, &g, 0), "between the dock and the edge");
+        assert!(
+            near_dock(POINT { x: 960, y: 1075 }, &g, 0),
+            "between the dock and the edge"
+        );
         assert!(near_dock(POINT { x: 960, y: 1000 }, &g, 0), "on the dock");
         assert!(!near_dock(POINT { x: 960, y: 900 }, &g, 0));
-        assert!(near_dock(POINT { x: 960, y: 990 }, &g, 12), "the margin widens it");
+        assert!(
+            near_dock(POINT { x: 960, y: 990 }, &g, 12),
+            "the margin widens it"
+        );
     }
 
     #[test]
     fn touching_is_not_overlapping() {
         let dock = rect(660, 1000, 1260, 1070);
         assert!(rects_overlap(&rect(0, 0, 1920, 1001), &dock));
-        assert!(!rects_overlap(&rect(0, 0, 1920, 1000), &dock), "snapped right above");
-        assert!(!rects_overlap(&rect(1920, 0, 3840, 1080), &dock), "on the next screen");
+        assert!(
+            !rects_overlap(&rect(0, 0, 1920, 1000), &dock),
+            "snapped right above"
+        );
+        assert!(
+            !rects_overlap(&rect(1920, 0, 3840, 1080), &dock),
+            "on the next screen"
+        );
     }
 
     #[test]
     fn fullscreen_means_the_whole_monitor() {
         assert!(covers_monitor(&rect(0, 0, 1920, 1080), &PRIMARY));
-        assert!(covers_monitor(&rect(-8, -8, 1928, 1088), &PRIMARY), "maximized spill-over");
-        assert!(!covers_monitor(&rect(0, 0, 1920, 1040), &PRIMARY), "work area only");
+        assert!(
+            covers_monitor(&rect(-8, -8, 1928, 1088), &PRIMARY),
+            "maximized spill-over"
+        );
+        assert!(
+            !covers_monitor(&rect(0, 0, 1920, 1040), &PRIMARY),
+            "work area only"
+        );
         assert!(covers_monitor(&RIGHT, &RIGHT));
         assert!(!covers_monitor(&PRIMARY, &RIGHT));
     }

@@ -27,14 +27,24 @@ const PREVIEW_RAW_MAX: u64 = 3 * 1024 * 1024;
 /// The running Wallpaper Engine: its process id and executable.
 fn running() -> Option<(u32, PathBuf)> {
     use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
     let mut found = None;
     unsafe {
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
-        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut e = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
         if Process32FirstW(snap, &mut e).is_ok() {
             loop {
-                let end = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                let end = e
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(e.szExeFile.len());
                 let name = String::from_utf16_lossy(&e.szExeFile[..end]).to_ascii_lowercase();
                 if name == "wallpaper64.exe" || name == "wallpaper32.exe" {
                     found = Some(e.th32ProcessID);
@@ -66,10 +76,18 @@ fn selected(config: &Value) -> Option<PathBuf> {
     let me = std::env::var("USERNAME").ok();
     let mine = me.as_deref().and_then(|u| users.get(u));
     for user in mine.into_iter().chain(users.values()) {
-        let Some(monitors) = user.pointer("/general/wallpaperconfig/selectedwallpapers").and_then(Value::as_object) else { continue };
+        let Some(monitors) = user
+            .pointer("/general/wallpaperconfig/selectedwallpapers")
+            .and_then(Value::as_object)
+        else {
+            continue;
+        };
         let mut names: Vec<&String> = monitors.keys().collect();
         names.sort();
-        if let Some(file) = names.into_iter().find_map(|n| monitors[n]["file"].as_str().filter(|f| !f.is_empty())) {
+        if let Some(file) = names
+            .into_iter()
+            .find_map(|n| monitors[n]["file"].as_str().filter(|f| !f.is_empty()))
+        {
             return Some(PathBuf::from(file));
         }
     }
@@ -87,7 +105,11 @@ struct Project {
 
 /// The wallpaper's folder holds its `project.json` (title, type, preview).
 fn project(file: PathBuf) -> Option<Project> {
-    let dir = if file.is_dir() { file.clone() } else { file.parent()?.to_path_buf() };
+    let dir = if file.is_dir() {
+        file.clone()
+    } else {
+        file.parent()?.to_path_buf()
+    };
     let p = read_json(&dir.join("project.json")).unwrap_or(Value::Null);
     let title = p["title"]
         .as_str()
@@ -96,12 +118,24 @@ fn project(file: PathBuf) -> Option<Project> {
         .map(String::from)
         .or_else(|| file.file_stem().map(|s| s.to_string_lossy().into_owned()))?;
     // Only a file name in that folder, never a path out of it.
-    let named = p["preview"].as_str().filter(|n| Path::new(n).file_name().is_some_and(|f| f == std::ffi::OsStr::new(n))).map(|n| dir.join(n));
+    let named = p["preview"]
+        .as_str()
+        .filter(|n| {
+            Path::new(n)
+                .file_name()
+                .is_some_and(|f| f == std::ffi::OsStr::new(n))
+        })
+        .map(|n| dir.join(n));
     let preview = named
         .into_iter()
         .chain(["preview.gif", "preview.jpg", "preview.png"].map(|n| dir.join(n)))
         .find(|p| p.is_file());
-    Some(Project { file, title, kind: p["type"].as_str().unwrap_or("").to_ascii_lowercase(), preview })
+    Some(Project {
+        file,
+        title,
+        kind: p["type"].as_str().unwrap_or("").to_ascii_lowercase(),
+        preview,
+    })
 }
 
 fn current() -> Option<(u32, PathBuf, Project)> {
@@ -117,13 +151,21 @@ struct Playback {
     paused: bool,
     muted: bool,
 }
-static PLAYBACK: Mutex<Playback> = Mutex::new(Playback { pid: 0, paused: false, muted: false });
+static PLAYBACK: Mutex<Playback> = Mutex::new(Playback {
+    pid: 0,
+    paused: false,
+    muted: false,
+});
 
 /// A new Wallpaper Engine process starts playing, with its own sound setting.
 fn playback(pid: u32) -> (bool, bool) {
     let mut p = PLAYBACK.lock();
     if p.pid != pid {
-        *p = Playback { pid, paused: false, muted: false };
+        *p = Playback {
+            pid,
+            paused: false,
+            muted: false,
+        };
     }
     (p.paused, p.muted)
 }
@@ -145,7 +187,13 @@ pub async fn wallpaper_engine_current() -> Option<WallpaperEngine> {
     tauri::async_runtime::spawn_blocking(|| {
         let (pid, _, p) = current()?;
         let (paused, muted) = playback(pid);
-        Some(WallpaperEngine { id: p.file.to_string_lossy().into_owned(), title: p.title, kind: p.kind, paused, muted })
+        Some(WallpaperEngine {
+            id: p.file.to_string_lossy().into_owned(),
+            title: p.title,
+            kind: p.kind,
+            paused,
+            muted,
+        })
     })
     .await
     .ok()
@@ -172,12 +220,15 @@ fn preview(p: &Project) -> Option<String> {
     let path = p.preview.clone().unwrap_or_else(|| p.file.clone());
     let meta = std::fs::metadata(&path).ok()?;
     let stamp = (path.clone(), meta.len(), meta.modified().ok()?);
-    if let Some((at, url)) = LAST.lock().as_ref() {
-        if *at == stamp {
-            return Some(url.clone());
-        }
+    if let Some((at, url)) = LAST.lock().as_ref()
+        && *at == stamp
+    {
+        return Some(url.clone());
     }
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
     let mime = match ext.as_str() {
         "gif" => Some("image/gif"),
         "jpg" | "jpeg" => Some("image/jpeg"),
@@ -187,7 +238,10 @@ fn preview(p: &Project) -> Option<String> {
     let url = match mime {
         Some(mime) if p.preview.is_some() && meta.len() <= PREVIEW_RAW_MAX => {
             let bytes = std::fs::read(&path).ok()?;
-            format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes))
+            format!(
+                "data:{mime};base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(&bytes)
+            )
         }
         _ => crate::apps::thumbnail(&path.to_string_lossy(), PREVIEW_SIZE)?,
     };
@@ -204,7 +258,11 @@ pub async fn wallpaper_engine_control(action: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (pid, exe) = running().ok_or("Wallpaper Engine is not running")?;
         // A second instance hands the command to the running one and exits.
-        Command::new(&exe).args(["-control", &action]).creation_flags(NO_WINDOW).spawn().map_err(|e| e.to_string())?;
+        Command::new(&exe)
+            .args(["-control", &action])
+            .creation_flags(NO_WINDOW)
+            .spawn()
+            .map_err(|e| e.to_string())?;
         playback(pid);
         let mut p = PLAYBACK.lock();
         match action.as_str() {

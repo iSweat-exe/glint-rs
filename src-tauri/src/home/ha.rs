@@ -4,7 +4,7 @@
 //! Home Assistant profile.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::net::{self, Base, Method, Req, Transport};
 use super::{Change, Device};
@@ -35,20 +35,33 @@ fn controllable(domain: &str) -> bool {
 
 /// `light.kitchen`: a domain and an object id, lowercase, digits and `_`.
 fn valid_entity(id: &str) -> bool {
-    let part = |s: &str| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    let part = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 100
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    };
     matches!(id.split_once('.'), Some((d, o)) if part(d) && part(o))
 }
 
 fn request(t: &dyn Transport, c: &HaConfig, method: Method, path: &str) -> Result<Req, String> {
     let base = net::parse_base(&c.url)?;
     net::check_local(t, &base)?;
-    Ok(Req::new(method, format!("{}{path}", base.url())).header("Authorization", format!("Bearer {}", c.token)))
+    Ok(Req::new(method, format!("{}{path}", base.url()))
+        .header("Authorization", format!("Bearer {}", c.token)))
 }
 
 fn answer(t: &dyn Transport, req: Req) -> Result<Value, String> {
-    let r = t.send(&req).map_err(|e| if e == "certificate changed" { e } else { crate::i18n::tr(crate::i18n::Msg::HaUnreachable(&e)) })?;
+    let r = t.send(&req).map_err(|e| {
+        if e == "certificate changed" {
+            e
+        } else {
+            crate::i18n::tr(crate::i18n::Msg::HaUnreachable(&e))
+        }
+    })?;
     match r.status {
-        200..=299 => serde_json::from_str(&r.body).map_err(|_| crate::i18n::tr(crate::i18n::Msg::HaBadAnswer)),
+        200..=299 => serde_json::from_str(&r.body)
+            .map_err(|_| crate::i18n::tr(crate::i18n::Msg::HaBadAnswer)),
         401 | 403 => Err(crate::i18n::tr(crate::i18n::Msg::HaTokenRefused)),
         404 => Err(crate::i18n::tr(crate::i18n::Msg::HaNotFound)),
         400 => Err(crate::i18n::tr(crate::i18n::Msg::HaRequestRefused)),
@@ -58,7 +71,10 @@ fn answer(t: &dyn Transport, req: Req) -> Result<Value, String> {
 
 /// Checks the address and token (`GET /api/config` needs the token).
 pub fn connect(t: &dyn Transport, base: &Base, token: String) -> Result<HaConfig, String> {
-    let config = HaConfig { url: base.url(), token };
+    let config = HaConfig {
+        url: base.url(),
+        token,
+    };
     let info = answer(t, request(t, &config, Method::Get, "/api/config")?)?;
     if info.get("version").is_none() {
         return Err(crate::i18n::tr(crate::i18n::Msg::HaNotHa));
@@ -74,7 +90,9 @@ pub fn devices(t: &dyn Transport, c: &HaConfig) -> Result<Vec<Device>, String> {
 /// Sensor readings like "21.456789" are cut to two decimals.
 fn tidy_number(s: &str) -> String {
     match (s.parse::<f64>(), s.split_once('.')) {
-        (Ok(v), Some((_, dec))) if dec.len() > 2 && v.is_finite() => format!("{}", (v * 100.0).round() / 100.0),
+        (Ok(v), Some((_, dec))) if dec.len() > 2 && v.is_finite() => {
+            format!("{}", (v * 100.0).round() / 100.0)
+        }
         _ => s.to_string(),
     }
 }
@@ -96,7 +114,10 @@ fn binary_words(class: Option<&str>, on: bool) -> &'static str {
 }
 
 pub fn parse_states(states: &Value) -> Vec<Device> {
-    let mut out: Vec<Device> = states.as_array().map(|a| a.iter().filter_map(parse_entity).collect()).unwrap_or_default();
+    let mut out: Vec<Device> = states
+        .as_array()
+        .map(|a| a.iter().filter_map(parse_entity).collect())
+        .unwrap_or_default();
     out.sort_by_key(|d| d.name.to_lowercase());
     out
 }
@@ -112,7 +133,11 @@ fn parse_entity(e: &Value) -> Option<Device> {
     let kind = kind_of(domain, class)?;
     let state = e["state"].as_str().unwrap_or("unknown");
     let reachable = state != "unavailable";
-    let name = attrs["friendly_name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(id).to_string();
+    let name = attrs["friendly_name"]
+        .as_str()
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or(id)
+        .to_string();
     let mut d = Device {
         id: format!("ha:{id}"),
         source: "ha",
@@ -146,9 +171,12 @@ fn parse_entity(e: &Value) -> Option<Device> {
     }
     if domain == "light" {
         let modes = attrs["supported_color_modes"].as_array();
-        d.dimmable = modes.is_some_and(|m| m.iter().any(|v| v.as_str().is_some_and(|s| s != "onoff")));
+        d.dimmable =
+            modes.is_some_and(|m| m.iter().any(|v| v.as_str().is_some_and(|s| s != "onoff")));
         if d.on == Some(true) {
-            d.brightness = attrs["brightness"].as_f64().map(|b| ((b / 255.0) * 100.0).round().clamp(1.0, 100.0) as u8);
+            d.brightness = attrs["brightness"]
+                .as_f64()
+                .map(|b| ((b / 255.0) * 100.0).round().clamp(1.0, 100.0) as u8);
         }
     }
     Some(d)
@@ -173,7 +201,13 @@ pub fn set(t: &dyn Transport, c: &HaConfig, entity: &str, change: Change) -> Res
         _ => return Err("nothing to change".into()),
     };
     let service = if on { "turn_on" } else { "turn_off" };
-    let req = request(t, c, Method::Post, &format!("/api/services/{domain}/{service}"))?.json(body.to_string());
+    let req = request(
+        t,
+        c,
+        Method::Post,
+        &format!("/api/services/{domain}/{service}"),
+    )?
+    .json(body.to_string());
     answer(t, req).map(|_| ())
 }
 
@@ -187,29 +221,65 @@ mod tests {
     const BASE: &str = "http://192.168.1.20:8123";
 
     fn cfg() -> HaConfig {
-        HaConfig { url: BASE.into(), token: "tok".into() }
+        HaConfig {
+            url: BASE.into(),
+            token: "tok".into(),
+        }
     }
 
     #[test]
     fn reads_recorded_states() {
         let t = Fake::default().on(Method::Get, &format!("{BASE}/api/states"), 200, STATES);
         let d = devices(&t, &cfg()).unwrap();
-        let by = |id: &str| d.iter().find(|x| x.id == id).unwrap_or_else(|| panic!("{id}")).clone();
+        let by = |id: &str| {
+            d.iter()
+                .find(|x| x.id == id)
+                .unwrap_or_else(|| panic!("{id}"))
+                .clone()
+        };
 
         let kitchen = by("ha:light.kitchen");
-        assert_eq!((kitchen.name.as_str(), kitchen.kind, kitchen.on, kitchen.brightness, kitchen.dimmable), ("Kitchen", "light", Some(true), Some(71), true));
+        assert_eq!(
+            (
+                kitchen.name.as_str(),
+                kitchen.kind,
+                kitchen.on,
+                kitchen.brightness,
+                kitchen.dimmable
+            ),
+            ("Kitchen", "light", Some(true), Some(71), true)
+        );
         let hall = by("ha:light.hallway");
-        assert_eq!((hall.on, hall.brightness, hall.dimmable), (Some(false), None, true));
+        assert_eq!(
+            (hall.on, hall.brightness, hall.dimmable),
+            (Some(false), None, true)
+        );
         let strip = by("ha:light.porch");
         assert!(!strip.dimmable && !strip.reachable && strip.on.is_none());
         assert_eq!(by("ha:switch.coffee_maker").kind, "plug");
         assert_eq!(by("ha:switch.vpn").kind, "switch");
         let temp = by("ha:sensor.living_room_temperature");
-        assert_eq!((temp.value.as_deref(), temp.unit.as_deref(), temp.controllable), (Some("21.46"), Some("°C"), false));
-        assert_eq!(by("ha:binary_sensor.front_door").value.as_deref(), Some("Closed"));
-        assert_eq!(by("ha:binary_sensor.hall_motion").value.as_deref(), Some("Detected"));
+        assert_eq!(
+            (
+                temp.value.as_deref(),
+                temp.unit.as_deref(),
+                temp.controllable
+            ),
+            (Some("21.46"), Some("°C"), false)
+        );
+        assert_eq!(
+            by("ha:binary_sensor.front_door").value.as_deref(),
+            Some("Closed")
+        );
+        assert_eq!(
+            by("ha:binary_sensor.hall_motion").value.as_deref(),
+            Some("Detected")
+        );
         // Unsupported domains are left out.
-        assert!(d.iter().all(|x| !x.id.starts_with("ha:automation.") && !x.id.starts_with("ha:sun.")));
+        assert!(
+            d.iter()
+                .all(|x| !x.id.starts_with("ha:automation.") && !x.id.starts_with("ha:sun."))
+        );
         // Sorted by name for the picker.
         let names: Vec<_> = d.iter().map(|x| x.name.to_lowercase()).collect();
         let mut sorted = names.clone();
@@ -226,19 +296,48 @@ mod tests {
         let base = net::parse_base(BASE).unwrap();
         let ok = Fake::default().on(Method::Get, &format!("{BASE}/api/config"), 200, CONFIG);
         assert_eq!(connect(&ok, &base, "tok".into()).unwrap(), cfg());
-        let refused = Fake::default().on(Method::Get, &format!("{BASE}/api/config"), 401, "401: Unauthorized");
-        assert!(connect(&refused, &base, "bad".into()).unwrap_err().contains("refused the token"));
-        let other = Fake::default().on(Method::Get, &format!("{BASE}/api/config"), 200, "{\"hello\":1}");
-        assert!(connect(&other, &base, "tok".into()).unwrap_err().contains("doesn't look like"));
+        let refused = Fake::default().on(
+            Method::Get,
+            &format!("{BASE}/api/config"),
+            401,
+            "401: Unauthorized",
+        );
+        assert!(
+            connect(&refused, &base, "bad".into())
+                .unwrap_err()
+                .contains("refused the token")
+        );
+        let other = Fake::default().on(
+            Method::Get,
+            &format!("{BASE}/api/config"),
+            200,
+            "{\"hello\":1}",
+        );
+        assert!(
+            connect(&other, &base, "tok".into())
+                .unwrap_err()
+                .contains("doesn't look like")
+        );
         let down = Fake::default();
-        assert!(connect(&down, &base, "tok".into()).unwrap_err().starts_with("Can't reach Home Assistant"));
+        assert!(
+            connect(&down, &base, "tok".into())
+                .unwrap_err()
+                .starts_with("Can't reach Home Assistant")
+        );
     }
 
     #[test]
     fn refuses_public_addresses_before_sending() {
         let t = Fake::default();
-        let c = HaConfig { url: "http://8.8.8.8:8123".into(), token: "tok".into() };
-        assert!(devices(&t, &c).unwrap_err().contains("not on your local network"));
+        let c = HaConfig {
+            url: "http://8.8.8.8:8123".into(),
+            token: "tok".into(),
+        };
+        assert!(
+            devices(&t, &c)
+                .unwrap_err()
+                .contains("not on your local network")
+        );
         assert!(t.sent.borrow().is_empty(), "the token never left");
     }
 
@@ -247,14 +346,56 @@ mod tests {
         let turn_on = format!("{BASE}/api/services/light/turn_on");
         let turn_off = format!("{BASE}/api/services/light/turn_off");
         let plug_off = format!("{BASE}/api/services/switch/turn_off");
-        let t = Fake::default().on(Method::Post, &turn_on, 200, "[]").on(Method::Post, &turn_off, 200, "[]").on(Method::Post, &plug_off, 200, "[]");
-        set(&t, &cfg(), "light.kitchen", Change { on: None, brightness: Some(40) }).unwrap();
-        set(&t, &cfg(), "light.kitchen", Change { on: Some(false), brightness: None }).unwrap();
-        set(&t, &cfg(), "light.kitchen", Change { on: None, brightness: Some(0) }).unwrap();
-        set(&t, &cfg(), "switch.coffee_maker", Change { on: Some(false), brightness: None }).unwrap();
+        let t = Fake::default()
+            .on(Method::Post, &turn_on, 200, "[]")
+            .on(Method::Post, &turn_off, 200, "[]")
+            .on(Method::Post, &plug_off, 200, "[]");
+        set(
+            &t,
+            &cfg(),
+            "light.kitchen",
+            Change {
+                on: None,
+                brightness: Some(40),
+            },
+        )
+        .unwrap();
+        set(
+            &t,
+            &cfg(),
+            "light.kitchen",
+            Change {
+                on: Some(false),
+                brightness: None,
+            },
+        )
+        .unwrap();
+        set(
+            &t,
+            &cfg(),
+            "light.kitchen",
+            Change {
+                on: None,
+                brightness: Some(0),
+            },
+        )
+        .unwrap();
+        set(
+            &t,
+            &cfg(),
+            "switch.coffee_maker",
+            Change {
+                on: Some(false),
+                brightness: None,
+            },
+        )
+        .unwrap();
         let sent = t.sent.borrow();
         assert_eq!(sent[0].1, turn_on);
-        assert_eq!(serde_json::from_str::<Value>(sent[0].3.as_deref().unwrap()).unwrap(), json!({ "entity_id": "light.kitchen", "brightness_pct": 40 }));
+        assert_eq!(
+            serde_json::from_str::<Value>(sent[0].3.as_deref().unwrap()).unwrap(),
+            json!({ "entity_id": "light.kitchen", "brightness_pct": 40 })
+        );
         assert_eq!(sent[1].1, turn_off);
         assert_eq!(sent[2].1, turn_off);
         assert_eq!(sent[3].1, plug_off);
@@ -263,7 +404,10 @@ mod tests {
     #[test]
     fn refuses_bad_or_read_only_entities() {
         let t = Fake::default();
-        let c = Change { on: Some(true), brightness: None };
+        let c = Change {
+            on: Some(true),
+            brightness: None,
+        };
         assert!(set(&t, &cfg(), "sensor.temp", c).is_err());
         assert!(set(&t, &cfg(), "light.kitchen/../../x", c).is_err());
         assert!(set(&t, &cfg(), "lock.front", c).is_err());

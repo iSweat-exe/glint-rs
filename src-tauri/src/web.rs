@@ -9,12 +9,14 @@
 use std::sync::OnceLock;
 
 use serde::Serialize;
-use windows::core::HSTRING;
 use windows::Foundation::Uri;
-use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior};
+use windows::Web::Http::Filters::{
+    HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior,
+};
 use windows::Web::Http::HttpClient;
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::Time::TzSpecificLocalTimeToSystemTime;
+use windows::core::HSTRING;
 
 /// The app's one HTTP client. Windows.Web.Http clients are meant to be reused:
 /// each new one opens its own session (connection pool, TLS state), and one
@@ -40,7 +42,11 @@ pub(crate) fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     use windows::Storage::Streams::DataReader;
     let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| e.to_string())?;
     let client = http()?;
-    let buf = client.GetBufferAsync(&uri).map_err(|e| e.to_string())?.get().map_err(|e| format!("request failed: {e}"))?;
+    let buf = client
+        .GetBufferAsync(&uri)
+        .map_err(|e| e.to_string())?
+        .get()
+        .map_err(|e| format!("request failed: {e}"))?;
     let len = buf.Length().map_err(|e| e.to_string())? as usize;
     let reader = DataReader::FromBuffer(&buf).map_err(|e| e.to_string())?;
     let mut out = vec![0u8; len];
@@ -52,7 +58,9 @@ pub(crate) fn get_text(url: &str) -> Result<String, String> {
     let uri = Uri::CreateUri(&HSTRING::from(url)).map_err(|e| e.to_string())?;
     let client = http()?;
     let op = client.GetStringAsync(&uri).map_err(|e| e.to_string())?;
-    op.get().map(|s| s.to_string()).map_err(|e| format!("request failed: {e}"))
+    op.get()
+        .map(|s| s.to_string())
+        .map_err(|e| format!("request failed: {e}"))
 }
 
 // ---------------------------------------------------------------- dates
@@ -98,16 +106,38 @@ impl Stamp {
         let num = |a: usize, b: usize| v.get(a..b)?.parse::<i64>().ok();
         let (y, mo, d) = (num(0, 4)?, num(4, 6)?, num(6, 8)?);
         if v.len() == 8 {
-            return Some(Self { y, mo, d, h: 0, mi: 0, s: 0, utc: false, date_only: true });
+            return Some(Self {
+                y,
+                mo,
+                d,
+                h: 0,
+                mi: 0,
+                s: 0,
+                utc: false,
+                date_only: true,
+            });
         }
         let (h, mi, s) = (num(9, 11)?, num(11, 13)?, num(13, 15).unwrap_or(0));
-        Some(Self { y, mo, d, h, mi, s, utc: v.ends_with('Z'), date_only: false })
+        Some(Self {
+            y,
+            mo,
+            d,
+            h,
+            mi,
+            s,
+            utc: v.ends_with('Z'),
+            date_only: false,
+        })
     }
 
     /// Unix ms. Times without `Z` are taken as local time (TZID is assumed to
     /// be the user's own zone, true for nearly every personal calendar).
     fn epoch_ms(&self) -> i64 {
-        let naive = (days_from_civil(self.y, self.mo, self.d) * 86400 + self.h * 3600 + self.mi * 60 + self.s) * 1000;
+        let naive = (days_from_civil(self.y, self.mo, self.d) * 86400
+            + self.h * 3600
+            + self.mi * 60
+            + self.s)
+            * 1000;
         if self.utc {
             return naive;
         }
@@ -146,7 +176,10 @@ impl Stamp {
 }
 
 fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 // ---------------------------------------------------------------- iCal
@@ -176,16 +209,31 @@ fn source_of(url: &str) -> &'static str {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+    s.replace("\\n", " ")
+        .replace("\\N", " ")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
 }
 
 /// Occurrences that have not ended by `now` and start before `until_ms`,
 /// following simple RRULEs (FREQ, INTERVAL, COUNT, UNTIL), at most `limit`.
 /// BYDAY lists are not expanded.
-fn occurrences(start: Stamp, dur: i64, rrule: Option<&str>, now: i64, until_ms: i64, limit: usize) -> Vec<i64> {
+fn occurrences(
+    start: Stamp,
+    dur: i64,
+    rrule: Option<&str>,
+    now: i64,
+    until_ms: i64,
+    limit: usize,
+) -> Vec<i64> {
     let first = start.epoch_ms();
     let Some(rule) = rrule else {
-        return if first + dur > now && first < until_ms { vec![first] } else { vec![] };
+        return if first + dur > now && first < until_ms {
+            vec![first]
+        } else {
+            vec![]
+        };
     };
     let mut freq = "";
     let (mut interval, mut count, mut until) = (1i64, i64::MAX, i64::MAX);
@@ -195,7 +243,11 @@ fn occurrences(start: Stamp, dur: i64, rrule: Option<&str>, now: i64, until_ms: 
             "FREQ" => freq = v,
             "INTERVAL" => interval = v.parse().unwrap_or(1).max(1),
             "COUNT" => count = v.parse().unwrap_or(i64::MAX),
-            "UNTIL" => until = Stamp::parse(v).map(|s| s.epoch_ms() + if s.date_only { 86_400_000 } else { 0 }).unwrap_or(i64::MAX),
+            "UNTIL" => {
+                until = Stamp::parse(v)
+                    .map(|s| s.epoch_ms() + if s.date_only { 86_400_000 } else { 0 })
+                    .unwrap_or(i64::MAX)
+            }
             _ => {}
         }
     }
@@ -240,13 +292,21 @@ fn occurrences(start: Stamp, dur: i64, rrule: Option<&str>, now: i64, until_ms: 
 
 #[cfg(test)]
 fn next_occurrence(start: Stamp, dur: i64, rrule: Option<&str>, now: i64) -> Option<i64> {
-    occurrences(start, dur, rrule, now, i64::MAX, 1).first().copied()
+    occurrences(start, dur, rrule, now, i64::MAX, 1)
+        .first()
+        .copied()
 }
 
 /// Occurrences of one recurring event kept at most (a daily stand-up over 60 days).
 const PER_EVENT: usize = 60;
 
-fn parse_ics(text: &str, source: &'static str, now: i64, horizon: i64, out: &mut Vec<CalendarEvent>) {
+fn parse_ics(
+    text: &str,
+    source: &'static str,
+    now: i64,
+    horizon: i64,
+    out: &mut Vec<CalendarEvent>,
+) {
     // Unfold continuation lines (RFC 5545: a line starting with space/tab continues the previous one).
     let mut lines: Vec<String> = Vec::new();
     for raw in text.split('\n') {
@@ -257,24 +317,41 @@ fn parse_ics(text: &str, source: &'static str, now: i64, horizon: i64, out: &mut
             lines.push(l.to_string());
         }
     }
-    let (mut inside, mut title, mut start, mut end, mut rrule, mut cancelled) = (false, String::new(), None, None, None, false);
+    let (mut inside, mut title, mut start, mut end, mut rrule, mut cancelled) =
+        (false, String::new(), None, None, None, false);
     for l in &lines {
         match l.as_str() {
             "BEGIN:VEVENT" => {
-                (inside, title, start, end, rrule, cancelled) = (true, String::new(), None, None, None, false);
+                (inside, title, start, end, rrule, cancelled) =
+                    (true, String::new(), None, None, None, false);
                 continue;
             }
             "END:VEVENT" => {
                 inside = false;
-                let Some(s): Option<Stamp> = start else { continue };
+                let Some(s): Option<Stamp> = start else {
+                    continue;
+                };
                 if cancelled {
                     continue;
                 }
                 let s_ms = s.epoch_ms();
-                let dur = end.map(|e: Stamp| e.epoch_ms() - s_ms).filter(|d| *d > 0).unwrap_or(if s.date_only { 86_400_000 } else { 3_600_000 });
-                let name = if title.is_empty() { "Busy" } else { title.as_str() };
+                let dur = end
+                    .map(|e: Stamp| e.epoch_ms() - s_ms)
+                    .filter(|d| *d > 0)
+                    .unwrap_or(if s.date_only { 86_400_000 } else { 3_600_000 });
+                let name = if title.is_empty() {
+                    "Busy"
+                } else {
+                    title.as_str()
+                };
                 for at in occurrences(s, dur, rrule.as_deref(), now, horizon, PER_EVENT) {
-                    out.push(CalendarEvent { title: name.to_string(), start: at, end: at + dur, all_day: s.date_only, source });
+                    out.push(CalendarEvent {
+                        title: name.to_string(),
+                        start: at,
+                        end: at + dur,
+                        all_day: s.date_only,
+                        source,
+                    });
                 }
                 continue;
             }
@@ -283,7 +360,9 @@ fn parse_ics(text: &str, source: &'static str, now: i64, horizon: i64, out: &mut
         if !inside {
             continue;
         }
-        let Some((key, value)) = l.split_once(':') else { continue };
+        let Some((key, value)) = l.split_once(':') else {
+            continue;
+        };
         let name = key.split(';').next().unwrap_or(key);
         match name {
             "SUMMARY" => title = unescape(value),
@@ -307,7 +386,13 @@ pub async fn calendar_events(urls: Vec<String>) -> Result<Vec<CalendarEvent>, St
         .into_iter()
         .map(|u| u.trim().to_string())
         .filter(|u| !u.is_empty())
-        .map(|u| if let Some(rest) = u.strip_prefix("webcal://") { format!("https://{rest}") } else { u })
+        .map(|u| {
+            if let Some(rest) = u.strip_prefix("webcal://") {
+                format!("https://{rest}")
+            } else {
+                u
+            }
+        })
         .collect();
     if let Some(bad) = urls.iter().find(|u| !u.starts_with("https://")) {
         return Err(format!("not an https or webcal link: {bad}"));
@@ -322,7 +407,11 @@ pub async fn calendar_events(urls: Vec<String>) -> Result<Vec<CalendarEvent>, St
                 Ok(text) => parse_ics(&text, source_of(u), now, horizon, &mut out),
                 Err(e) => {
                     // The link itself is a secret (private iCal address): log its host only.
-                    log::warn!("calendar: {} failed: {}", crate::diagnostics::host_of(u), crate::diagnostics::redact(&e));
+                    log::warn!(
+                        "calendar: {} failed: {}",
+                        crate::diagnostics::host_of(u),
+                        crate::diagnostics::redact(&e)
+                    );
                     errors.push(e)
                 }
             }
@@ -364,10 +453,16 @@ fn parse_contributions(html: &str) -> Vec<ContributionDay> {
         rest = &rest[i..];
         let Some(close) = rest.find('>') else { break };
         let tag = &rest[..close];
-        let Some(end) = rest.find("</tool-tip>") else { break };
+        let Some(end) = rest.find("</tool-tip>") else {
+            break;
+        };
         let text = rest[close + 1..end].trim();
         if let Some(id) = attr(tag, "for") {
-            let n = text.split_whitespace().next().and_then(|w| w.replace(',', "").parse().ok()).unwrap_or(0);
+            let n = text
+                .split_whitespace()
+                .next()
+                .and_then(|w| w.replace(',', "").parse().ok())
+                .unwrap_or(0);
             counts.insert(id, n);
         }
         rest = &rest[end..];
@@ -379,9 +474,17 @@ fn parse_contributions(html: &str) -> Vec<ContributionDay> {
         let end = rest[i..].find('>').map_or(rest.len(), |e| e + i);
         let tag = &rest[start..end];
         if let Some(date) = attr(tag, "data-date") {
-            let level = attr(tag, "data-level").and_then(|l| l.parse().ok()).unwrap_or(0);
-            let count = attr(tag, "id").and_then(|id| counts.get(id).copied()).unwrap_or(if level > 0 { 1 } else { 0 });
-            days.push(ContributionDay { date: date.to_string(), count, level });
+            let level = attr(tag, "data-level")
+                .and_then(|l| l.parse().ok())
+                .unwrap_or(0);
+            let count = attr(tag, "id")
+                .and_then(|id| counts.get(id).copied())
+                .unwrap_or(if level > 0 { 1 } else { 0 });
+            days.push(ContributionDay {
+                date: date.to_string(),
+                count,
+                level,
+            });
         }
         rest = &rest[end.min(rest.len())..];
         if end >= rest.len() && rest.is_empty() {
@@ -397,7 +500,10 @@ fn parse_contributions(html: &str) -> Vec<ContributionDay> {
 #[tauri::command]
 pub async fn github_contributions(user: String) -> Result<Vec<ContributionDay>, String> {
     let user = user.trim().trim_start_matches('@').to_string();
-    if user.is_empty() || user.len() > 39 || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    if user.is_empty()
+        || user.len() > 39
+        || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
         return Err("not a GitHub user name".into());
     }
     tauri::async_runtime::spawn_blocking(move || {

@@ -11,8 +11,13 @@
 use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
 
 use tauri::{AppHandle, Emitter};
-use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_D, VK_SPACE};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetMessageW, IsWindow, SetForegroundWindow, MSG, WM_HOTKEY};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
+    VK_D, VK_SPACE,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, GetMessageW, IsWindow, MSG, SetForegroundWindow, WM_HOTKEY,
+};
 
 const HOTKEY_ID: i32 = 0x0D0C;
 const DOCK_FOCUS_ID: i32 = 0x0D0D;
@@ -22,8 +27,16 @@ static STATE: AtomicU8 = AtomicU8::new(0);
 
 /// Dock focus shortcuts, tried in order: the first one free is used.
 const DOCK_FOCUS_KEYS: [(HOT_KEY_MODIFIERS, u16, &str); 2] = [
-    (HOT_KEY_MODIFIERS(MOD_WIN.0 | MOD_SHIFT.0), VK_D.0, "Win+Shift+D"),
-    (HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_SHIFT.0), VK_D.0, "Ctrl+Alt+Shift+D"),
+    (
+        HOT_KEY_MODIFIERS(MOD_WIN.0 | MOD_SHIFT.0),
+        VK_D.0,
+        "Win+Shift+D",
+    ),
+    (
+        HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_ALT.0 | MOD_SHIFT.0),
+        VK_D.0,
+        "Ctrl+Alt+Shift+D",
+    ),
 ];
 /// 0 = not tried yet, 1..=N = that entry of DOCK_FOCUS_KEYS (1-based), 255 = all taken.
 static DOCK_FOCUS: AtomicU8 = AtomicU8::new(0);
@@ -43,9 +56,9 @@ pub fn spawn(app: AppHandle) {
             } else {
                 STATE.store(1, Ordering::SeqCst);
             }
-            let picked = DOCK_FOCUS_KEYS
-                .iter()
-                .position(|(mods, vk, _)| RegisterHotKey(None, DOCK_FOCUS_ID, *mods | MOD_NOREPEAT, *vk as u32).is_ok());
+            let picked = DOCK_FOCUS_KEYS.iter().position(|(mods, vk, _)| {
+                RegisterHotKey(None, DOCK_FOCUS_ID, *mods | MOD_NOREPEAT, *vk as u32).is_ok()
+            });
             match picked {
                 Some(i) => DOCK_FOCUS.store(i as u8 + 1, Ordering::SeqCst),
                 None => {
@@ -102,7 +115,10 @@ fn dock_focus_label(state: u8) -> &'static str {
     match state {
         0 => "pending",
         TAKEN => "taken",
-        n => DOCK_FOCUS_KEYS.get(n as usize - 1).map(|k| k.2).unwrap_or("taken"),
+        n => DOCK_FOCUS_KEYS
+            .get(n as usize - 1)
+            .map(|k| k.2)
+            .unwrap_or("taken"),
     }
 }
 
@@ -114,7 +130,10 @@ fn dock_focus_label(state: u8) -> &'static str {
 pub fn dock_focus_release() {
     let prev = crate::win::hwnd(PREVIOUS.swap(0, Ordering::SeqCst));
     unsafe {
-        if prev.0.is_null() || GetForegroundWindow() != crate::shell::dock() || !IsWindow(Some(prev)).as_bool() {
+        if prev.0.is_null()
+            || GetForegroundWindow() != crate::shell::dock()
+            || !IsWindow(Some(prev)).as_bool()
+        {
             return;
         }
         let _ = SetForegroundWindow(prev);

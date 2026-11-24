@@ -24,15 +24,29 @@ const OLD_CREDENTIAL_PREFIX: &str = "OpenDock/";
 const DONE: &str = ".migrated-from-opendock";
 
 /// WebView2 caches: rebuilt on their own, often hundreds of MB.
-const SKIP: &[&str] = &["Cache", "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "ShaderCache", "GrShaderCache", "Crashpad"];
+const SKIP: &[&str] = &[
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "DawnCache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "ShaderCache",
+    "GrShaderCache",
+    "Crashpad",
+];
 
 fn env_dir(var: &str) -> Option<PathBuf> {
-    std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_dir())
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
 }
 
 /// `%LOCALAPPDATA%\app.glint.dock` (falls back to the temp folder).
 pub fn local_dir() -> PathBuf {
-    env_dir("LOCALAPPDATA").unwrap_or_else(std::env::temp_dir).join(IDENTIFIER)
+    env_dir("LOCALAPPDATA")
+        .unwrap_or_else(std::env::temp_dir)
+        .join(IDENTIFIER)
 }
 
 /// `%APPDATA%\app.glint.dock`.
@@ -82,15 +96,19 @@ pub fn migrate_folder(old: &Path, new: &Path) -> Option<u64> {
 /// for `report` to log once logging is up.
 pub fn run() -> Vec<String> {
     let mut done = Vec::new();
-    if let (Some(appdata), Some(new)) = (env_dir("APPDATA"), roaming_dir()) {
-        if let Some(n) = migrate_folder(&appdata.join(OLD_IDENTIFIER), &new) {
-            done.push(format!("copied {n} file(s) from %APPDATA%\\{OLD_IDENTIFIER}"));
-        }
+    if let (Some(appdata), Some(new)) = (env_dir("APPDATA"), roaming_dir())
+        && let Some(n) = migrate_folder(&appdata.join(OLD_IDENTIFIER), &new)
+    {
+        done.push(format!(
+            "copied {n} file(s) from %APPDATA%\\{OLD_IDENTIFIER}"
+        ));
     }
     if let Some(local) = env_dir("LOCALAPPDATA") {
         let new = local_dir();
         if let Some(n) = migrate_folder(&local.join(OLD_IDENTIFIER), &new) {
-            done.push(format!("copied {n} file(s) from %LOCALAPPDATA%\\{OLD_IDENTIFIER}"));
+            done.push(format!(
+                "copied {n} file(s) from %LOCALAPPDATA%\\{OLD_IDENTIFIER}"
+            ));
         }
         // Second source into the same folder: its own marker.
         let old = local.join(OLD_LOCAL_FOLDER);
@@ -119,7 +137,8 @@ mod tests {
 
     #[test]
     fn identifier_matches_tauri_conf() {
-        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["identifier"], IDENTIFIER);
     }
 
@@ -135,16 +154,34 @@ mod tests {
         std::fs::create_dir_all(old.join("EBWebView/Default/Cache")).unwrap();
         std::fs::create_dir_all(old.join("EBWebView/Default/Local Storage")).unwrap();
         std::fs::write(old.join("layout.json"), "old layout").unwrap();
-        std::fs::write(old.join("EBWebView/Default/Local Storage/leveldb.log"), "ls").unwrap();
+        std::fs::write(
+            old.join("EBWebView/Default/Local Storage/leveldb.log"),
+            "ls",
+        )
+        .unwrap();
         std::fs::write(old.join("EBWebView/Default/Cache/blob"), "big").unwrap();
         std::fs::create_dir_all(&new).unwrap();
         std::fs::write(new.join("layout.json"), "new layout").unwrap();
 
         assert_eq!(migrate_folder(&old, &new), Some(1));
-        assert_eq!(std::fs::read_to_string(new.join("layout.json")).unwrap(), "new layout", "never overwrites");
-        assert!(new.join("EBWebView/Default/Local Storage/leveldb.log").exists(), "localStorage comes along");
-        assert!(!new.join("EBWebView/Default/Cache").exists(), "caches are not copied");
-        assert!(old.join("layout.json").exists(), "the old folder is left as it was");
+        assert_eq!(
+            std::fs::read_to_string(new.join("layout.json")).unwrap(),
+            "new layout",
+            "never overwrites"
+        );
+        assert!(
+            new.join("EBWebView/Default/Local Storage/leveldb.log")
+                .exists(),
+            "localStorage comes along"
+        );
+        assert!(
+            !new.join("EBWebView/Default/Cache").exists(),
+            "caches are not copied"
+        );
+        assert!(
+            old.join("layout.json").exists(),
+            "the old folder is left as it was"
+        );
 
         std::fs::write(old.join("later.json"), "x").unwrap();
         assert_eq!(migrate_folder(&old, &new), None, "runs only once");

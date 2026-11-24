@@ -7,7 +7,7 @@ import { messages } from "../../i18n";
 import { number } from "../../i18n/intl";
 
 /** Smooth line over a fading area, a dot on the last day. */
-function Area({ values, width, height, color, unit }: { values: number[]; width: number; height: number; color: string; unit: string }) {
+function Area({ values, width, height, color, unit, labels }: { values: number[]; width: number; height: number; color: string; unit: string; labels?: string[] }) {
   const tip = useChartTip();
   const fill = useId();
   const max = Math.max(...values) * 1.08;
@@ -30,7 +30,7 @@ function Area({ values, width, height, color, unit }: { values: number[]; width:
       onMouseMove={(e) => {
         const p = samplePos(e, values.length);
         const i = Math.round(p);
-        tip.show(e, <TipText title={i === values.length - 1 ? messages().common.today : dayAgo(values.length - 1 - i)} value={`${number(Math.round(lerpAt(values, p)))} ${unit ?? messages().widgets.visitorsUnit}`} />);
+        tip.show(e, <TipText title={labels?.[i] ?? (i === values.length - 1 ? messages().common.today : dayAgo(values.length - 1 - i))} value={`${number(Math.round(lerpAt(values, p)))} ${unit ?? messages().widgets.visitorsUnit}`} />);
       }}
       onMouseLeave={tip.hide}
     >
@@ -57,14 +57,17 @@ export function DataFastView({
   title,
   unit = "visitors",
   color = "#ff7a3d",
+  labels,
 }: {
   total: number;
-  delta: number;
+  delta?: number;
   days: number[];
   logo?: ReactNode;
   title?: string;
   unit?: string;
   color?: string;
+  /** What each point is, for the tooltip (default: a day, the last one today). */
+  labels?: string[];
 }) {
   return (
     <div className={`surface ${s.root}`}>
@@ -75,10 +78,10 @@ export function DataFastView({
         </span>
         <span className={s.total}>
           <strong className="tnum">{number(total)}</strong>
-          <Delta value={delta} />
+          {delta !== undefined && <Delta value={delta} />}
         </span>
       </div>
-      <Area values={days} width={180} height={24} color={color} unit={unit} />
+      <Area values={days} width={180} height={24} color={color} unit={unit} labels={labels} />
     </div>
   );
 }

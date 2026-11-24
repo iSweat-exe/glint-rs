@@ -1,0 +1,5 @@
+# Glint requires Windows 11, and Windows 11 24H2 requires SSE4.2 and POPCNT
+# (x86-64-v2): the compiler may use them everywhere, loops vectorise better.
+# Not v3 (AVX2): Windows 11 runs on older CPUs when its checks are bypassed.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v2"]

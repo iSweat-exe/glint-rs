@@ -25,6 +25,7 @@
 
 mod composite;
 mod gdi;
+pub mod native;
 mod wgc;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -33,6 +34,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter};
 use windows::Win32::Foundation::RECT;
 
 use crate::shell;
@@ -45,6 +47,12 @@ pub trait Backend {
     }
     /// Copies the BGRA pixels of screen rectangle `r` into `out`.
     fn grab(&mut self, r: RECT, out: &mut Vec<u8>) -> bool;
+    /// The picture of `r` as GPU layers (bottom first) for the native
+    /// renderer, which must share the backend's device; whether a frame
+    /// arrived since the last call. None: not available (GDI, no frame yet).
+    fn layers(&mut self, _r: RECT, _out: &mut Vec<wgc::Layer>) -> Option<bool> {
+        None
+    }
 }
 
 /// Bumped on every start/stop: a worker exits as soon as its generation is stale.
@@ -81,7 +89,15 @@ pub struct GlassStats {
     /// Which capture backend runs ("composite", "desktop"...).
     backend: &'static str,
 }
-static STATS: Mutex<GlassStats> = Mutex::new(GlassStats { grabs: 0.0, frames: 0.0, frame_kb: 0.0, grab_ms: 0.0, width: 0, height: 0, backend: "" });
+static STATS: Mutex<GlassStats> = Mutex::new(GlassStats {
+    grabs: 0.0,
+    frames: 0.0,
+    frame_kb: 0.0,
+    grab_ms: 0.0,
+    width: 0,
+    height: 0,
+    backend: "",
+});
 
 /// What the worker is doing right now, for Settings: a capture that sends
 /// nothing says why instead of "waiting" forever.
@@ -113,7 +129,13 @@ fn dirty_rect(a: &[u8], b: &[u8], w: usize, h: usize) -> Option<(usize, usize, u
         top = top.min(y);
         bottom = y;
         let first = ra.iter().zip(rb).position(|(p, q)| p != q).unwrap_or(0) / 4;
-        let last = row - 1 - ra.iter().rev().zip(rb.iter().rev()).position(|(p, q)| p != q).unwrap_or(0);
+        let last = row
+            - 1
+            - ra.iter()
+                .rev()
+                .zip(rb.iter().rev())
+                .position(|(p, q)| p != q)
+                .unwrap_or(0);
         left = left.min(first);
         right = right.max(last / 4);
     }
@@ -121,7 +143,14 @@ fn dirty_rect(a: &[u8], b: &[u8], w: usize, h: usize) -> Option<(usize, usize, u
 }
 
 fn set_fps(fps: u32) {
-    FPS.store(if fps == VSYNC { VSYNC } else { fps.clamp(1, 240) }, Ordering::Relaxed);
+    FPS.store(
+        if fps == VSYNC {
+            VSYNC
+        } else {
+            fps.clamp(1, 240)
+        },
+        Ordering::Relaxed,
+    );
     poke();
 }
 
@@ -159,7 +188,9 @@ fn pace(start: Instant, woke: u64) {
         if let Some(rest) = Duration::from_micros(16_667).checked_sub(start.elapsed()) {
             std::thread::sleep(rest);
         }
-    } else if let Some(rest) = Duration::from_secs_f64(1.0 / fps.clamp(1, 240) as f64).checked_sub(start.elapsed()) {
+    } else if let Some(rest) =
+        Duration::from_secs_f64(1.0 / fps.clamp(1, 240) as f64).checked_sub(start.elapsed())
+    {
         std::thread::sleep(rest);
     }
     let deadline = Instant::now() + IDLE_CHECK;
@@ -182,7 +213,12 @@ fn push_rgba(msg: &mut Vec<u8>, buf: &[u8], w: usize, px: usize, py: usize, pw: 
     for (i, row) in (py..py + ph).enumerate() {
         let src = &buf[(row * w + px) * 4..(row * w + px + pw) * 4];
         let dst = &mut msg[from + i * pw * 4..from + (i + 1) * pw * 4];
-        for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        for (d, s) in dst
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(src.as_chunks::<4>().0)
+        {
             d[0] = s[2];
             d[1] = s[1];
             d[2] = s[0];
@@ -204,24 +240,51 @@ fn capture_rect(t: &shell::DockGeometry) -> RECT {
 }
 
 fn open_backend(monitor: isize) -> Result<Box<dyn Backend>, String> {
+    open_backend_on(monitor, None)
+}
+
+/// `gpu`: the device to capture on (the native renderer's), else a new one.
+fn open_backend_on(monitor: isize, gpu: Option<&wgc::Gpu>) -> Result<Box<dyn Backend>, String> {
+    let gpu = match gpu {
+        Some(g) => g.clone(),
+        None => wgc::Gpu::new()?,
+    };
     match std::env::var("GLINT_GLASS").as_deref() {
         Ok("gdi") => return Ok(Box::new(gdi::ScreenCapture::new()?)),
-        Ok("desktop") => return Ok(Box::new(wgc::DesktopCapture::new(wgc::Source::Desktop)?)),
-        Ok("monitor") => return Ok(Box::new(wgc::DesktopCapture::new(wgc::Source::Monitor(monitor))?)),
+        Ok("desktop") => {
+            return Ok(Box::new(wgc::DesktopCapture::with_gpu(
+                wgc::Source::Desktop,
+                &gpu,
+            )?));
+        }
+        Ok("monitor") => {
+            return Ok(Box::new(wgc::DesktopCapture::with_gpu(
+                wgc::Source::Monitor(monitor),
+                &gpu,
+            )?));
+        }
         _ => {}
     }
-    match composite::CompositeCapture::new() {
+    match composite::CompositeCapture::with_gpu(gpu.clone()) {
         Ok(b) => Ok(Box::new(b)),
         Err(e) => {
             eprintln!("[glass] {e}; falling back to the desktop window");
-            Ok(Box::new(wgc::DesktopCapture::new(wgc::Source::Desktop)?))
+            Ok(Box::new(wgc::DesktopCapture::with_gpu(
+                wgc::Source::Desktop,
+                &gpu,
+            )?))
         }
     }
 }
 
 fn target_monitor(t: &shell::DockGeometry) -> isize {
-    let c = windows::Win32::Foundation::POINT { x: (t.dock.left + t.dock.right) / 2, y: (t.dock.top + t.dock.bottom) / 2 };
-    crate::win::monitor_at(c.x, c.y).map(|m| m.handle).unwrap_or(0)
+    let c = windows::Win32::Foundation::POINT {
+        x: (t.dock.left + t.dock.right) / 2,
+        y: (t.dock.top + t.dock.bottom) / 2,
+    };
+    crate::win::monitor_at(c.x, c.y)
+        .map(|m| m.handle)
+        .unwrap_or(0)
 }
 
 fn run(generation: u64, channel: Channel<InvokeResponseBody>) {
@@ -230,7 +293,8 @@ fn run(generation: u64, channel: Channel<InvokeResponseBody>) {
     let (mut buf, mut last) = (Vec::new(), Vec::new());
     let mut last_frame = (0i32, 0i32, i32::MIN, i32::MIN);
     let mut sent_at = Instant::now();
-    let (mut grabs, mut sent, mut bytes, mut spent, mut since) = (0u32, 0u32, 0usize, Duration::ZERO, Instant::now());
+    let (mut grabs, mut sent, mut bytes, mut spent, mut since) =
+        (0u32, 0u32, 0usize, Duration::ZERO, Instant::now());
     IN_FLIGHT.store(false, Ordering::SeqCst);
 
     while GENERATION.load(Ordering::SeqCst) == generation {
@@ -243,7 +307,9 @@ fn run(generation: u64, channel: Channel<InvokeResponseBody>) {
         };
         // (Re)open: at start, and after the dock moved screens (monitor mode).
         let monitor = target_monitor(&target);
-        let stale = backend.as_ref().is_none_or(|b| b.monitor().is_some_and(|m| m != monitor));
+        let stale = backend
+            .as_ref()
+            .is_none_or(|b| b.monitor().is_some_and(|m| m != monitor));
         if stale {
             drop(backend.take()); // drop first: restores capture affinity before re-applying it
             match open_backend(monitor) {
@@ -254,7 +320,9 @@ fn run(generation: u64, channel: Channel<InvokeResponseBody>) {
                 }
             }
         }
-        let Some(backend) = backend.as_mut() else { continue };
+        let Some(backend) = backend.as_mut() else {
+            continue;
+        };
         // The page is still painting the last frame: no new one (and no capture,
         // which costs CPU). What changes meanwhile goes into the next frame.
         if IN_FLIGHT.load(Ordering::SeqCst) && sent_at.elapsed() < ACK_TIMEOUT {
@@ -272,10 +340,23 @@ fn run(generation: u64, channel: Channel<InvokeResponseBody>) {
             let (uw, uh) = (w as usize, h as usize);
             let frame = (w, h, r.left - target.origin.0, r.top - target.origin.1);
             // New size or place: everything. Otherwise only the changed rectangle.
-            let part = if frame != last_frame || last.len() != buf.len() { Some((0, 0, uw, uh)) } else { dirty_rect(&buf, &last, uw, uh) };
+            let part = if frame != last_frame || last.len() != buf.len() {
+                Some((0, 0, uw, uh))
+            } else {
+                dirty_rect(&buf, &last, uw, uh)
+            };
             if let Some((px, py, pw, ph)) = part {
                 let mut msg = Vec::with_capacity(HEADER + pw * ph * 4);
-                for v in [frame.0 as u32, frame.1 as u32, frame.2 as u32, frame.3 as u32, px as u32, py as u32, pw as u32, ph as u32] {
+                for v in [
+                    frame.0 as u32,
+                    frame.1 as u32,
+                    frame.2 as u32,
+                    frame.3 as u32,
+                    px as u32,
+                    py as u32,
+                    pw as u32,
+                    ph as u32,
+                ] {
                     msg.extend_from_slice(&v.to_le_bytes());
                 }
                 push_rgba(&mut msg, &buf, uw, px, py, pw, ph);
@@ -309,6 +390,178 @@ fn run(generation: u64, channel: Channel<InvokeResponseBody>) {
         }
         pace(start, woke);
     }
+}
+
+/// Held by the running native renderer for its whole life (see `run_native`).
+static NATIVE_SLOT: Mutex<()> = Mutex::new(());
+
+/// The native renderer's loop (see `native`): same capture and pacing as
+/// `run`, but the pixels go into a D3D11 texture on this thread and the glass
+/// is drawn here, under the page. Nothing crosses the IPC per frame, and no
+/// acknowledgement gates the next frame. `ready` gets the renderer's
+/// creation result, so `glass_native_start` can fail at once and the page
+/// keep its WebGPU glass.
+fn run_native(generation: u64, app: AppHandle, ready: std::sync::mpsc::Sender<Result<(), String>>) {
+    // One renderer at a time owns the dock window's composition target: the
+    // previous session's must be gone (it exits at its next tick, woken now)
+    // before this one creates its own, or that fails as "already composed".
+    poke();
+    let Some(_slot) = NATIVE_SLOT.try_lock_for(Duration::from_secs(3)) else {
+        let _ = ready.send(Err("the previous native renderer did not stop".into()));
+        return;
+    };
+    if GENERATION.load(Ordering::SeqCst) != generation {
+        let _ = ready.send(Err("superseded".into()));
+        return;
+    }
+    let mut renderer = match native::Renderer::new(shell::dock()) {
+        Ok(r) => {
+            let _ = ready.send(Ok(()));
+            r
+        }
+        Err(e) => {
+            phase("native renderer unavailable");
+            report_error(e.clone());
+            let _ = ready.send(Err(e));
+            return;
+        }
+    };
+    let fail = |e: String| {
+        phase("native renderer failed");
+        report_error(e.clone());
+        let _ = app.emit("glass://native-failed", e);
+    };
+    // Capture on the renderer's device and compose on the GPU, unless
+    // GLINT_GLASS_GPU=0 (frames read back and uploaded, for comparison).
+    let shared = if std::env::var("GLINT_GLASS_GPU").is_ok_and(|v| v == "0") {
+        None
+    } else {
+        match wgc::Gpu::from_device(renderer.device()) {
+            Ok(g) => Some(g),
+            Err(e) => {
+                log::warn!("glass: no shared device ({e}), frames go through the CPU");
+                None
+            }
+        }
+    };
+    let mut backend: Option<Box<dyn Backend>> = None;
+    let (mut buf, mut last) = (Vec::new(), Vec::new());
+    let mut layers: Vec<wgc::Layer> = Vec::new();
+    let mut layer_keys: Vec<wgc::LayerKey> = Vec::new();
+    let mut last_frame = (0i32, 0i32, i32::MIN, i32::MIN);
+    let mut drawn_scene = u64::MAX;
+    let mut visible = false;
+    let (mut grabs, mut renders, mut bytes, mut spent, mut since) =
+        (0u32, 0u32, 0usize, Duration::ZERO, Instant::now());
+
+    while GENERATION.load(Ordering::SeqCst) == generation {
+        let start = Instant::now();
+        let woke = WAKE.load(Ordering::SeqCst);
+        let Some(target) = shell::glass_target() else {
+            if visible {
+                renderer.hide();
+                visible = false;
+            }
+            phase("dock hidden or not placed yet");
+            std::thread::sleep(Duration::from_millis(250));
+            continue;
+        };
+        let monitor = target_monitor(&target);
+        if backend
+            .as_ref()
+            .is_none_or(|b| b.monitor().is_some_and(|m| m != monitor))
+        {
+            drop(backend.take());
+            match open_backend_on(monitor, shared.as_ref()) {
+                Ok(b) => backend = Some(b),
+                Err(e) => return fail(e),
+            }
+        }
+        let Some(backend) = backend.as_mut() else {
+            continue;
+        };
+        phase("capturing (native)");
+        if FULL_FRAME.swap(false, Ordering::SeqCst) {
+            last_frame = (0, 0, i32::MIN, i32::MIN);
+        }
+        let r = capture_rect(&target);
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let mut changed = false;
+        let frame = (w, h, r.left - target.origin.0, r.top - target.origin.1);
+        let gpu = if shared.is_some() && w > 0 && h > 0 {
+            backend.layers(r, &mut layers)
+        } else {
+            None
+        };
+        if let Some(fresh) = gpu {
+            // Everything stays on the GPU: compose when a frame arrived or
+            // something moved (the rectangle, a window, the stack).
+            let same = layers.len() == layer_keys.len()
+                && layers.iter().zip(&layer_keys).all(|(l, k)| l.key() == *k);
+            if fresh || !same || frame != last_frame {
+                if let Err(e) = renderer.compose((w as u32, h as u32), &layers) {
+                    return fail(e);
+                }
+                layer_keys.clear();
+                layer_keys.extend(layers.iter().map(wgc::Layer::key));
+                last_frame = frame;
+                changed = true;
+            }
+            layers.clear(); // no texture view kept past the tick
+        } else if w > 0 && h > 0 && backend.grab(r, &mut buf) && buf.len() >= (w * h * 4) as usize {
+            let (uw, uh) = (w as usize, h as usize);
+            let part = if frame != last_frame || last.len() != buf.len() {
+                Some((0, 0, uw, uh))
+            } else {
+                dirty_rect(&buf, &last, uw, uh)
+            };
+            if let Some(p) = part {
+                if let Err(e) = renderer.upload(&buf, w as u32, h as u32, p) {
+                    return fail(e);
+                }
+                bytes += p.2 * p.3 * 4;
+                std::mem::swap(&mut last, &mut buf);
+                last_frame = frame;
+                changed = true;
+            }
+        }
+        grabs += 1;
+        let scene = native::scene_version();
+        if last_frame.2 != i32::MIN && (changed || scene != drawn_scene || !visible) {
+            if let Err(e) = renderer.render((last_frame.2, last_frame.3)) {
+                return fail(e);
+            }
+            if drawn_scene == u64::MAX {
+                log::info!(
+                    "glass: native first frame, {}x{} capture, {} surface(s)",
+                    w,
+                    h,
+                    native::surface_count()
+                );
+            }
+            drawn_scene = scene;
+            visible = true;
+            renders += 1;
+        }
+        spent += start.elapsed();
+        let window = since.elapsed();
+        if window >= Duration::from_secs(2) {
+            let secs = window.as_secs_f32();
+            *STATS.lock() = GlassStats {
+                grabs: grabs as f32 / secs,
+                // "Frames" here are presents of the native glass; KB are what went to the GPU.
+                frames: renders as f32 / secs,
+                frame_kb: bytes as f32 / 1024.0 / renders.max(1) as f32,
+                grab_ms: spent.as_secs_f32() * 1000.0 / grabs.max(1) as f32,
+                width: w.max(0) as u32,
+                height: h.max(0) as u32,
+                backend: backend.name(),
+            };
+            (grabs, renders, bytes, spent, since) = (0, 0, 0, Duration::ZERO, Instant::now());
+        }
+        pace(start, woke);
+    }
+    phase("stopped");
 }
 
 // ---------------------------------------------------------------- commands
@@ -347,16 +600,23 @@ impl Sessions {
     }
 }
 
-static SESSIONS: Mutex<Sessions> = Mutex::new(Sessions { current: 0, stopped: false });
+static SESSIONS: Mutex<Sessions> = Mutex::new(Sessions {
+    current: 0,
+    stopped: false,
+});
 
 #[tauri::command]
-pub fn glass_start(on_frame: Channel<InvokeResponseBody>, fps: Option<u32>, session: Option<u64>) -> Result<(), String> {
+pub fn glass_start(
+    on_frame: Channel<InvokeResponseBody>,
+    fps: Option<u32>,
+    session: Option<u64>,
+) -> Result<(), String> {
     let generation = {
         let mut sessions = SESSIONS.lock();
-        if let Some(id) = session {
-            if !sessions.start(id) {
-                return Ok(()); // an older page effect, already superseded
-            }
+        if let Some(id) = session
+            && !sessions.start(id)
+        {
+            return Ok(()); // an older page effect, already superseded
         }
         GENERATION.fetch_add(1, Ordering::SeqCst) + 1
     };
@@ -397,7 +657,11 @@ pub struct GlassReport {
 /// What the capture really does (Settings › Appearance › Refresh).
 #[tauri::command]
 pub fn glass_stats() -> GlassReport {
-    GlassReport { stats: *STATS.lock(), phase: *PHASE.lock(), error: LAST_ERROR.lock().clone() }
+    GlassReport {
+        stats: *STATS.lock(),
+        phase: *PHASE.lock(),
+        error: LAST_ERROR.lock().clone(),
+    }
 }
 
 /// The next frame is sent whole (the page lost its copy of the picture).
@@ -407,13 +671,64 @@ pub fn glass_full_frame() {
     poke();
 }
 
+/// Starts the native glass (drawn by Rust under the page) instead of sending
+/// frames to the page. Errors when it cannot run here: the page then starts
+/// the WebGPU path (`glass_start`). Same session rules as `glass_start`.
+#[tauri::command]
+pub async fn glass_native_start(
+    app: AppHandle,
+    fps: Option<u32>,
+    session: Option<u64>,
+) -> Result<(), String> {
+    // GLINT_NATIVE_GLASS=0: the WebGPU path, to compare the two.
+    if std::env::var("GLINT_NATIVE_GLASS").is_ok_and(|v| v == "0") {
+        return Err("native glass turned off (GLINT_NATIVE_GLASS=0)".into());
+    }
+    let generation = {
+        let mut sessions = SESSIONS.lock();
+        if let Some(id) = session
+            && !sessions.start(id)
+        {
+            return Ok(());
+        }
+        GENERATION.fetch_add(1, Ordering::SeqCst) + 1
+    };
+    phase("starting (native)");
+    if let Some(fps) = fps {
+        set_fps(fps);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("glass-native".into())
+        .spawn(move || run_native(generation, app, tx))
+        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv_timeout(Duration::from_secs(5))
+            .unwrap_or_else(|_| Err("native renderer did not start".into()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Where the page's glass surfaces are (client CSS px), sent when they move.
+#[tauri::command]
+pub fn glass_native_surfaces(surfaces: Vec<native::Surface>, dpr: f32) {
+    native::set_surfaces(surfaces, dpr);
+}
+
+/// The glass look (Settings › Appearance › Clear Glass), sent when it changes.
+#[tauri::command]
+pub fn glass_native_look(look: native::Look) {
+    native::set_look(look);
+}
+
 #[tauri::command]
 pub fn glass_stop(session: Option<u64>) {
     let mut sessions = SESSIONS.lock();
-    if let Some(id) = session {
-        if !sessions.stop(id) {
-            return; // a stop for a session that was already replaced
-        }
+    if let Some(id) = session
+        && !sessions.stop(id)
+    {
+        return; // a stop for a session that was already replaced
     }
     // The worker notices on its next tick and drops its backend
     // (which also restores normal capture in the fallback mode).
@@ -434,7 +749,14 @@ mod session_tests {
             Stop(u64),
         }
         let sent = [Cmd::Start(1), Cmd::Stop(1), Cmd::Start(2)];
-        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
         for order in orders {
             let mut s = Sessions::default();
             let mut running: Option<u64> = None;
@@ -464,7 +786,10 @@ mod session_tests {
         assert!(s.stop(5));
         let mut s = Sessions::default();
         assert!(s.stop(5));
-        assert!(!s.start(5), "a start arriving after its own stop must not run");
+        assert!(
+            !s.start(5),
+            "a start arriving after its own stop must not run"
+        );
     }
 }
 
@@ -478,7 +803,7 @@ mod tests {
         let a = vec![0u8; w * h * 4];
         assert_eq!(dirty_rect(&a, &a, w, h), None);
         let mut b = a.clone();
-        b[(1 * w + 2) * 4] = 9; // pixel (2, 1), blue byte
+        b[(w + 2) * 4] = 9; // pixel (2, 1), blue byte
         b[(3 * w + 4) * 4 + 3] = 9; // pixel (4, 3), alpha byte
         assert_eq!(dirty_rect(&b, &a, w, h), Some((2, 1, 3, 3)));
     }
@@ -506,7 +831,13 @@ mod perf {
         let mut msg = Vec::with_capacity(32 + w * h * 4);
         for row in 0..h {
             let start = row * w * 4;
-            msg.extend(a[start..start + w * 4].chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]));
+            msg.extend(
+                a[start..start + w * 4]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[2], p[1], p[0], 255]),
+            );
         }
         let old = t.elapsed();
         let t = Instant::now();
@@ -528,11 +859,24 @@ mod live {
     #[test]
     #[ignore]
     fn capture_backends_deliver_frames() {
-        let r = RECT { left: 0, top: 0, right: 800, bottom: 200 };
+        let r = RECT {
+            left: 0,
+            top: 0,
+            right: 800,
+            bottom: 200,
+        };
         let mut out = Vec::new();
-        let backends: Vec<(&str, Result<Box<dyn Backend>, String>)> = vec![
-            ("desktop", super::wgc::DesktopCapture::new(super::wgc::Source::Desktop).map(|b| Box::new(b) as Box<dyn Backend>)),
-            ("composite", super::composite::CompositeCapture::new().map(|b| Box::new(b) as Box<dyn Backend>)),
+        type Opened = Result<Box<dyn Backend>, String>;
+        let backends: Vec<(&str, Opened)> = vec![
+            (
+                "desktop",
+                super::wgc::DesktopCapture::new(super::wgc::Source::Desktop)
+                    .map(|b| Box::new(b) as Box<dyn Backend>),
+            ),
+            (
+                "composite",
+                super::composite::CompositeCapture::new().map(|b| Box::new(b) as Box<dyn Backend>),
+            ),
         ];
         for (name, b) in backends {
             let mut b = match b {
@@ -548,7 +892,11 @@ mod live {
                 if b.grab(r, &mut out) && out.len() >= 800 * 200 * 4 {
                     ok += 1;
                     if ok == 1 {
-                        println!("{name}: first frame after {:?}, grab {:?}", start.elapsed(), t.elapsed());
+                        println!(
+                            "{name}: first frame after {:?}, grab {:?}",
+                            start.elapsed(),
+                            t.elapsed()
+                        );
                     }
                 }
                 std::thread::sleep(Duration::from_millis(16));

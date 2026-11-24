@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -53,7 +53,10 @@ fn path() -> PathBuf {
 
 fn today() -> (String, usize) {
     let t = unsafe { GetLocalTime() };
-    (format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay), t.wHour as usize)
+    (
+        format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay),
+        t.wHour as usize,
+    )
 }
 
 /// The last `n` local dates ("YYYY-MM-DD"), oldest first, today last.
@@ -70,7 +73,10 @@ fn last_days(n: i64) -> Vec<String> {
 }
 
 fn idle_secs() -> u32 {
-    let mut li = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let mut li = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
     if !unsafe { GetLastInputInfo(&mut li) }.as_bool() {
         return 0;
     }
@@ -84,7 +90,10 @@ pub struct ScreenTimeProvider {
 
 impl ScreenTimeProvider {
     pub fn new() -> Self {
-        let store: Store = std::fs::read(path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let store: Store = std::fs::read(path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let store = Arc::new(Mutex::new(store));
         let s = store.clone();
         std::thread::Builder::new()
@@ -118,10 +127,10 @@ fn track(store: Arc<Mutex<Store>>) {
                 if let Some(name) = name {
                     s.names.insert(key.clone(), name);
                 }
-                if let Some(e) = exe.as_ref() {
-                    if s.paths.get(&key) != Some(e) {
-                        s.paths.insert(key, e.clone());
-                    }
+                if let Some(e) = exe.as_ref()
+                    && s.paths.get(&key) != Some(e)
+                {
+                    s.paths.insert(key, e.clone());
                 }
             }
             let day = s.days.entry(date).or_default();
@@ -148,14 +157,15 @@ fn track(store: Arc<Mutex<Store>>) {
             // Names and paths of apps no kept day mentions any more.
             if dropped {
                 let Store { days, names, paths } = &mut *s;
-                let used: std::collections::HashSet<&String> = days.values().flat_map(|d| d.apps.keys()).collect();
+                let used: std::collections::HashSet<&String> =
+                    days.values().flat_map(|d| d.apps.keys()).collect();
                 names.retain(|k, _| used.contains(k));
                 paths.retain(|k, _| used.contains(k));
             }
         }
         ticks += 1;
         // Save about once a minute, when there is something new.
-        if ticks % 12 == 0 && dirty {
+        if ticks.is_multiple_of(12) && dirty {
             dirty = false;
             let bytes = serde_json::to_vec(&*store.lock());
             if let Ok(bytes) = bytes {
@@ -199,16 +209,28 @@ impl Provider for ScreenTimeProvider {
         let week: Vec<Value> = last_days(7)
             .into_iter()
             .map(|d| {
-                let seconds = s.days.get(&d).map_or(0, |day| day.hours.iter().sum::<u32>());
+                let seconds = s
+                    .days
+                    .get(&d)
+                    .map_or(0, |day| day.hours.iter().sum::<u32>());
                 json!({ "date": d, "seconds": seconds })
             })
             .collect();
         // Per hour, the apps used in it (biggest first, at most 6 each).
         let mut by_hour: Vec<Value> = Vec::with_capacity(24);
         for h in 0..24 {
-            let mut list: Vec<(&String, &u32)> = day.hour_apps.get(h).map(|m| m.iter().collect()).unwrap_or_default();
+            let mut list: Vec<(&String, &u32)> = day
+                .hour_apps
+                .get(h)
+                .map(|m| m.iter().collect())
+                .unwrap_or_default();
             list.sort_by(|a, b| b.1.cmp(a.1));
-            by_hour.push(Value::Array(list.into_iter().take(6).map(|(k, v)| json!({ "key": k, "seconds": v })).collect()));
+            by_hour.push(Value::Array(
+                list.into_iter()
+                    .take(6)
+                    .map(|(k, v)| json!({ "key": k, "seconds": v }))
+                    .collect(),
+            ));
         }
         // The App Usage panel: each of the last 7 days in full (every app,
         // every hour), plus the name and exe path of each app seen in them.
@@ -244,6 +266,8 @@ impl Provider for ScreenTimeProvider {
             .into_iter()
             .map(|k| (k.clone(), json!({ "name": s.names.get(k).cloned().unwrap_or_else(|| k.clone()), "path": s.paths.get(k) })))
             .collect();
-        Ok(json!({ "total": total, "hours": hours, "apps": top, "week": week, "hourApps": by_hour, "days": days, "appInfo": info }))
+        Ok(
+            json!({ "total": total, "hours": hours, "apps": top, "week": week, "hourApps": by_hour, "days": days, "appInfo": info }),
+        )
     }
 }

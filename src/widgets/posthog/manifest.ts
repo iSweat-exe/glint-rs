@@ -10,5 +10,6 @@ export const manifest: WidgetManifest = {
   keywords: ["analytics", "posthog", "visitors", "traffic", "product"],
   sizes: { large: { w: 3, h: 1 }, xlarge: { w: 5, h: 1 } },
   defaultSize: "large",
-  settingsSchema: posthogSettings,
+  settingsSchema: posthogSettings("users"),
+  panel: "posthog",
 };

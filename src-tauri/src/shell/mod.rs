@@ -12,21 +12,23 @@ mod events;
 pub mod taskbar;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
+use windows::Win32::Graphics::Gdi::{
+    CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, WM_DISPLAYCHANGE,
-    WM_ACTIVATE, WM_DPICHANGED, WM_ENDSESSION, WM_MOUSEACTIVATE, WM_WINDOWPOSCHANGED, WM_NCACTIVATE, WM_NCPAINT, WM_SETTINGCHANGE, WS_EX_NOACTIVATE,
+    GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_MOUSEACTIVATE,
+    WM_NCACTIVATE, WM_NCPAINT, WM_SETTINGCHANGE, WM_WINDOWPOSCHANGED, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW,
 };
 
@@ -126,7 +128,11 @@ static MARKER: OnceLock<PathBuf> = OnceLock::new();
 /// Dock geometry for the backdrop capture; `None` while hidden (window over it, not shown yet).
 pub fn glass_target() -> Option<DockGeometry> {
     let s = state().lock();
-    if s.hidden || !s.shown { None } else { s.geometry }
+    if s.hidden || !s.shown {
+        None
+    } else {
+        s.geometry
+    }
 }
 
 fn state() -> &'static Mutex<State> {
@@ -164,7 +170,11 @@ pub fn init(app: &AppHandle, window: &WebviewWindow) {
         // Tool window: never appears in Alt+Tab. No-activate: clicking the bar
         // does not steal focus from the app the user is working in.
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            ex | (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) as isize,
+        );
         let _ = SetWindowSubclass(hwnd, Some(subclass_proc), 0x0D0C, 0);
     }
     appbar::register(hwnd);
@@ -172,10 +182,10 @@ pub fn init(app: &AppHandle, window: &WebviewWindow) {
     // DWM blur-behind (SetWindowCompositionAttribute) is opt-in: it paints the
     // whole window rectangle and ignores the window region, which shows as a
     // dark strip across the screen. Surfaces are drawn by the UI instead.
-    if std::env::var_os("GLINT_DWM_BLUR").is_some() {
-        if let Err(e) = window_vibrancy::apply_blur(window, Some((18, 18, 22, 0))) {
-            log::warn!("blur unavailable: {e}");
-        }
+    if std::env::var_os("GLINT_DWM_BLUR").is_some()
+        && let Err(e) = window_vibrancy::apply_blur(window, Some((18, 18, 22, 0)))
+    {
+        log::warn!("blur unavailable: {e}");
     }
 
     crate::previews::init(app, hwnd);
@@ -222,7 +232,12 @@ fn apply() {
     let screen_rect = |r: &ShapeRect| {
         let x1 = mon.rect.left + (r.x * scale).round() as i32;
         let y2 = top + height - (r.bottom * scale).round() as i32;
-        RECT { left: x1, top: y2 - (r.h * scale).round() as i32, right: x1 + (r.w * scale).round() as i32, bottom: y2 }
+        RECT {
+            left: x1,
+            top: y2 - (r.h * scale).round() as i32,
+            right: x1 + (r.w * scale).round() as i32,
+            bottom: y2,
+        }
     };
     let geometry = shape.rects.first().map(|first| {
         let dock = screen_rect(first);
@@ -232,16 +247,33 @@ fn apply() {
             right: a.right.max(b.right),
             bottom: a.bottom.max(b.bottom),
         });
-        DockGeometry { dock, bounds, edge: shape.edge, origin: (mon.rect.left, top), monitor: mon.rect, scale }
+        DockGeometry {
+            dock,
+            bounds,
+            edge: shape.edge,
+            origin: (mon.rect.left, top),
+            monitor: mon.rect,
+            scale,
+        }
     });
     state().lock().geometry = geometry;
     events::DODGE.notify();
     // Outside the lock: the shell answers with messages to this thread.
-    let strip = geometry.filter(|_| reserving).map(|g| appbar::reserve_rect(shape.edge, mon.rect, g.dock));
+    let strip = geometry
+        .filter(|_| reserving)
+        .map(|g| appbar::reserve_rect(shape.edge, mon.rect, g.dock));
     appbar::reserve(hwnd, shape.edge, strip);
 
     unsafe {
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), mon.rect.left, top, width, height, SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            mon.rect.left,
+            top,
+            width,
+            height,
+            SWP_NOACTIVATE,
+        );
         set_region(hwnd, &shape.rects, scale, height);
         if !shown && !hidden {
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -262,29 +294,31 @@ fn apply() {
 const REGION_MARGIN: f64 = 3.0;
 
 unsafe fn set_region(hwnd: HWND, rects: &[ShapeRect], scale: f64, win_h: i32) {
-    let region = CreateRectRgn(0, 0, 0, 0);
-    let m = (REGION_MARGIN * scale).ceil() as i32;
-    for r in rects {
-        let x1 = (r.x * scale).round() as i32 - m;
-        let y2 = win_h - (r.bottom * scale).round() as i32 + m;
-        let x2 = x1 + (r.w * scale).round() as i32 + 2 * m;
-        let y1 = y2 - (r.h * scale).round() as i32 - 2 * m;
-        // Same curve, pushed outwards by the margin: the fringe stays even.
-        let d = ((r.r * scale).round() as i32 + m) * 2;
-        let part = CreateRoundRectRgn(x1, y1, x2 + 1, y2 + 1, d, d);
-        CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
-        let _ = DeleteObject(part.into());
-    }
-    // The system owns the region once the call succeeds; on failure it is still ours.
-    if SetWindowRgn(hwnd, Some(region), true) == 0 {
-        let _ = DeleteObject(region.into());
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let m = (REGION_MARGIN * scale).ceil() as i32;
+        for r in rects {
+            let x1 = (r.x * scale).round() as i32 - m;
+            let y2 = win_h - (r.bottom * scale).round() as i32 + m;
+            let x2 = x1 + (r.w * scale).round() as i32 + 2 * m;
+            let y1 = y2 - (r.h * scale).round() as i32 - 2 * m;
+            // Same curve, pushed outwards by the margin: the fringe stays even.
+            let d = ((r.r * scale).round() as i32 + m) * 2;
+            let part = CreateRoundRectRgn(x1, y1, x2 + 1, y2 + 1, d, d);
+            CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        // The system owns the region once the call succeeds; on failure it is still ours.
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+        }
     }
 }
 
 /// Slides the dock away (the UI animates, then the window is hidden so it
 /// neither catches clicks nor shows in the capture) or brings it back.
 fn set_hidden(on: bool) {
-    let gen = {
+    let generation = {
         let mut s = state().lock();
         if s.hidden == on {
             return;
@@ -297,7 +331,7 @@ fn set_hidden(on: bool) {
         emit_hidden(true);
         std::thread::spawn(move || {
             std::thread::sleep(SLIDE_OUT);
-            if state().lock().hide_gen == gen {
+            if state().lock().hide_gen == generation {
                 on_ui(|| unsafe {
                     let _ = ShowWindow(dock(), SW_HIDE);
                 });
@@ -307,7 +341,15 @@ fn set_hidden(on: bool) {
         on_ui(|| unsafe {
             let hwnd = dock();
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         });
         emit_hidden(false);
     }
@@ -343,11 +385,19 @@ fn spawn_follow() {
             // only for the dwell timer and a slow safety tick.
             events::EDGE_FOLLOW.wait(timeout);
             let hooked = events::running();
-            timeout = if hooked { Duration::from_millis(1000) } else { Duration::from_millis(40) };
+            timeout = if hooked {
+                Duration::from_millis(1000)
+            } else {
+                Duration::from_millis(40)
+            };
             // Explorer re-shows hidden taskbars when app bars move or the cursor
             // reaches an edge. With the hooks this is caught at once
             // (`taskbar_reshown`); this is the fallback and safety net.
-            let every = if hooked { Duration::from_millis(1000) } else { Duration::from_millis(120) };
+            let every = if hooked {
+                Duration::from_millis(1000)
+            } else {
+                Duration::from_millis(120)
+            };
             if last_watch.elapsed() >= every {
                 last_watch = std::time::Instant::now();
                 taskbar_reshown();
@@ -356,7 +406,12 @@ fn spawn_follow() {
                 let s = state().lock();
                 let expanded = s.shape.as_ref().is_some_and(|x| x.expanded);
                 let top = s.shape.as_ref().is_some_and(|x| x.edge == Edge::Top);
-                (s.follow, expanded || s.interactive || s.moving || !s.shown, s.monitor, top)
+                (
+                    s.follow,
+                    expanded || s.interactive || s.moving || !s.shown,
+                    s.monitor,
+                    top,
+                )
             };
             if !follow || busy {
                 dwell = None;
@@ -366,15 +421,25 @@ fn spawn_follow() {
             if unsafe { GetCursorPos(&mut pt) }.is_err() {
                 continue;
             }
-            let Some(m) = win::monitor_at(pt.x, pt.y) else { continue };
-            let current = if current == 0 { win::primary_monitor().map(|p| p.handle).unwrap_or(0) } else { current };
+            let Some(m) = win::monitor_at(pt.x, pt.y) else {
+                continue;
+            };
+            let current = if current == 0 {
+                win::primary_monitor().map(|p| p.handle).unwrap_or(0)
+            } else {
+                current
+            };
             let pushing = pushing_edge(top, pt.y, m.rect.top, m.rect.bottom);
             let now = std::time::Instant::now();
             let (next, go) = summon_step(dwell, m.handle, current, pushing, now);
             dwell = next;
             if let Some((_, since)) = dwell {
                 // Wake when the dwell is due, even if the cursor stays still.
-                timeout = timeout.min(SUMMON_DWELL.saturating_sub(now.duration_since(since)).max(Duration::from_millis(5)));
+                timeout = timeout.min(
+                    SUMMON_DWELL
+                        .saturating_sub(now.duration_since(since))
+                        .max(Duration::from_millis(5)),
+                );
             }
             if let Some(handle) = go {
                 log::info!("shell: moving the dock to monitor {handle:#x}");
@@ -387,7 +452,11 @@ fn spawn_follow() {
 /// Whether the cursor (screen y) presses the dock's edge of a monitor
 /// spanning `top..bottom` (bottom exclusive).
 pub(crate) fn pushing_edge(top_edge: bool, y: i32, top: i32, bottom: i32) -> bool {
-    if top_edge { y <= top + SUMMON_EDGE } else { y >= bottom - 1 - SUMMON_EDGE }
+    if top_edge {
+        y <= top + SUMMON_EDGE
+    } else {
+        y >= bottom - 1 - SUMMON_EDGE
+    }
 }
 
 /// One tick of screen following: the dwell being timed, and the monitor to
@@ -404,7 +473,11 @@ pub(crate) fn summon_step(
     }
     match dwell {
         Some((h, since)) if h == under_cursor => {
-            if now.duration_since(since) >= SUMMON_DWELL { (None, Some(h)) } else { (dwell, None) }
+            if now.duration_since(since) >= SUMMON_DWELL {
+                (None, Some(h))
+            } else {
+                (dwell, None)
+            }
         }
         _ => (Some((under_cursor, now)), None),
     }
@@ -460,57 +533,65 @@ unsafe extern "system" fn subclass_proc(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
-    crate::previews::on_message(msg, wparam, lparam);
-    if appbar::is_taskbar_created(msg) {
-        // Explorer restarted: it forgot our app bar and shows its taskbar again.
-        log::warn!("shell: Explorer restarted, registering again");
-        appbar::register(hwnd);
-        let (hide, marker) = state().try_lock().map(|s| (s.hide_taskbar, s.marker.clone())).unwrap_or_default();
-        if hide && !CLEANED.load(Ordering::SeqCst) {
-            taskbar::hide(&marker);
-        }
-        reapply_later();
-        return DefSubclassProc(hwnd, msg, wparam, lparam);
-    }
-    match msg {
-        appbar::CALLBACK => {
-            match appbar::notice(wparam.0, lparam.0) {
-                appbar::Notice::Reapply => reapply_later(),
-                appbar::Notice::FullScreen(on) => {
-                    log::debug!("appbar: full-screen app {}", if on { "opened" } else { "closed" });
-                    events::DODGE.notify();
-                }
-                appbar::Notice::Ignore => {}
+    unsafe {
+        crate::previews::on_message(msg, wparam, lparam);
+        if appbar::is_taskbar_created(msg) {
+            // Explorer restarted: it forgot our app bar and shows its taskbar again.
+            log::warn!("shell: Explorer restarted, registering again");
+            appbar::register(hwnd);
+            let (hide, marker) = state()
+                .try_lock()
+                .map(|s| (s.hide_taskbar, s.marker.clone()))
+                .unwrap_or_default();
+            if hide && !CLEANED.load(Ordering::SeqCst) {
+                taskbar::hide(&marker);
             }
-            return LRESULT(0);
-        }
-        WM_ACTIVATE => appbar::on_activate(hwnd),
-        WM_WINDOWPOSCHANGED => appbar::on_window_pos_changed(hwnd),
-        WM_MOUSEACTIVATE => {
-            let interactive = state().try_lock().map(|s| s.interactive).unwrap_or(false);
-            if !interactive {
-                return LRESULT(MA_NOACTIVATE as isize);
-            }
-        }
-        WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
-            events::invalidate_monitors();
-            let r = DefSubclassProc(hwnd, msg, wparam, lparam);
             reapply_later();
-            return r;
+            return DefSubclassProc(hwnd, msg, wparam, lparam);
         }
-        // The undecorated window still carries WS_CAPTION (tao strips the
-        // frame in WM_NCCALCSIZE only). On (de)activation — edit mode, gallery,
-        // popovers — DefWindowProc would paint that caption (a small tool-window
-        // title bar, ~22 px) into the window surface, where it shows through the
-        // transparent page as a white bar above the dock. lParam -1 keeps the
-        // activation (tao still tracks focus) without the repaint.
-        WM_NCACTIVATE => return DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)),
-        // No visible non-client area: nothing to paint.
-        WM_NCPAINT => return LRESULT(0),
-        WM_ENDSESSION if wparam.0 != 0 => cleanup(),
-        _ => {}
+        match msg {
+            appbar::CALLBACK => {
+                match appbar::notice(wparam.0, lparam.0) {
+                    appbar::Notice::Reapply => reapply_later(),
+                    appbar::Notice::FullScreen(on) => {
+                        log::debug!(
+                            "appbar: full-screen app {}",
+                            if on { "opened" } else { "closed" }
+                        );
+                        events::DODGE.notify();
+                    }
+                    appbar::Notice::Ignore => {}
+                }
+                return LRESULT(0);
+            }
+            WM_ACTIVATE => appbar::on_activate(hwnd),
+            WM_WINDOWPOSCHANGED => appbar::on_window_pos_changed(hwnd),
+            WM_MOUSEACTIVATE => {
+                let interactive = state().try_lock().map(|s| s.interactive).unwrap_or(false);
+                if !interactive {
+                    return LRESULT(MA_NOACTIVATE as isize);
+                }
+            }
+            WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
+                events::invalidate_monitors();
+                let r = DefSubclassProc(hwnd, msg, wparam, lparam);
+                reapply_later();
+                return r;
+            }
+            // The undecorated window still carries WS_CAPTION (tao strips the
+            // frame in WM_NCCALCSIZE only). On (de)activation — edit mode, gallery,
+            // popovers — DefWindowProc would paint that caption (a small tool-window
+            // title bar, ~22 px) into the window surface, where it shows through the
+            // transparent page as a white bar above the dock. lParam -1 keeps the
+            // activation (tao still tracks focus) without the repaint.
+            WM_NCACTIVATE => return DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)),
+            // No visible non-client area: nothing to paint.
+            WM_NCPAINT => return LRESULT(0),
+            WM_ENDSESSION if wparam.0 != 0 => cleanup(),
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
     }
-    DefSubclassProc(hwnd, msg, wparam, lparam)
 }
 
 /// Restores the native taskbar. Idempotent.
@@ -521,7 +602,10 @@ pub fn cleanup() {
     // Stop the watchdog from re-hiding the taskbar right after we restore it
     // (it also checks CLEANED). `try_lock_for`: a panic while this thread
     // held the state must not deadlock here and leave the taskbar hidden.
-    if let Some(mut s) = STATE.get().and_then(|s| s.try_lock_for(Duration::from_millis(250))) {
+    if let Some(mut s) = STATE
+        .get()
+        .and_then(|s| s.try_lock_for(Duration::from_millis(250)))
+    {
         s.hide_taskbar = false;
     }
     // Give the reserved space back and leave the shell's list of app bars.
@@ -563,7 +647,11 @@ pub fn shell_set_interactive(interactive: bool) {
     let hwnd = dock();
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let ex = if interactive { ex & !(WS_EX_NOACTIVATE.0 as isize) } else { ex | WS_EX_NOACTIVATE.0 as isize };
+        let ex = if interactive {
+            ex & !(WS_EX_NOACTIVATE.0 as isize)
+        } else {
+            ex | WS_EX_NOACTIVATE.0 as isize
+        };
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
         // Windows refuses foreground to a window that was clicked while
         // WS_EX_NOACTIVATE; without it, a later click elsewhere never blurs
@@ -572,7 +660,15 @@ pub fn shell_set_interactive(interactive: bool) {
             crate::apps::key_tap(&[windows::Win32::UI::Input::KeyboardAndMouse::VK_MENU]);
             let _ = SetForegroundWindow(hwnd);
         }
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
     }
 }
 
@@ -583,7 +679,11 @@ pub fn shell_set_hide_taskbar(hide: bool) {
         s.hide_taskbar = hide;
         s.marker.clone()
     };
-    if hide { taskbar::hide(&marker) } else { taskbar::restore(&marker) }
+    if hide {
+        taskbar::hide(&marker)
+    } else {
+        taskbar::restore(&marker)
+    }
     reapply_later();
 }
 
@@ -616,9 +716,16 @@ pub fn shell_set_follow(follow: bool) {
 pub fn shell_info() -> ShellInfo {
     let hwnd = dock();
     let mon = current_monitor();
-    let scale = mon.map(|m| win::scale_of_monitor(m.handle)).unwrap_or_else(|| win::scale_of(hwnd));
+    let scale = mon
+        .map(|m| win::scale_of_monitor(m.handle))
+        .unwrap_or_else(|| win::scale_of(hwnd));
     let (w, h) = mon
-        .map(|m| ((m.rect.right - m.rect.left) as f64, (m.rect.bottom - m.rect.top) as f64))
+        .map(|m| {
+            (
+                (m.rect.right - m.rect.left) as f64,
+                (m.rect.bottom - m.rect.top) as f64,
+            )
+        })
         .unwrap_or((1920.0, 1080.0));
     ShellInfo {
         scale,
@@ -692,7 +799,13 @@ mod tests {
     #[test]
     fn the_current_screen_never_summons() {
         let t0 = Instant::now();
-        let (d, go) = summon_step(Some((PRIMARY, t0)), PRIMARY, PRIMARY, true, t0 + Duration::from_secs(5));
+        let (d, go) = summon_step(
+            Some((PRIMARY, t0)),
+            PRIMARY,
+            PRIMARY,
+            true,
+            t0 + Duration::from_secs(5),
+        );
         assert_eq!((d, go), (None, None));
     }
 }

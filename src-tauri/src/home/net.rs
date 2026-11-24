@@ -16,12 +16,15 @@ use std::sync::{LazyLock, OnceLock};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use windows::core::{HSTRING, h};
 use windows::Foundation::Uri;
 use windows::Security::Cryptography::Certificates::ChainValidationResult;
 use windows::Storage::Streams::UnicodeEncoding;
-use windows::Web::Http::Filters::{HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpServerCustomValidationRequestedEventArgs};
+use windows::Web::Http::Filters::{
+    HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior,
+    HttpServerCustomValidationRequestedEventArgs,
+};
 use windows::Web::Http::{HttpClient, HttpMethod, HttpRequestMessage, HttpStringContent};
+use windows::core::{HSTRING, h};
 use windows_future::AsyncOperationWithProgressCompletedHandler;
 
 /// A device on the LAN answers in well under a second; one that is off or
@@ -45,7 +48,12 @@ pub struct Req {
 
 impl Req {
     pub fn new(method: Method, url: String) -> Self {
-        Self { method, url, headers: Vec::new(), body: None }
+        Self {
+            method,
+            url,
+            headers: Vec::new(),
+            body: None,
+        }
     }
 
     pub fn header(mut self, name: &'static str, value: String) -> Self {
@@ -70,7 +78,10 @@ pub trait Transport {
     fn send(&self, req: &Req) -> Result<Resp, String>;
 
     fn resolve(&self, host: &str, port: u16) -> Vec<IpAddr> {
-        (host, port).to_socket_addrs().map(|a| a.map(|s| s.ip()).collect()).unwrap_or_default()
+        (host, port)
+            .to_socket_addrs()
+            .map(|a| a.map(|s| s.ip()).collect())
+            .unwrap_or_default()
     }
 
     /// Hue pairing: trust the first certificate `host` shows from now on.
@@ -107,11 +118,23 @@ fn is_local_v4(ip: Ipv4Addr) -> bool {
 /// A name that only means something on the home network.
 fn is_local_name(host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
-    let label = |s: &str| !s.is_empty() && s.len() <= 63 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let label = |s: &str| {
+        !s.is_empty() && s.len() <= 63 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
     if h.is_empty() || !h.split('.').all(label) {
         return false;
     }
-    !h.contains('.') || [".local", ".lan", ".home.arpa", ".internal", ".localdomain", ".home"].iter().any(|s| h.ends_with(s))
+    !h.contains('.')
+        || [
+            ".local",
+            ".lan",
+            ".home.arpa",
+            ".internal",
+            ".localdomain",
+            ".home",
+        ]
+        .iter()
+        .any(|s| h.ends_with(s))
 }
 
 /// The base of a Home Assistant address, as `scheme://host[:port]`.
@@ -125,8 +148,16 @@ pub struct Base {
 impl Base {
     pub fn url(&self) -> String {
         let default = if self.scheme == "https" { 443 } else { 80 };
-        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
-        if self.port == default { format!("{}://{host}", self.scheme) } else { format!("{}://{host}:{}", self.scheme, self.port) }
+        let host = if self.host.contains(':') {
+            format!("[{}]", self.host)
+        } else {
+            self.host.clone()
+        };
+        if self.port == default {
+            format!("{}://{host}", self.scheme)
+        } else {
+            format!("{}://{host}:{}", self.scheme, self.port)
+        }
     }
 }
 
@@ -135,7 +166,10 @@ impl Base {
 /// the host is local: `check_local` does, at every request.
 pub fn parse_base(input: &str) -> Result<Base, String> {
     let s = input.trim();
-    let bad = || "Enter the address you open Home Assistant at, like http://homeassistant.local:8123".to_string();
+    let bad = || {
+        "Enter the address you open Home Assistant at, like http://homeassistant.local:8123"
+            .to_string()
+    };
     let (scheme, rest) = if let Some(r) = s.strip_prefix("http://") {
         ("http", r)
     } else if let Some(r) = s.strip_prefix("https://") {
@@ -167,7 +201,9 @@ pub fn parse_base(input: &str) -> Result<Base, String> {
     };
     let host = host.to_ascii_lowercase();
     let is_ip = host.parse::<IpAddr>().is_ok();
-    let name_ok = host.split('.').all(|l| !l.is_empty() && l.len() <= 63 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+    let name_ok = host.split('.').all(|l| {
+        !l.is_empty() && l.len() <= 63 && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    });
     if port == 0 || !(is_ip || name_ok) {
         return Err(bad());
     }
@@ -178,9 +214,18 @@ pub fn parse_base(input: &str) -> Result<Base, String> {
 /// local suffixes are allowed only when every address they resolve to is
 /// local (a home domain served by the router's DNS).
 pub fn check_local(t: &dyn Transport, base: &Base) -> Result<(), String> {
-    let refused = || format!("{} is not on your local network. Glint only talks to Home Assistant on your LAN.", base.host);
+    let refused = || {
+        format!(
+            "{} is not on your local network. Glint only talks to Home Assistant on your LAN.",
+            base.host
+        )
+    };
     if let Ok(ip) = base.host.parse::<IpAddr>() {
-        return if is_local_ip(ip) { Ok(()) } else { Err(refused()) };
+        return if is_local_ip(ip) {
+            Ok(())
+        } else {
+            Err(refused())
+        };
     }
     if is_local_name(&base.host) {
         return Ok(());
@@ -189,12 +234,19 @@ pub fn check_local(t: &dyn Transport, base: &Base) -> Result<(), String> {
     if ips.is_empty() {
         return Err(format!("Can't find {} on your network", base.host));
     }
-    if ips.iter().all(|ip| is_local_ip(*ip)) { Ok(()) } else { Err(refused()) }
+    if ips.iter().all(|ip| is_local_ip(*ip)) {
+        Ok(())
+    } else {
+        Err(refused())
+    }
 }
 
 /// A Hue bridge address: a private IPv4 address, nothing else.
 pub fn parse_bridge_ip(input: &str) -> Result<Ipv4Addr, String> {
-    let ip: Ipv4Addr = input.trim().parse().map_err(|_| "Enter the bridge's IP address, like 192.168.1.30".to_string())?;
+    let ip: Ipv4Addr = input
+        .trim()
+        .parse()
+        .map_err(|_| "Enter the bridge's IP address, like 192.168.1.30".to_string())?;
     if ip.is_private() || ip.is_link_local() {
         Ok(ip)
     } else {
@@ -230,7 +282,10 @@ static PINS: LazyLock<Mutex<HashMap<String, Pin>>> = LazyLock::new(|| Mutex::new
 static MISMATCH: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 pub fn pin_expect(host: &str, fingerprint: &str) {
-    PINS.lock().insert(host.to_string(), Pin::Expect(fingerprint.to_ascii_lowercase()));
+    PINS.lock().insert(
+        host.to_string(),
+        Pin::Expect(fingerprint.to_ascii_lowercase()),
+    );
 }
 
 pub fn pin_learn(host: &str) {
@@ -267,9 +322,13 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn on_hue_handshake(args: &HttpServerCustomValidationRequestedEventArgs) -> windows::core::Result<()> {
+fn on_hue_handshake(
+    args: &HttpServerCustomValidationRequestedEventArgs,
+) -> windows::core::Result<()> {
     let host = args.RequestMessage()?.RequestUri()?.Host()?.to_string();
-    let fp = hex(&args.ServerCertificate()?.GetHashValueWithAlgorithm(h!("SHA256"))?);
+    let fp = hex(&args
+        .ServerCertificate()?
+        .GetHashValueWithAlgorithm(h!("SHA256"))?);
     if !pin_decide(&mut PINS.lock(), &host, &fp) {
         log::warn!("hue: certificate of {host} does not match the paired bridge");
         let mut m = MISMATCH.lock();
@@ -299,7 +358,9 @@ fn ha_client() -> Result<HttpClient, String> {
     if let Some(c) = CLIENT.get() {
         return Ok(c.clone());
     }
-    let client = new_filter().and_then(|f| HttpClient::Create(&f)).map_err(|e| e.to_string())?;
+    let client = new_filter()
+        .and_then(|f| HttpClient::Create(&f))
+        .map_err(|e| e.to_string())?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
 
@@ -314,11 +375,18 @@ fn hue_client() -> Result<HttpClient, String> {
         use windows::Foundation::TypedEventHandler;
         let filter = new_filter()?;
         let ignore = filter.IgnorableServerCertificateErrors()?;
-        for e in [ChainValidationResult::Untrusted, ChainValidationResult::InvalidName, ChainValidationResult::IncompleteChain, ChainValidationResult::Expired] {
+        for e in [
+            ChainValidationResult::Untrusted,
+            ChainValidationResult::InvalidName,
+            ChainValidationResult::IncompleteChain,
+            ChainValidationResult::Expired,
+        ] {
             ignore.Append(e)?;
         }
         filter.ServerCustomValidationRequested(&TypedEventHandler::new(
-            |_, args: windows::core::Ref<HttpServerCustomValidationRequestedEventArgs>| match args.as_ref() {
+            |_, args: windows::core::Ref<HttpServerCustomValidationRequestedEventArgs>| match args
+                .as_ref()
+            {
                 Some(a) => on_hue_handshake(a),
                 None => Ok(()),
             },
@@ -336,7 +404,11 @@ pub struct Net {
 
 impl Transport for Net {
     fn send(&self, req: &Req) -> Result<Resp, String> {
-        let client = if self.hue { hue_client()? } else { ha_client()? };
+        let client = if self.hue {
+            hue_client()?
+        } else {
+            ha_client()?
+        };
         let uri = Uri::CreateUri(&HSTRING::from(req.url.as_str())).map_err(|e| e.to_string())?;
         let host = uri.Host().map(|h| h.to_string()).unwrap_or_default();
         let method = match req.method {
@@ -349,11 +421,16 @@ impl Transport for Net {
         let headers = msg.Headers().map_err(|e| e.to_string())?;
         let _ = headers.TryAppendWithoutValidation(h!("Accept"), h!("application/json"));
         for (k, v) in &req.headers {
-            let _ = headers.TryAppendWithoutValidation(&HSTRING::from(*k), &HSTRING::from(v.as_str()));
+            let _ =
+                headers.TryAppendWithoutValidation(&HSTRING::from(*k), &HSTRING::from(v.as_str()));
         }
         if let Some(body) = &req.body {
-            let c = HttpStringContent::CreateFromStringWithEncodingAndMediaType(&HSTRING::from(body.as_str()), UnicodeEncoding::Utf8, h!("application/json"))
-                .map_err(|e| e.to_string())?;
+            let c = HttpStringContent::CreateFromStringWithEncodingAndMediaType(
+                &HSTRING::from(body.as_str()),
+                UnicodeEncoding::Utf8,
+                h!("application/json"),
+            )
+            .map_err(|e| e.to_string())?;
             msg.SetContent(&c).map_err(|e| e.to_string())?;
         }
         if self.hue {
@@ -361,10 +438,12 @@ impl Transport for Net {
         }
         let op = client.SendRequestAsync(&msg).map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel();
-        op.SetCompleted(&AsyncOperationWithProgressCompletedHandler::new(move |_, _| {
-            let _ = tx.send(());
-            Ok(())
-        }))
+        op.SetCompleted(&AsyncOperationWithProgressCompletedHandler::new(
+            move |_, _| {
+                let _ = tx.send(());
+                Ok(())
+            },
+        ))
         .map_err(|e| e.to_string())?;
         if rx.recv_timeout(TIMEOUT).is_err() {
             let _ = op.Cancel();
@@ -379,7 +458,13 @@ impl Transport for Net {
             }
         })?;
         let status = res.StatusCode().map_err(|e| e.to_string())?.0 as u16;
-        let body = res.Content().and_then(|c| c.ReadAsStringAsync()).map_err(|e| e.to_string())?.get().map_err(|e| e.to_string())?.to_string();
+        let body = res
+            .Content()
+            .and_then(|c| c.ReadAsStringAsync())
+            .map_err(|e| e.to_string())?
+            .get()
+            .map_err(|e| e.to_string())?
+            .to_string();
         Ok(Resp { status, body })
     }
 }
@@ -391,11 +476,14 @@ pub mod fake {
     use super::*;
     use std::cell::RefCell;
 
+    /// A request the fake received: method, url, headers, body.
+    pub type Sent = (Method, String, Vec<(&'static str, String)>, Option<String>);
+
     #[derive(Default)]
     pub struct Fake {
         /// (method, url) → (status, body)
         pub answers: HashMap<(Method, String), (u16, String)>,
-        pub sent: RefCell<Vec<(Method, String, Vec<(&'static str, String)>, Option<String>)>>,
+        pub sent: RefCell<Vec<Sent>>,
         pub dns: HashMap<String, Vec<IpAddr>>,
         /// What the bridge's certificate hashes to, for pairing.
         pub fingerprint: Option<String>,
@@ -404,16 +492,25 @@ pub mod fake {
 
     impl Fake {
         pub fn on(mut self, method: Method, url: &str, status: u16, body: &str) -> Self {
-            self.answers.insert((method, url.to_string()), (status, body.to_string()));
+            self.answers
+                .insert((method, url.to_string()), (status, body.to_string()));
             self
         }
     }
 
     impl Transport for Fake {
         fn send(&self, req: &Req) -> Result<Resp, String> {
-            self.sent.borrow_mut().push((req.method, req.url.clone(), req.headers.clone(), req.body.clone()));
+            self.sent.borrow_mut().push((
+                req.method,
+                req.url.clone(),
+                req.headers.clone(),
+                req.body.clone(),
+            ));
             match self.answers.get(&(req.method, req.url.clone())) {
-                Some((status, body)) => Ok(Resp { status: *status, body: body.clone() }),
+                Some((status, body)) => Ok(Resp {
+                    status: *status,
+                    body: body.clone(),
+                }),
                 None => Err("can't reach host".into()),
             }
         }
@@ -439,10 +536,26 @@ mod tests {
 
     #[test]
     fn local_addresses() {
-        for ip in ["192.168.1.2", "10.0.0.1", "172.16.4.4", "169.254.1.1", "127.0.0.1", "::1", "fd00::5", "fe80::1", "::ffff:192.168.0.9"] {
+        for ip in [
+            "192.168.1.2",
+            "10.0.0.1",
+            "172.16.4.4",
+            "169.254.1.1",
+            "127.0.0.1",
+            "::1",
+            "fd00::5",
+            "fe80::1",
+            "::ffff:192.168.0.9",
+        ] {
             assert!(is_local_ip(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["8.8.8.8", "172.32.0.1", "100.64.0.1", "2001:4860::8888", "::ffff:8.8.8.8"] {
+        for ip in [
+            "8.8.8.8",
+            "172.32.0.1",
+            "100.64.0.1",
+            "2001:4860::8888",
+            "::ffff:8.8.8.8",
+        ] {
             assert!(!is_local_ip(ip.parse().unwrap()), "{ip}");
         }
     }
@@ -450,11 +563,31 @@ mod tests {
     #[test]
     fn parses_what_users_type() {
         let b = parse_base("homeassistant.local:8123").unwrap();
-        assert_eq!(b, Base { scheme: "http", host: "homeassistant.local".into(), port: 8123 });
+        assert_eq!(
+            b,
+            Base {
+                scheme: "http",
+                host: "homeassistant.local".into(),
+                port: 8123
+            }
+        );
         assert_eq!(b.url(), "http://homeassistant.local:8123");
-        assert_eq!(parse_base("https://HA.lan/").unwrap().url(), "https://ha.lan");
-        assert_eq!(parse_base("http://[fd00::2]:8123").unwrap().url(), "http://[fd00::2]:8123");
-        for bad in ["", "ftp://x", "http://user@ha.local", "http://ha.local/lovelace", "http://ha.local:99999", "http://ha local"] {
+        assert_eq!(
+            parse_base("https://HA.lan/").unwrap().url(),
+            "https://ha.lan"
+        );
+        assert_eq!(
+            parse_base("http://[fd00::2]:8123").unwrap().url(),
+            "http://[fd00::2]:8123"
+        );
+        for bad in [
+            "",
+            "ftp://x",
+            "http://user@ha.local",
+            "http://ha.local/lovelace",
+            "http://ha.local:99999",
+            "http://ha local",
+        ] {
             assert!(parse_base(bad).is_err(), "{bad}");
         }
     }
@@ -462,9 +595,19 @@ mod tests {
     #[test]
     fn only_local_hosts_pass() {
         let mut t = Fake::default();
-        t.dns.insert("ha.example.com".into(), vec!["192.168.1.20".parse().unwrap()]);
-        t.dns.insert("example.com".into(), vec!["93.184.216.34".parse().unwrap()]);
-        t.dns.insert("mixed.example.com".into(), vec!["192.168.1.20".parse().unwrap(), "93.184.216.34".parse().unwrap()]);
+        t.dns.insert(
+            "ha.example.com".into(),
+            vec!["192.168.1.20".parse().unwrap()],
+        );
+        t.dns
+            .insert("example.com".into(), vec!["93.184.216.34".parse().unwrap()]);
+        t.dns.insert(
+            "mixed.example.com".into(),
+            vec![
+                "192.168.1.20".parse().unwrap(),
+                "93.184.216.34".parse().unwrap(),
+            ],
+        );
         let ok = |s: &str| check_local(&t, &parse_base(s).unwrap()).is_ok();
         assert!(ok("http://192.168.1.20:8123"));
         assert!(ok("http://homeassistant.local:8123"));
@@ -486,11 +629,17 @@ mod tests {
     #[test]
     fn pins_learn_once_then_hold() {
         let mut pins = HashMap::new();
-        assert!(!pin_decide(&mut pins, "192.168.1.30", "aa"), "unknown hosts are refused");
+        assert!(
+            !pin_decide(&mut pins, "192.168.1.30", "aa"),
+            "unknown hosts are refused"
+        );
         pins.insert("192.168.1.30".into(), Pin::Learn(None));
         assert!(pin_decide(&mut pins, "192.168.1.30", "AA"));
         assert!(pin_decide(&mut pins, "192.168.1.30", "aa"));
-        assert!(!pin_decide(&mut pins, "192.168.1.30", "bb"), "a second certificate while pairing is refused");
+        assert!(
+            !pin_decide(&mut pins, "192.168.1.30", "bb"),
+            "a second certificate while pairing is refused"
+        );
         pins.insert("192.168.1.30".into(), Pin::Expect("cc".into()));
         assert!(pin_decide(&mut pins, "192.168.1.30", "CC"));
         assert!(!pin_decide(&mut pins, "192.168.1.30", "aa"));

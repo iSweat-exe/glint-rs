@@ -10,13 +10,13 @@ mod controls;
 mod diagnostics;
 mod geo;
 mod glass;
-mod i18n;
 mod home;
-mod online;
-mod ping;
+mod i18n;
 mod launcher;
 mod migrate;
 mod mixer;
+mod online;
+mod ping;
 mod previews;
 mod providers;
 mod radios;
@@ -24,6 +24,7 @@ mod secrets;
 mod shell;
 mod stats;
 mod tray;
+mod tray_spy;
 mod updates;
 mod wallpaper_engine;
 mod web;
@@ -51,9 +52,13 @@ pub fn run() {
         .setup(move |app| {
             diagnostics::init(app.handle());
             migrate::report(&migrated);
-            let window = app.get_webview_window("dock").expect("dock window missing from tauri.conf.json");
+            let window = app
+                .get_webview_window("dock")
+                .expect("dock window missing from tauri.conf.json");
             shell::init(app.handle(), &window);
             launcher::spawn(app.handle().clone());
+            // Before anything asks for a tray menu: the apps take a moment to answer.
+            tray_spy::start();
             if let Ok(dir) = app.path().app_cache_dir() {
                 apps::init_icon_cache(dir.join("icons"));
             }
@@ -77,6 +82,7 @@ pub fn run() {
             apps::default_pins,
             apps::installed_apps,
             tray::tray_items,
+            tray_spy::tray_menu,
             radios::radios_state,
             radios::radio_set,
             radios::open_settings,
@@ -98,6 +104,9 @@ pub fn run() {
             glass::glass_ack,
             glass::glass_stats,
             glass::glass_full_frame,
+            glass::glass_native_start,
+            glass::glass_native_surfaces,
+            glass::glass_native_look,
             autostart::autostart_get,
             autostart::autostart_set,
             providers::ai_usage::claude_account,

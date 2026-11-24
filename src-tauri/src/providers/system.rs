@@ -4,22 +4,24 @@
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
 
-use super::{hardware, sensors};
 use super::Provider;
+use super::{hardware, sensors};
+
+/// CPU °C and its source, hardware-monitor sensors, sample count.
+type Temps = (Option<(f64, sensors::Source)>, Vec<sensors::Sensor>, u32);
 
 pub struct SystemProvider {
     /// (idle, kernel, user) at the previous sample.
     prev: Mutex<Option<(u64, u64, u64)>>,
     net: hardware::Network,
     /// Temperatures are slow to query: refreshed every few samples.
-    /// (CPU °C and its source, hardware-monitor sensors, sample count.)
-    temp: Mutex<(Option<(f64, sensors::Source)>, Vec<sensors::Sensor>, u32)>,
+    temp: Mutex<Temps>,
     /// GPU counters, opened on first use (`None` inside: no hardware GPU).
     gpu: Mutex<Option<Option<sensors::GpuCounters>>>,
 }
@@ -30,11 +32,20 @@ fn ft(t: FILETIME) -> u64 {
 
 impl SystemProvider {
     pub fn new() -> Self {
-        Self { prev: Mutex::new(None), net: hardware::Network::new(), temp: Mutex::new((None, Vec::new(), 0)), gpu: Mutex::new(None) }
+        Self {
+            prev: Mutex::new(None),
+            net: hardware::Network::new(),
+            temp: Mutex::new((None, Vec::new(), 0)),
+            gpu: Mutex::new(None),
+        }
     }
 
     fn times() -> Option<(u64, u64, u64)> {
-        let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let (mut idle, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
         unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;
         Some((ft(idle), ft(kernel), ft(user)))
     }
@@ -50,17 +61,26 @@ impl SystemProvider {
                 t
             }
         };
-        let Some(after) = Self::times() else { return 0.0 };
+        let Some(after) = Self::times() else {
+            return 0.0;
+        };
         *prev = Some(after);
         let idle = after.0.saturating_sub(before.0) as f64;
         // Kernel time includes idle time.
         let total = (after.1.saturating_sub(before.1) + after.2.saturating_sub(before.2)) as f64;
-        if total <= 0.0 { 0.0 } else { ((total - idle) / total * 100.0).clamp(0.0, 100.0) }
+        if total <= 0.0 {
+            0.0
+        } else {
+            ((total - idle) / total * 100.0).clamp(0.0, 100.0)
+        }
     }
 }
 
 fn memory() -> Value {
-    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    let mut m = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
     if unsafe { GlobalMemoryStatusEx(&mut m) }.is_err() {
         return Value::Null;
     }
@@ -101,7 +121,7 @@ impl Provider for SystemProvider {
     fn snapshot(&self) -> Result<Value, String> {
         let (temp, sensors) = {
             let mut t = self.temp.lock();
-            if t.2 % 5 == 0 {
+            if t.2.is_multiple_of(5) {
                 t.1 = sensors::monitor_temperatures();
                 t.0 = sensors::cpu_temperature(&t.1);
             }
@@ -110,7 +130,9 @@ impl Provider for SystemProvider {
         };
         let gpu = {
             let mut g = self.gpu.lock();
-            g.get_or_insert_with(sensors::GpuCounters::new).as_ref().map(|c| c.read(&sensors))
+            g.get_or_insert_with(sensors::GpuCounters::new)
+                .as_ref()
+                .map(|c| c.read(&sensors))
         };
         Ok(json!({
             "cpu": self.cpu(),

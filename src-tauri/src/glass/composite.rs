@@ -17,16 +17,16 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, WS_EX_LAYERED, WS_EX_TRANSPARENT,
 };
+use windows::core::BOOL;
 
-use super::wgc::{frame_bounds, DesktopCapture, Gpu, Source};
 use super::Backend;
+use super::wgc::{DesktopCapture, Gpu, Layer, Source, frame_bounds};
 use crate::{shell, win};
 
 /// At most this many windows are stacked (each one is a capture session).
@@ -36,7 +36,12 @@ const KEEP: Duration = Duration::from_secs(4);
 /// After a failed capture (protected window...), wait before trying again.
 const RETRY: Duration = Duration::from_secs(5);
 
-const SKIP_CLASSES: &[&str] = &["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
+const SKIP_CLASSES: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+];
 
 enum Slot {
     Live(Box<DesktopCapture>, Instant),
@@ -51,28 +56,47 @@ pub struct CompositeCapture {
 }
 
 impl CompositeCapture {
+    #[cfg(test)]
     pub fn new() -> Result<Self, String> {
-        let gpu = Gpu::new()?;
+        Self::with_gpu(Gpu::new()?)
+    }
+
+    pub fn with_gpu(gpu: Gpu) -> Result<Self, String> {
         let desktop = DesktopCapture::with_gpu(Source::Desktop, &gpu)?;
-        Ok(Self { gpu, desktop, windows: HashMap::new(), scratch: Vec::new() })
+        Ok(Self {
+            gpu,
+            desktop,
+            windows: HashMap::new(),
+            scratch: Vec::new(),
+        })
     }
 }
 
 fn intersect(a: RECT, b: RECT) -> Option<RECT> {
-    let r = RECT { left: a.left.max(b.left), top: a.top.max(b.top), right: a.right.min(b.right), bottom: a.bottom.min(b.bottom) };
+    let r = RECT {
+        left: a.left.max(b.left),
+        top: a.top.max(b.top),
+        right: a.right.min(b.right),
+        bottom: a.bottom.min(b.bottom),
+    };
     (r.right > r.left && r.bottom > r.top).then_some(r)
 }
 
 fn covers(outer: RECT, inner: RECT) -> bool {
-    outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom
+    outer.left <= inner.left
+        && outer.top <= inner.top
+        && outer.right >= inner.right
+        && outer.bottom >= inner.bottom
 }
 
 /// Windows under the dock that overlap `area`, bottom to top.
 fn windows_under(area: RECT) -> Vec<(isize, RECT)> {
     unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let out = &mut *(lparam.0 as *mut Vec<isize>);
-        out.push(hwnd.0 as isize);
-        true.into()
+        unsafe {
+            let out = &mut *(lparam.0 as *mut Vec<isize>);
+            out.push(hwnd.0 as isize);
+            true.into()
+        }
     }
     let mut all: Vec<isize> = Vec::new();
     unsafe {
@@ -108,7 +132,9 @@ fn windows_under(area: RECT) -> Vec<(isize, RECT)> {
             if SKIP_CLASSES.contains(&String::from_utf16_lossy(&class[..n]).as_str()) {
                 continue;
             }
-            let Some(bounds) = frame_bounds(h) else { continue };
+            let Some(bounds) = frame_bounds(h) else {
+                continue;
+            };
             if intersect(bounds, area).is_none() {
                 continue;
             }
@@ -130,10 +156,15 @@ fn blend(dst: &mut [u8], w: usize, src: &[u8], sw: usize, sh: usize, x: usize, y
         let s = &src[row * sw * 4..(row + 1) * sw * 4];
         let o = ((y + row) * w + x) * 4;
         let d = &mut dst[o..o + sw * 4];
-        for (dp, sp) in d.chunks_exact_mut(4).zip(s.chunks_exact(4)) {
+        for (dp, sp) in d
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(s.as_chunks::<4>().0)
+        {
             let a = sp[3] as u32;
             if a == 255 {
-                dp.copy_from_slice(sp);
+                *dp = *sp;
             } else if a > 0 {
                 let k = 255 - a;
                 for c in 0..3 {
@@ -155,39 +186,94 @@ impl Backend for CompositeCapture {
         }
         let w = (r.right - r.left) as usize;
         let now = Instant::now();
+        let mut scratch = std::mem::take(&mut self.scratch);
 
         for (raw, bounds) in windows_under(r) {
-            let Some(part) = intersect(r, bounds) else { continue };
-            let slot = self.windows.entry(raw).or_insert(Slot::Failed(now.checked_sub(RETRY).unwrap_or(now)));
-            if let Slot::Failed(when) = slot {
-                if now.duration_since(*when) < RETRY {
-                    continue;
-                }
-                *slot = match DesktopCapture::with_gpu(Source::Window(raw), &self.gpu) {
-                    Ok(c) => Slot::Live(Box::new(c), now),
-                    Err(e) => {
-                        eprintln!("[glass] {e}");
-                        Slot::Failed(now)
-                    }
-                };
-            }
-            if let Slot::Live(cap, used) = slot {
-                *used = now;
+            let Some(part) = intersect(r, bounds) else {
+                continue;
+            };
+            if let Some(cap) = self.window(raw, now) {
                 // Until its first frame arrives, the window simply isn't drawn yet.
-                if cap.grab(part, &mut self.scratch) {
-                    let (pw, ph) = ((part.right - part.left) as usize, (part.bottom - part.top) as usize);
-                    if self.scratch.len() >= pw * ph * 4 {
-                        blend(out, w, &self.scratch, pw, ph, (part.left - r.left) as usize, (part.top - r.top) as usize);
+                if cap.grab(part, &mut scratch) {
+                    let (pw, ph) = (
+                        (part.right - part.left) as usize,
+                        (part.bottom - part.top) as usize,
+                    );
+                    if scratch.len() >= pw * ph * 4 {
+                        blend(
+                            out,
+                            w,
+                            &scratch,
+                            pw,
+                            ph,
+                            (part.left - r.left) as usize,
+                            (part.top - r.top) as usize,
+                        );
                     }
                 }
             }
         }
+        self.scratch = scratch;
 
-        // Drop sessions of windows that stayed away (closed, moved, minimized).
+        self.prune(now);
+        true
+    }
+
+    /// Same stack, drawn by the GPU: the desktop, then each window blended
+    /// over it, straight from their capture textures. No readback.
+    fn layers(&mut self, r: RECT, out: &mut Vec<Layer>) -> Option<bool> {
+        out.clear();
+        let (desktop, mut fresh) = self.desktop.layer(r, false)?;
+        out.push(desktop);
+        let now = Instant::now();
+        for (raw, bounds) in windows_under(r) {
+            if intersect(r, bounds).is_none() {
+                continue;
+            }
+            if let Some((layer, new)) = self.window(raw, now).and_then(|c| c.layer(r, true)) {
+                fresh |= new;
+                out.push(layer);
+            }
+        }
+        self.prune(now);
+        Some(fresh)
+    }
+}
+
+impl CompositeCapture {
+    /// The capture of window `raw`, opened on first use (and retried a while
+    /// after a failure). Marks it used.
+    fn window(&mut self, raw: isize, now: Instant) -> Option<&mut DesktopCapture> {
+        let slot = self
+            .windows
+            .entry(raw)
+            .or_insert(Slot::Failed(now.checked_sub(RETRY).unwrap_or(now)));
+        if let Slot::Failed(when) = slot {
+            if now.duration_since(*when) < RETRY {
+                return None;
+            }
+            *slot = match DesktopCapture::with_gpu(Source::Window(raw), &self.gpu) {
+                Ok(c) => Slot::Live(Box::new(c), now),
+                Err(e) => {
+                    eprintln!("[glass] {e}");
+                    Slot::Failed(now)
+                }
+            };
+        }
+        match slot {
+            Slot::Live(cap, used) => {
+                *used = now;
+                Some(cap)
+            }
+            Slot::Failed(_) => None,
+        }
+    }
+
+    /// Drops sessions of windows that stayed away (closed, moved, minimized).
+    fn prune(&mut self, now: Instant) {
         self.windows.retain(|_, s| match s {
             Slot::Live(_, used) => now.duration_since(*used) < KEEP,
             Slot::Failed(when) => now.duration_since(*when) < RETRY * 4,
         });
-        true
     }
 }
