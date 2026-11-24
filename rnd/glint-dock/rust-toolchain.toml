@@ -1,0 +1,6 @@
+[toolchain]
+# The toolchain Zed's repository pins at the GPUI revision in Cargo.toml.
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]
