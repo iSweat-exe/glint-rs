@@ -60,6 +60,33 @@ pub struct Surface {
     pub grow: Option<Grow>,
     /// Moves with the dock's slide (the pill does; nothing else is open then).
     pub slides: bool,
+    /// Drawn around the surface, outside it only (never under the glass).
+    pub shadow: Shadow,
+}
+
+/// A drop shadow, as CSS `box-shadow: 0 y blur rgba(0, 0, 0, alpha)`, logical px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub y: f32,
+    pub blur: f32,
+    pub alpha: f32,
+}
+
+impl Shadow {
+    pub const NONE: Shadow = Shadow {
+        y: 0.0,
+        blur: 0.0,
+        alpha: 0.0,
+    };
+
+    /// How far it reaches past the shape (logical px).
+    pub fn reach(&self) -> f32 {
+        if self.alpha <= 0.0 {
+            0.0
+        } else {
+            1.5 * self.blur + self.y.abs()
+        }
+    }
 }
 
 impl Surface {
@@ -198,8 +225,8 @@ pub fn scene_version() -> u64 {
 
 // ---------------------------------------------------------------- uniforms
 
-/// 20 floats of fields (5 rows of float4), then 128 profile floats: 592 bytes.
-const FIELDS: usize = 20;
+/// 24 floats of fields (6 rows of float4), then 128 profile floats: 608 bytes.
+const FIELDS: usize = 24;
 const PROFILE: usize = 128;
 type Uniforms = [f32; FIELDS + PROFILE];
 
@@ -208,6 +235,7 @@ type Uniforms = [f32; FIELDS + PROFILE];
 /// texture (`tex` px) starts at `tex_origin` in it.
 fn uniforms(
     s: &Shape,
+    shadow: &Shadow,
     scene: &Scene,
     look: &Look,
     target: (u32, u32),
@@ -219,12 +247,13 @@ fn uniforms(
     if w < 1.0 || h < 1.0 || s.opacity <= 0.0 {
         return None;
     }
-    // Pixels the surface touches, clipped to the swap chain.
+    // Pixels the surface and its shadow touch, clipped to the swap chain.
+    let pad = shadow.reach() * dpr;
     let clip = RECT {
-        left: (x.floor() as i32).max(0),
-        top: (y.floor() as i32).max(0),
-        right: ((x + w).ceil() as i32).min(target.0 as i32),
-        bottom: ((y + h).ceil() as i32).min(target.1 as i32),
+        left: ((x - pad).floor() as i32).max(0),
+        top: ((y - pad).floor() as i32).max(0),
+        right: ((x + w + pad).ceil() as i32).min(target.0 as i32),
+        bottom: ((y + h + pad).ceil() as i32).min(target.1 as i32),
     };
     if clip.right <= clip.left || clip.bottom <= clip.top {
         return None;
@@ -250,6 +279,9 @@ fn uniforms(
     u[16] = s.opacity.min(1.0);
     u[17] = tex_origin.0;
     u[18] = tex_origin.1;
+    u[19] = shadow.alpha;
+    u[20] = shadow.blur * dpr;
+    u[21] = shadow.y * dpr;
     for (dst, src) in u[FIELDS..].iter_mut().zip(look.profile.iter()) {
         *dst = *src;
     }
@@ -275,7 +307,10 @@ cbuffer U : register(b0) {
   float2 light;         // light direction (cos, sin)
   float opacity;        // the surface's effective CSS opacity
   float2 tex_origin;    // where the desktop texture starts, swap chain px
-  float pad_;
+  float shadow_alpha;   // drop shadow outside the surface
+  float shadow_blur;    // its blur, device px
+  float shadow_y;       // its offset down, device px
+  float2 pad_;
   float4 profile[32];   // 128 samples of the displacement across the bezel
 };
 
@@ -288,9 +323,33 @@ float4 vs(uint i : SV_VertexID) : SV_Position {
   return float4(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// Apple's continuous corners (corner.rs): the corner is a polyline of
+// UIKit's curve, `CORNER` (r = 1, from (K, 0) to (0, K)), prepended to this
+// source. `uv`: insets from the two edges of the nearest corner, in radii.
+float corner_sdf(float2 uv) {
+  float best = 1e9;
+  float edge_v = 0.0; // the curve's inset from the horizontal edge at uv.x
+  [loop] for (uint i = 0; i + 1 < CORNER_N; i++) {
+    float2 a = CORNER[i], b = CORNER[i + 1];
+    float2 ab = b - a;
+    float t = saturate(dot(uv - a, ab) / dot(ab, ab));
+    best = min(best, length(uv - (a + ab * t)));
+    if (uv.x <= a.x && uv.x >= b.x && a.x > b.x) edge_v = lerp(a.y, b.y, (a.x - uv.x) / (a.x - b.x));
+  }
+  bool inside = uv.x > 0.0 && uv.y > edge_v;
+  return inside ? -best : best;
+}
+
+// Signed distance to the surface (a rounded rectangle of half size c, its
+// corners continuous of radius r), from p (surface px).
 float sdf(float2 p, float2 c, float r) {
-  float2 q = abs(p - c) - (c - r);
-  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+  float2 q = abs(p - c);
+  if (r > 0.0) {
+    float2 uv = (c - q) / r;
+    if (uv.x < CORNER_K && uv.y < CORNER_K) return corner_sdf(uv) * r;
+  }
+  float2 d = q - c;
+  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
 }
 
 float2 outward(float2 p, float2 c, float r) {
@@ -328,10 +387,19 @@ float3 frosted(float2 px) {
 float4 ps(float4 pos : SV_Position) : SV_Target {
   float2 p = pos.xy - surf_origin;
   float2 c = surf_size * 0.5;
-  float r = min(radius, min(c.x, c.y));
+  // Continuous corners need 1.53 r of each side: a pill takes h / 2 / K.
+  float r = min(radius, min(c.x, c.y) / CORNER_K);
   float d = sdf(p, c, r);
   float coverage = clamp(0.5 - d, 0.0, 1.0);
-  if (coverage <= 0.0) return float4(0, 0, 0, 0);
+  // The drop shadow, outside the glass only (CSS blur b: a Gaussian of
+  // sigma b / 2, its CDF approximated by a logistic).
+  float shadow = 0.0;
+  if (shadow_alpha > 0.0 && coverage < 1.0) {
+    float sigma = max(shadow_blur * 0.5, 0.5);
+    float ds = sdf(p - float2(0.0, shadow_y), c, r);
+    shadow = shadow_alpha / (1.0 + exp(1.702 * ds / sigma)) * opacity * (1.0 - coverage);
+  }
+  if (coverage <= 0.0) return float4(0, 0, 0, shadow);
 
   float from_edge = max(-d, 0.0);
   float b = min(bezel, r);
@@ -364,7 +432,7 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
 #ifdef GLASS_DEBUG
   col = lerp(col, float3(1, 0, 1), 0.6); // GLINT_GLASS_DEBUG=1: shows which pixels Rust draws
 #endif
-  return float4(col * a, a);
+  return float4(col * a, a + shadow);
 }
 "#;
 
@@ -396,7 +464,11 @@ float4 ps(V v) : SV_Target {
 "#;
 
 fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
-    compile_src(GLASS_HLSL, entry, target)
+    compile_src(
+        &format!("{}{GLASS_HLSL}", crate::corner::hlsl_polyline()),
+        entry,
+        target,
+    )
 }
 
 fn compile_src(src: &str, entry: PCSTR, target: PCSTR) -> Result<ID3DBlob, String> {
@@ -931,10 +1003,11 @@ impl Renderer {
                 // evaluates the same slide for the same vblank.
                 let at = crate::clock::next_vblank();
                 let dy = scene.slide.at(at);
-                for s in &scene.surfaces {
-                    let s = &s.at(at, dy);
+                for f in &scene.surfaces {
+                    let s = &f.at(at, dy);
                     let Some((u, clip)) = uniforms(
                         s,
+                        &f.shadow,
                         &scene,
                         look,
                         size,
@@ -1022,8 +1095,16 @@ mod tests {
             r: 16.0,
             opacity: 1.0,
         };
-        let (u, clip) =
-            uniforms(&s, &scene, &look(), (1920, 1040), (800, 200), (120.0, 10.0)).unwrap();
+        let (u, clip) = uniforms(
+            &s,
+            &Shadow::NONE,
+            &scene,
+            &look(),
+            (1920, 1040),
+            (800, 200),
+            (120.0, 10.0),
+        )
+        .unwrap();
         // Surfaces in client px; the texture's place goes to the shader.
         assert_eq!((u[0], u[1], u[2], u[3]), (150.0, 30.0, 300.0, 90.0));
         assert_eq!((u[4], u[5]), (800.0, 200.0));
@@ -1053,13 +1134,35 @@ mod tests {
             r: 8.0,
             opacity: 1.0,
         };
-        assert!(uniforms(&off, &scene, &look(), (800, 200), (800, 200), (0.0, 0.0)).is_none());
+        assert!(
+            uniforms(
+                &off,
+                &Shadow::NONE,
+                &scene,
+                &look(),
+                (800, 200),
+                (800, 200),
+                (0.0, 0.0)
+            )
+            .is_none()
+        );
         let faded = Shape {
             opacity: 0.0,
             x: 0.0,
             ..off
         };
-        assert!(uniforms(&faded, &scene, &look(), (800, 200), (800, 200), (0.0, 0.0)).is_none());
+        assert!(
+            uniforms(
+                &faded,
+                &Shadow::NONE,
+                &scene,
+                &look(),
+                (800, 200),
+                (800, 200),
+                (0.0, 0.0)
+            )
+            .is_none()
+        );
     }
 
     /// FXC is part of Windows (d3dcompiler_47.dll): the shader must compile on every machine.
@@ -1077,7 +1180,7 @@ mod tests {
 
     #[test]
     fn uniforms_match_the_hlsl_cbuffer_size() {
-        // cbuffer U: 5 float4 rows of fields + 32 float4 of profile.
-        assert_eq!(size_of::<Uniforms>(), (5 + 32) * 16);
+        // cbuffer U: 6 float4 rows of fields + 32 float4 of profile.
+        assert_eq!(size_of::<Uniforms>(), (6 + 32) * 16);
     }
 }

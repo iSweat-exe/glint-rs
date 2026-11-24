@@ -18,10 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, BoxShadow, Context, Entity, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render, Role, StatefulInteractiveElement, Styled, Task, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, hsla, point,
-    prelude::*, px,
+    App, Bounds, Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Render, Role, StatefulInteractiveElement, Styled, Task, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowKind, WindowOptions, div, hsla, prelude::*, px,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
@@ -40,7 +39,7 @@ use crate::menus::{self, Kind, Menu};
 use crate::slide::{RISE, RISE_TIME, SINK, SINK_TIME, Shape, Slide};
 use crate::strings::t;
 use crate::widgets::clock::Clock;
-use crate::{clock, look, win};
+use crate::{clock, look, paint, win};
 
 /// Pill, logical px.
 const PILL_W: f32 = 268.0;
@@ -50,15 +49,28 @@ const PILL_R: f32 = 22.0;
 const GAP: f32 = 12.0;
 /// Offset that takes the pill (and its shadow) below the work area.
 const AWAY: f32 = PILL_H + GAP + 12.0;
-/// Room kept around every shape in the window region: shadows.
-const REGION_MARGIN: f32 = 14.0;
+/// Shadows (drawn by the glass, outside the shapes only), as the Tauri dock's CSS.
+const PILL_SHADOW: native::Shadow = native::Shadow {
+    y: 4.0,
+    blur: 12.0,
+    alpha: 0.22,
+};
+/// Least room kept around a shape in the window region.
+const REGION_MARGIN: f32 = 4.0;
+/// Highlight under a hovered dock item.
+const HOVER_FILL: gpui::Hsla = gpui::Hsla {
+    h: 0.0,
+    s: 0.0,
+    l: 1.0,
+    a: 0.12,
+};
 /// How long the dock stays after the cursor left it.
 const LINGER: Duration = Duration::from_millis(700);
 /// How often the cursor is checked (the Tauri dock's peek check).
 const POLL: Duration = Duration::from_millis(50);
 
 /// Dock items that open something.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Item {
     Launcher,
     Tray,
@@ -88,8 +100,19 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What the cursor is on (its highlight is a continuous-corner path, which
+/// GPUI's `hover` style cannot draw).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hover {
+    Launcher,
+    Tray,
+    Clock,
+    MenuRow(usize),
+}
+
 pub struct Dock {
     ui: HWND,
+    pub hovered: Option<Hover>,
     glass: Option<GlassWindow>,
     /// The glass renderer gave up (no D3D11, no capture...): opaque panes instead.
     glass_failed: Arc<AtomicBool>,
@@ -173,6 +196,7 @@ impl Dock {
 
         let mut dock = Self {
             ui,
+            hovered: None,
             glass,
             glass_failed,
             // Rises into place at launch: the first sync test.
@@ -266,13 +290,13 @@ impl Dock {
     /// bottom: it slides through there.
     fn update_region(&mut self, window: &Window, now: Instant) {
         let k = window.scale_factor();
-        let m = REGION_MARGIN;
         let px = |v: f32| (v * k).round() as i32;
         let mut parts: Vec<(RECT, i32)> = Vec::new();
         let away = self.slide.target() != 0.0 && self.slide.done(now);
         if !away {
             let p = Self::pill(window);
             let (_, h) = Self::area(window);
+            let m = PILL_SHADOW.reach().max(REGION_MARGIN);
             parts.push((
                 RECT {
                     left: px(p.x - m),
@@ -285,6 +309,7 @@ impl Dock {
         }
         for menu in &self.menus {
             let s = menu.shape;
+            let m = menus::SHADOW.reach().max(REGION_MARGIN);
             let below = menu.grow.nudge.max(0.0);
             parts.push((
                 RECT {
@@ -425,6 +450,20 @@ impl Dock {
         cx.notify();
     }
 
+    pub fn set_hover(&mut self, what: Hover, on: bool, cx: &mut Context<Self>) {
+        let next = if on {
+            Some(what)
+        } else if self.hovered == Some(what) {
+            None
+        } else {
+            self.hovered
+        };
+        if next != self.hovered {
+            self.hovered = next;
+            cx.notify();
+        }
+    }
+
     fn anchor(&self, item: Item) -> f32 {
         self.anchors.borrow()[item as usize]
     }
@@ -514,12 +553,13 @@ fn prepare_ui_window(ui: HWND) {
     }
 }
 
-/// A round dock button with a Segoe MDL2 glyph, reporting its centre x.
+/// A dock button with a Segoe MDL2 glyph, reporting its centre x.
 fn button(
     id: &'static str,
     glyph: &'static str,
     label: &'static str,
     item: Item,
+    hovered: bool,
     anchors: std::rc::Rc<std::cell::RefCell<[f32; 3]>>,
 ) -> gpui::Stateful<gpui::Div> {
     div()
@@ -528,11 +568,12 @@ fn button(
         .aria_label(label)
         .relative()
         .size(px(40.0))
-        .rounded(px(12.0))
         .flex()
         .items_center()
         .justify_center()
-        .hover(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.12)))
+        .when(hovered, |d| {
+            d.child(paint::continuous(12.0, HOVER_FILL, None))
+        })
         .child(anchor_probe(item, anchors))
         .child(
             div()
@@ -580,6 +621,7 @@ impl Render for Dock {
             shape: pill,
             grow: None,
             slides: true,
+            shadow: PILL_SHADOW,
         }];
         surfaces.extend(self.menus.iter().map(Menu::surface));
         native::set_surfaces(surfaces, window.scale_factor());
@@ -590,7 +632,7 @@ impl Render for Dock {
             .menus
             .iter()
             .enumerate()
-            .map(|(i, m)| m.render(i, at, glass, cx))
+            .map(|(i, m)| m.render(i, at, glass, self.hovered, cx))
             .collect();
 
         div()
@@ -606,23 +648,17 @@ impl Render for Dock {
                     .top(px(pill.y + dy))
                     .w(px(pill.w))
                     .h(px(pill.h))
-                    .rounded(px(PILL_R))
                     // Tint over the glass (tokens.ts, dark Clear), or an
-                    // opaque-looking pane when there is no glass.
-                    .bg(if glass {
-                        hsla(0.0, 0.0, 0.0, 0.10)
-                    } else {
-                        menus::tint(false)
-                    })
-                    .border_1()
-                    .border_color(hsla(0.0, 0.0, 1.0, 0.18))
-                    .shadow(vec![BoxShadow {
-                        color: hsla(0.0, 0.0, 0.0, 0.22),
-                        offset: point(px(0.0), px(4.0)),
-                        blur_radius: px(12.0),
-                        spread_radius: px(0.0),
-                        inset: false,
-                    }])
+                    // opaque-looking pane when there is no glass; the stroke.
+                    .child(paint::continuous(
+                        PILL_R,
+                        if glass {
+                            hsla(0.0, 0.0, 0.0, 0.10)
+                        } else {
+                            menus::tint(false)
+                        },
+                        Some(menus::STROKE),
+                    ))
                     .flex()
                     .items_center()
                     .gap(px(6.0))
@@ -641,8 +677,12 @@ impl Render for Dock {
                             "\u{E721}",
                             t.launcher,
                             Item::Launcher,
+                            self.hovered == Some(Hover::Launcher),
                             anchors.clone(),
                         )
+                        .on_hover(cx.listener(|dock, on: &bool, _, cx| {
+                            dock.set_hover(Hover::Launcher, *on, cx)
+                        }))
                         .on_click(cx.listener(|dock, _, window, cx| {
                             cx.stop_propagation();
                             let (w, _) = Self::area(window);
@@ -655,8 +695,12 @@ impl Render for Dock {
                             "\u{E70E}",
                             t.system_tray,
                             Item::Tray,
+                            self.hovered == Some(Hover::Tray),
                             anchors.clone(),
                         )
+                        .on_hover(cx.listener(|dock, on: &bool, _, cx| {
+                            dock.set_hover(Hover::Tray, *on, cx)
+                        }))
                         .on_click(cx.listener(|dock, _, window, cx| {
                             cx.stop_propagation();
                             let x = dock.anchor(Item::Tray);
@@ -690,10 +734,14 @@ impl Render for Dock {
                             .relative()
                             .h(px(44.0))
                             .px(px(10.0))
-                            .rounded(px(12.0))
                             .flex()
                             .items_center()
-                            .hover(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.12)))
+                            .when(self.hovered == Some(Hover::Clock), |d| {
+                                d.child(paint::continuous(12.0, HOVER_FILL, None))
+                            })
+                            .on_hover(cx.listener(|dock, on: &bool, _, cx| {
+                                dock.set_hover(Hover::Clock, *on, cx)
+                            }))
                             .child(anchor_probe(Item::Clock, anchors))
                             .child(self.clock.clone())
                             .on_click(cx.listener(|dock, _, window, cx| {

@@ -82,6 +82,17 @@ Switches (environment variables):
   (from 35 % at its anchor, 10 px lower, with a spring-like overshoot, as
   DockPopover.tsx). The dock hands them to the glass in-process, and both
   evaluate them for the same vblank. See `src/slide.rs`, `src/menus.rs`.
+- **Apple's continuous corners.** No quarter circles: every round shape
+  uses the corner UIKit draws for `UIBezierPath(roundedRect:cornerRadius:)`
+  (the curve eases in over 1.53 r along each edge), in `src/corner.rs`. The
+  glass computes its distance field from a polyline of that curve (the
+  shader), GPUI paints the tints, strokes and hover highlights as paths of it
+  (`src/paint.rs`; GPUI's own `rounded` is circular), and the window regions
+  are polygons of it.
+- **Shadows by the glass.** GPUI paints an outer shadow under the whole box,
+  which would darken the glass through the translucent tint. The glass shader
+  draws each shape's shadow instead, outside the shape only, with the same
+  corners.
 - **Capture.** The Tauri app's backends, unchanged (`wgc.rs`, `composite.rs`,
   `gdi.rs`): the desktop window plus each window under the dock, stacked on
   the GPU. Windows of this process are skipped, so neither window is ever in
@@ -113,8 +124,9 @@ to Narrator through AccessKit.
 
 ## Tests
 
-`cargo test` (any OS): the slide and grow curves, the vblank arithmetic and
-the displacement profile, checked against `src/glass/liquid.ts`. On Windows it
+`cargo test` (any OS): the slide and grow curves, the continuous corner,
+the vblank arithmetic and the displacement profile, checked against
+`src/glass/liquid.ts`. On Windows it
 also compiles both HLSL shaders and checks the uniform layout.
 
 ## Not done here

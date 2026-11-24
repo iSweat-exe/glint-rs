@@ -81,16 +81,25 @@ pub fn contains(r: RECT, p: POINT) -> bool {
     p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
 }
 
-/// Rounded rectangles in window coordinates (physical px), joined.
+/// Rectangles with continuous corners of the given radius (`corner.rs`),
+/// in window coordinates (physical px), joined.
 pub fn region(parts: &[(RECT, i32)]) -> windows::Win32::Graphics::Gdi::HRGN {
     use windows::Win32::Graphics::Gdi::{
-        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR,
+        CombineRgn, CreatePolygonRgn, CreateRectRgn, DeleteObject, RGN_OR, WINDING,
     };
     unsafe {
         let region = CreateRectRgn(0, 0, 0, 0);
         for (r, radius) in parts {
-            let d = radius * 2;
-            let part = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, d, d);
+            let (w, h) = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+            let points: Vec<POINT> =
+                crate::corner::polygon(r.left as f32, r.top as f32, w, h, *radius as f32)
+                    .into_iter()
+                    .map(|(x, y)| POINT {
+                        x: x.round() as i32,
+                        y: y.round() as i32,
+                    })
+                    .collect();
+            let part = CreatePolygonRgn(&points, WINDING);
             CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
             let _ = DeleteObject(part.into());
         }

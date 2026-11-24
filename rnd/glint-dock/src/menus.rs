@@ -15,8 +15,11 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, hsla, px, rgb,
 };
 
-use crate::dock::Dock;
+use gpui::prelude::FluentBuilder as _;
+
+use crate::dock::{Dock, Hover};
 use crate::glass::native;
+use crate::paint;
 use crate::slide::{
     CLOSE, CLOSE_TIME, Grow, LINEAR, MENU_IN, MENU_OUT, OPEN, OPEN_TIME, Shape, Slide,
 };
@@ -186,6 +189,7 @@ impl Menu {
             shape: self.shape,
             grow: Some(self.grow),
             slides: false,
+            shadow: SHADOW,
         }
     }
 
@@ -195,6 +199,7 @@ impl Menu {
         index: usize,
         at: Instant,
         glass: bool,
+        hovered: Option<Hover>,
         cx: &mut Context<Dock>,
     ) -> AnyElement {
         let s = self.grow.apply(self.shape, at);
@@ -208,19 +213,9 @@ impl Menu {
             .top(px(s.y))
             .w(px(s.w))
             .h(px(s.h))
-            .rounded(px(s.r))
             .overflow_hidden()
             .opacity(s.opacity)
-            .bg(tint(glass))
-            .border_1()
-            .border_color(hsla(0.0, 0.0, 1.0, 0.18))
-            .shadow(vec![gpui::BoxShadow {
-                color: hsla(0.0, 0.0, 0.0, 0.18),
-                offset: gpui::point(px(0.0), px(10.0)),
-                blur_radius: px(30.0),
-                spread_radius: px(0.0),
-                inset: false,
-            }])
+            .child(paint::continuous(s.r, tint(glass), Some(STROKE)))
             .font_family("Segoe UI")
             .text_color(rgb(0xffffff))
             // Clicks inside a menu stay there (nothing under it reacts).
@@ -247,7 +242,7 @@ impl Menu {
                         .p(px(MENU_PAD))
                         .flex()
                         .flex_col()
-                        .children(context_items(cx)),
+                        .children(context_items(hovered, cx)),
                 )
                 .into_any_element(),
             Kind::Launcher => card
@@ -285,6 +280,22 @@ impl Menu {
     }
 }
 
+/// Menus' and panels' shadow (CSS `0 8px 20px rgba(0, 0, 0, 0.2)`), drawn
+/// by the glass outside the shape.
+pub const SHADOW: native::Shadow = native::Shadow {
+    y: 8.0,
+    blur: 20.0,
+    alpha: 0.2,
+};
+
+/// The hairline around the dock and its menus (tokens.ts, dark Clear stroke).
+pub const STROKE: gpui::Hsla = gpui::Hsla {
+    h: 0.0,
+    s: 0.0,
+    l: 1.0,
+    a: 0.18,
+};
+
 /// Over the glass: the Clear tint (tokens.ts, dark). Without glass: a pane.
 pub fn tint(glass: bool) -> gpui::Hsla {
     if glass {
@@ -297,7 +308,7 @@ pub fn tint(glass: bool) -> gpui::Hsla {
 /// Selection colour of menu rows (the accent).
 const ACCENT: u32 = 0x0a84ff;
 
-fn context_items(cx: &mut Context<Dock>) -> Vec<AnyElement> {
+fn context_items(hovered: Option<Hover>, cx: &mut Context<Dock>) -> Vec<AnyElement> {
     entries()
         .into_iter()
         .enumerate()
@@ -316,11 +327,16 @@ fn context_items(cx: &mut Context<Dock>) -> Vec<AnyElement> {
                 .h(px(ROW))
                 .pl(px(22.0))
                 .pr(px(10.0))
+                .relative()
                 .flex()
                 .items_center()
-                .rounded(px(7.0))
                 .text_size(px(13.0))
-                .hover(|s| s.bg(rgb(ACCENT)))
+                .when(hovered == Some(Hover::MenuRow(i)), |d| {
+                    d.child(paint::continuous(7.0, rgb(ACCENT).into(), None))
+                })
+                .on_hover(cx.listener(move |dock, on: &bool, _, cx| {
+                    dock.set_hover(Hover::MenuRow(i), *on, cx)
+                }))
                 .child(label)
                 .on_click(cx.listener(move |dock, _, window, cx| {
                     if quits {

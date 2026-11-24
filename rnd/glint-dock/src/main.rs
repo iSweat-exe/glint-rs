@@ -7,11 +7,16 @@
 //! Windows only. `cargo run --release` on Windows; see README.md.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Elsewhere only the pure modules build, for their tests.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 mod clock;
+mod corner;
 mod look;
 #[cfg(windows)]
 mod menus;
+#[cfg(windows)]
+mod paint;
 mod slide;
 #[cfg(windows)]
 mod strings;
@@ -39,9 +44,4 @@ fn main() {
 #[cfg(not(windows))]
 fn main() {
     eprintln!("glint-dock runs on Windows only (build with --target x86_64-pc-windows-msvc).");
-    let _ = (
-        clock::next_vblank(),
-        look::clear_glass(),
-        slide::Slide::still(0.0),
-    );
 }
