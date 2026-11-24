@@ -27,7 +27,7 @@ use std::mem::size_of;
 use parking_lot::Mutex;
 
 use super::wgc::Layer;
-use crate::slide::Slide;
+use crate::slide::{Grow, Shape, Slide};
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
 use windows::Win32::Graphics::Direct3D::{
@@ -50,18 +50,27 @@ use windows::core::{Interface, PCSTR, s};
 
 // ---------------------------------------------------------------- scene (what the page says)
 
-/// One glass surface, as GPUI lays it out: logical px of the dock window,
-/// at rest (the slide offset is added at render time).
+/// One glass surface: a shape of the dock (logical px of the dock window)
+/// at rest, and how it moves. The motion is evaluated here, at render time,
+/// for the next vblank: the UI evaluates the same for the same vblank.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Surface {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-    /// Corner radius, CSS px (already scaled if the surface is transformed).
-    pub r: f32,
-    /// Effective opacity of the surface (its ancestors' too): popovers fade.
-    pub opacity: f32,
+    pub shape: Shape,
+    /// Opening / closing (menus, panels).
+    pub grow: Option<Grow>,
+    /// Moves with the dock's slide (the pill does; nothing else is open then).
+    pub slides: bool,
+}
+
+impl Surface {
+    /// Where the surface is at `t`, the dock sliding by `dy`.
+    pub fn at(&self, t: std::time::Instant, dy: f32) -> Shape {
+        let mut s = self.grow.map_or(self.shape, |g| g.apply(self.shape, t));
+        if self.slides {
+            s.y += dy;
+        }
+        s
+    }
 }
 
 /// The glass look, the uniforms `gpu.ts` computes from `GlassLook` (see `look.rs`).
@@ -143,9 +152,40 @@ pub fn set_slide(slide: Slide) {
     super::poke();
 }
 
-/// A slide is under way: the worker renders every vblank until it ends.
+/// A slide or a grow is under way: the worker renders every vblank until it ends.
 pub fn animating(at: std::time::Instant) -> bool {
-    !SCENE.lock().slide.done(at)
+    let s = SCENE.lock();
+    !s.slide.done(at)
+        || s.surfaces
+            .iter()
+            .any(|f| f.grow.is_some_and(|g| !g.done(at)))
+}
+
+/// What the capture must cover: every surface at rest (and the room a grow
+/// nudges it by), logical px of the dock window; `None` with no surface.
+/// Surfaces that slide reach down to the window's bottom: the caller extends.
+/// What `bounds` returns: the box (left, top, right, bottom), whether
+/// anything in it slides, and the scale the box is in.
+pub type Bounds = ((f32, f32, f32, f32), bool, f32);
+
+pub fn bounds() -> Option<Bounds> {
+    let s = SCENE.lock();
+    let mut out: Option<(f32, f32, f32, f32)> = None;
+    let mut slides = false;
+    for f in &s.surfaces {
+        let nudge = f.grow.map_or(0.0, |g| g.nudge.max(0.0));
+        let (l, t, r, b) = (
+            f.shape.x,
+            f.shape.y,
+            f.shape.x + f.shape.w,
+            f.shape.y + f.shape.h + nudge,
+        );
+        out = Some(out.map_or((l, t, r, b), |o| {
+            (o.0.min(l), o.1.min(t), o.2.max(r), o.3.max(b))
+        }));
+        slides |= f.slides;
+    }
+    out.map(|o| (o, slides, s.dpr))
 }
 
 pub fn surface_count() -> usize {
@@ -167,7 +207,7 @@ type Uniforms = [f32; FIELDS + PROFILE];
 /// chain covers the window's client area (`target` px, at 0, 0); the desktop
 /// texture (`tex` px) starts at `tex_origin` in it.
 fn uniforms(
-    s: &Surface,
+    s: &Shape,
     scene: &Scene,
     look: &Look,
     target: (u32, u32),
@@ -889,9 +929,10 @@ impl Renderer {
                 ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
                 // Where the pill will be when this frame is on screen: the UI
                 // evaluates the same slide for the same vblank.
-                let dy = scene.slide.at(crate::clock::next_vblank());
+                let at = crate::clock::next_vblank();
+                let dy = scene.slide.at(at);
                 for s in &scene.surfaces {
-                    let s = &Surface { y: s.y + dy, ..*s };
+                    let s = &s.at(at, dy);
                     let Some((u, clip)) = uniforms(
                         s,
                         &scene,
@@ -973,7 +1014,7 @@ mod tests {
             slide: Slide::still(0.0),
             version: 0,
         };
-        let s = Surface {
+        let s = Shape {
             x: 100.0,
             y: 20.0,
             w: 200.0,
@@ -1004,7 +1045,7 @@ mod tests {
             slide: Slide::still(0.0),
             version: 0,
         };
-        let off = Surface {
+        let off = Shape {
             x: 900.0,
             y: 0.0,
             w: 50.0,
@@ -1013,7 +1054,7 @@ mod tests {
             opacity: 1.0,
         };
         assert!(uniforms(&off, &scene, &look(), (800, 200), (800, 200), (0.0, 0.0)).is_none());
-        let faded = Surface {
+        let faded = Shape {
             opacity: 0.0,
             x: 0.0,
             ..off

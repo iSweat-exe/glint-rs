@@ -1,70 +1,77 @@
-//! The dock: a GPUI window at the bottom of the screen, with the glass
-//! window right under it.
+//! The dock: a GPUI window over the screen's work area, clipped by a window
+//! region to what it shows (the pill, open menus), with the glass window
+//! right under it, clipped the same way. Clicks anywhere else reach the apps
+//! behind. (The Tauri dock does the same with its window strip.)
 //!
-//! - Glass surfaces come from the layout: a `canvas` inside the pill reads
-//!   its bounds every frame and hands them to the glass (no-op if unchanged).
-//! - The dock slides away when the cursor has left it for `LINGER`, and comes
-//!   back when the cursor touches the bottom edge under it. Both windows draw
-//!   the same `Slide` for the same vblank; once it is away, both windows are
-//!   hidden (nothing left to click on), and shown again before it comes back.
-//! - `GLINT_DOCK_PEEK=0` keeps it up.
+//! - Shapes and their motion are the dock's own: the pill (which slides),
+//!   menus (which grow, `menus.rs`). Each render hands them to the glass,
+//!   which evaluates the same motion for the same vblank.
+//! - The dock slides away when the cursor has left it for `LINGER` and no
+//!   menu is open, and comes back when the cursor touches the bottom edge
+//!   under it. Once away, both windows are hidden.
+//! - Menus close on a click outside them (any app), when another app comes
+//!   to the front, or when what opened them is clicked again.
+//! - `GLINT_DOCK_PEEK=0` keeps the dock up.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, BoxShadow, Context, Entity, IntoElement, ParentElement, Pixels, Render, Role,
-    Styled, Task, Window, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions,
-    canvas, div, hsla, point, prelude::*, px, size,
+    App, Bounds, BoxShadow, Context, Entity, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Render, Role, StatefulInteractiveElement, Styled, Task, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, hsla, point,
+    prelude::*, px,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DwmSetWindowAttribute,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, SW_HIDE, SW_SHOWNOACTIVATE, SetWindowLongPtrW, ShowWindow,
-    WS_EX_NOACTIVATE,
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SetWindowLongPtrW, ShowWindow, WS_EX_NOACTIVATE,
 };
 
-use crate::glass::{self, native, window::GlassWindow};
-use crate::slide::{RISE, RISE_TIME, SINK, SINK_TIME, Slide};
+use crate::glass::window::{GlassWindow, LAUNCHER_HOTKEY};
+use crate::glass::{self, native};
+use crate::menus::{self, Kind, Menu};
+use crate::slide::{RISE, RISE_TIME, SINK, SINK_TIME, Shape, Slide};
+use crate::strings::t;
 use crate::widgets::clock::Clock;
 use crate::{clock, look, win};
 
 /// Pill, logical px.
-const PILL_W: f32 = 236.0;
+const PILL_W: f32 = 268.0;
 const PILL_H: f32 = 56.0;
 const PILL_R: f32 = 22.0;
-/// Room around the pill for its shadow; the gap under it to the screen edge.
-const MARGIN: f32 = 16.0;
+/// Gap under the pill to the bottom of the work area.
 const GAP: f32 = 12.0;
-const WIN_W: f32 = PILL_W + 2.0 * MARGIN;
-const WIN_H: f32 = MARGIN + PILL_H + GAP;
-/// Offset that takes the pill (and its shadow) out of the window.
+/// Offset that takes the pill (and its shadow) below the work area.
 const AWAY: f32 = PILL_H + GAP + 12.0;
+/// Room kept around every shape in the window region: shadows.
+const REGION_MARGIN: f32 = 14.0;
 /// How long the dock stays after the cursor left it.
 const LINGER: Duration = Duration::from_millis(700);
 /// How often the cursor is checked (the Tauri dock's peek check).
 const POLL: Duration = Duration::from_millis(50);
 
+/// Dock items that open something.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Item {
+    Launcher,
+    Tray,
+    Clock,
+}
+
 pub fn open(cx: &mut App) -> anyhow::Result<()> {
     let display = cx
         .primary_display()
         .ok_or_else(|| anyhow::anyhow!("no display"))?;
-    let work = display.visible_bounds();
-    let bounds = Bounds {
-        origin: point(
-            work.origin.x + (work.size.width - px(WIN_W)) / 2.0,
-            work.origin.y + work.size.height - px(WIN_H),
-        ),
-        size: size(px(WIN_W), px(WIN_H)),
-    };
     cx.open_window(
         WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_bounds: Some(WindowBounds::Windowed(display.visible_bounds())),
             display_id: Some(display.id()),
             titlebar: None,
             window_background: WindowBackgroundAppearance::Transparent,
@@ -84,11 +91,19 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
 pub struct Dock {
     ui: HWND,
     glass: Option<GlassWindow>,
-    /// The glass renderer gave up (no D3D11, no capture...): opaque pane instead.
+    /// The glass renderer gave up (no D3D11, no capture...): opaque panes instead.
     glass_failed: Arc<AtomicBool>,
     slide: Slide,
+    /// Open menus; at most one not closing (others finish their exit).
+    menus: Vec<Menu>,
+    /// The front window when the open menu opened: another one closes it.
+    front: isize,
+    /// Centre x of the items that open popovers, from the last layout.
+    anchors: std::rc::Rc<std::cell::RefCell<[f32; 3]>>,
     /// The dock's client area the glass was last placed on (screen px).
     placed: Option<RECT>,
+    /// The region last given to both windows.
+    region: Vec<(RECT, i32)>,
     /// Both windows hidden (the dock is away).
     hidden: bool,
     last_over: Instant,
@@ -109,6 +124,9 @@ impl Dock {
         let glass = match GlassWindow::create() {
             Ok(g) => {
                 g.own(ui);
+                if !g.register_launcher_hotkey() {
+                    log::warn!("launcher: Alt+Space is taken by another app");
+                }
                 let d = look::clear_glass();
                 native::set_look(native::Look {
                     bezel: d.bezel,
@@ -159,7 +177,11 @@ impl Dock {
             glass_failed,
             // Rises into place at launch: the first sync test.
             slide: Slide::still(AWAY),
+            menus: Vec::new(),
+            front: 0,
+            anchors: Default::default(),
             placed: None,
+            region: Vec::new(),
             hidden: false,
             last_over: Instant::now(),
             peek: std::env::var("GLINT_DOCK_PEEK").map_or(true, |v| v != "0"),
@@ -167,14 +189,55 @@ impl Dock {
             _poll: poll,
         };
         dock.place_glass(window);
+        dock.update_region(window, Instant::now());
         dock.show_glass(true);
         dock.slide_to(0.0, window, cx);
         dock
     }
 
+    // ------------------------------------------------------------ geometry
+
+    fn area(window: &Window) -> (f32, f32) {
+        let s = window.viewport_size();
+        (f32::from(s.width), f32::from(s.height))
+    }
+
+    /// The pill at rest, logical px of the window.
+    fn pill(window: &Window) -> Shape {
+        let (w, h) = Self::area(window);
+        Shape {
+            x: ((w - PILL_W) / 2.0).round(),
+            y: h - GAP - PILL_H,
+            w: PILL_W,
+            h: PILL_H,
+            r: PILL_R,
+            opacity: 1.0,
+        }
+    }
+
+    /// A shape in screen px (for the cursor), from the window's client origin.
+    fn on_screen(&self, s: Shape, window: &Window) -> Option<RECT> {
+        let c = self.placed?;
+        let k = window.scale_factor();
+        Some(RECT {
+            left: c.left + (s.x * k).round() as i32,
+            top: c.top + (s.y * k).round() as i32,
+            right: c.left + ((s.x + s.w) * k).round() as i32,
+            bottom: c.top + ((s.y + s.h) * k).round() as i32,
+        })
+    }
+
+    /// The cursor is on the pill or an open menu.
+    fn cursor_on_shapes(&self, cursor: POINT, window: &Window) -> bool {
+        let pill = (self.slide.target() == 0.0).then(|| Self::pill(window));
+        pill.into_iter()
+            .chain(self.menus.iter().filter(|m| !m.closing()).map(|m| m.shape))
+            .filter_map(|s| self.on_screen(s, window))
+            .any(|r| win::contains(r, cursor))
+    }
+
     /// The glass window on the dock's client area, and the glass target.
-    /// Checked on every tick: a no-op unless the dock window moved (screen,
-    /// DPI or work area change).
+    /// Checked on every tick: a no-op unless the dock window moved.
     fn place_glass(&mut self, window: &Window) {
         let Some(client) = win::client_rect(self.ui) else {
             return;
@@ -183,6 +246,7 @@ impl Dock {
             return;
         }
         self.placed = Some(client);
+        self.region.clear(); // re-applied with the new place
         if let Some(g) = &self.glass {
             g.place(client);
         }
@@ -197,10 +261,101 @@ impl Dock {
         }));
     }
 
+    /// Both windows take clicks (and show) only on the pill and the menus,
+    /// with room for shadows. The pill's part reaches down to the window's
+    /// bottom: it slides through there.
+    fn update_region(&mut self, window: &Window, now: Instant) {
+        let k = window.scale_factor();
+        let m = REGION_MARGIN;
+        let px = |v: f32| (v * k).round() as i32;
+        let mut parts: Vec<(RECT, i32)> = Vec::new();
+        let away = self.slide.target() != 0.0 && self.slide.done(now);
+        if !away {
+            let p = Self::pill(window);
+            let (_, h) = Self::area(window);
+            parts.push((
+                RECT {
+                    left: px(p.x - m),
+                    top: px(p.y - m),
+                    right: px(p.x + p.w + m),
+                    bottom: px(h),
+                },
+                px(p.r + m),
+            ));
+        }
+        for menu in &self.menus {
+            let s = menu.shape;
+            let below = menu.grow.nudge.max(0.0);
+            parts.push((
+                RECT {
+                    left: px(s.x - m),
+                    top: px(s.y - m - (-menu.grow.nudge).max(0.0)),
+                    right: px(s.x + s.w + m),
+                    bottom: px(s.y + s.h + m + below),
+                },
+                px(s.r + m),
+            ));
+        }
+        if parts == self.region {
+            return;
+        }
+        self.region = parts.clone();
+        // The dock window's region is in window coordinates: its client area
+        // may start inside it.
+        let (dx, dy) = match (win::window_rect(self.ui), self.placed) {
+            (Some(w), Some(c)) => (c.left - w.left, c.top - w.top),
+            _ => (0, 0),
+        };
+        let shifted: Vec<(RECT, i32)> = parts
+            .iter()
+            .map(|(r, rad)| {
+                (
+                    RECT {
+                        left: r.left + dx,
+                        top: r.top + dy,
+                        right: r.right + dx,
+                        bottom: r.bottom + dy,
+                    },
+                    *rad,
+                )
+            })
+            .collect();
+        win::set_region(self.ui, win::region(&shifted));
+        if let Some(g) = &self.glass {
+            g.set_region(win::region(&parts));
+        }
+    }
+
+    // ------------------------------------------------------------ state
+
     fn show_glass(&self, on: bool) {
         if let Some(g) = &self.glass {
             g.show(on);
         }
+    }
+
+    fn show_windows(&mut self, window: &mut Window) {
+        if !self.hidden {
+            return;
+        }
+        // The last frames of both windows were drawn with nothing on screen.
+        self.hidden = false;
+        self.show_glass(true);
+        unsafe {
+            let _ = ShowWindow(self.ui, SW_SHOWNOACTIVATE);
+        }
+        self.placed = None; // the target was cleared on hide
+        self.place_glass(window);
+        window.refresh();
+    }
+
+    fn hide_windows(&mut self) {
+        self.hidden = true;
+        glass::set_target(None);
+        unsafe {
+            let _ = ShowWindow(self.ui, SW_HIDE);
+        }
+        self.show_glass(false);
     }
 
     fn slide_to(&mut self, to: f32, window: &mut Window, cx: &mut Context<Self>) {
@@ -218,56 +373,117 @@ impl Dock {
         cx.notify();
     }
 
+    fn open_menu(&self) -> Option<Kind> {
+        self.menus.iter().find(|m| !m.closing()).map(|m| m.kind)
+    }
+
+    /// Opens `kind` (closing the one open), or closes it if it is the one
+    /// open. A popover still closing opens again from where it is; the
+    /// right-click menu always opens anew, where the cursor is.
+    fn toggle_menu(
+        &mut self,
+        kind: Kind,
+        anchor: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let now = Instant::now();
+        let again = kind != Kind::Context && self.open_menu() == Some(kind);
+        for m in &mut self.menus {
+            m.close(now);
+        }
+        if !again {
+            self.show_windows(window);
+            self.front = unsafe { GetForegroundWindow() }.0 as isize;
+            match self
+                .menus
+                .iter_mut()
+                .find(|m| m.kind == kind && kind != Kind::Context)
+            {
+                Some(m) => m.reopen(now),
+                None => {
+                    let pill_top = Self::pill(window).y;
+                    self.menus
+                        .push(Menu::open(kind, anchor, Self::area(window), pill_top, now));
+                }
+            }
+        }
+        self.update_region(window, now);
+        window.request_animation_frame();
+        cx.notify();
+    }
+
+    pub fn close_menus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if self.menus.iter().all(Menu::closing) {
+            return;
+        }
+        for m in &mut self.menus {
+            m.close(now);
+        }
+        window.request_animation_frame();
+        cx.notify();
+    }
+
+    fn anchor(&self, item: Item) -> f32 {
+        self.anchors.borrow()[item as usize]
+    }
+
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
         if self.glass_failed.load(Ordering::SeqCst) && self.glass.is_some() {
-            self.glass = None; // drops (destroys) the glass window
+            self.glass = None; // gives the dock window back, destroys the glass window
             cx.notify();
+        }
+        if LAUNCHER_HOTKEY.swap(false, Ordering::SeqCst) {
+            let (w, _) = Self::area(window);
+            self.toggle_menu(Kind::Launcher, w / 2.0, window, cx);
         }
         if !self.hidden {
             self.place_glass(window);
         }
+        let Some(cursor) = win::cursor() else {
+            return;
+        };
+        let on_shapes = self.cursor_on_shapes(cursor, window);
+
+        // Menus: a click elsewhere, or another app in front, closes them.
+        if self.open_menu().is_some() {
+            let front = unsafe { GetForegroundWindow() }.0 as isize;
+            if (win::mouse_button_down() && !on_shapes) || front != self.front {
+                self.close_menus(window, cx);
+            }
+            self.last_over = now;
+        }
+        self.update_region(window, now);
+
         if !self.peek {
             return;
         }
-        let (Some(cursor), Some(rect)) = (win::cursor(), win::window_rect(self.ui)) else {
-            return;
-        };
-        let now = Instant::now();
+        let pill = self.on_screen(Self::pill(window), window);
         if self.slide.target() == 0.0 {
             // Up, or coming up.
-            if win::contains(rect, cursor) {
+            if on_shapes {
                 self.last_over = now;
-            } else if now - self.last_over > LINGER {
+            } else if self.menus.is_empty() && now - self.last_over > LINGER {
                 self.slide_to(AWAY, window, cx);
             }
             return;
         }
         // Away, or going away. The edge: the bottom pixels of the work area
-        // (and the taskbar under it, if any), across the dock's width.
-        let bottom = win::monitor_at(cursor.x, cursor.y).map_or(rect.bottom, |m| m.work.bottom);
-        let at_edge = cursor.y >= bottom - 2 && cursor.x >= rect.left && cursor.x < rect.right;
+        // (and the taskbar under it, if any), across the pill's width.
+        let Some(pill) = pill else {
+            return;
+        };
+        let bottom = win::monitor_at(cursor.x, cursor.y).map_or(pill.bottom, |m| m.work.bottom);
+        let at_edge = cursor.y >= bottom - 2 && cursor.x >= pill.left && cursor.x < pill.right;
         if at_edge {
-            if self.hidden {
-                // The last frames of both windows were drawn with the pill away:
-                // showing them first shows nothing, then the slide brings it in.
-                self.hidden = false;
-                self.show_glass(true);
-                unsafe {
-                    let _ = ShowWindow(self.ui, SW_SHOWNOACTIVATE);
-                }
-                self.placed = None; // the target was cleared on hide
-                self.place_glass(window);
-                window.refresh();
-            }
+            self.show_windows(window);
             self.last_over = now;
             self.slide_to(0.0, window, cx);
-        } else if !self.hidden && self.slide.done(now) {
-            self.hidden = true;
-            glass::set_target(None);
-            unsafe {
-                let _ = ShowWindow(self.ui, SW_HIDE);
-            }
-            self.show_glass(false);
+            self.update_region(window, now);
+        } else if !self.hidden && self.slide.done(now) && self.menus.is_empty() {
+            self.hide_windows();
         }
     }
 }
@@ -298,91 +514,196 @@ fn prepare_ui_window(ui: HWND) {
     }
 }
 
+/// A round dock button with a Segoe MDL2 glyph, reporting its centre x.
+fn button(
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+    item: Item,
+    anchors: std::rc::Rc<std::cell::RefCell<[f32; 3]>>,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .relative()
+        .size(px(40.0))
+        .rounded(px(12.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .hover(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.12)))
+        .child(anchor_probe(item, anchors))
+        .child(
+            div()
+                .font_family("Segoe MDL2 Assets")
+                .text_size(px(16.0))
+                .text_color(hsla(0.0, 0.0, 1.0, 0.9))
+                .child(glyph),
+        )
+}
+
+/// Records the centre x of its parent (absolute, full size) at layout time.
+fn anchor_probe(
+    item: Item,
+    anchors: std::rc::Rc<std::cell::RefCell<[f32; 3]>>,
+) -> impl IntoElement {
+    gpui::canvas(
+        move |b: Bounds<gpui::Pixels>, _, _| {
+            anchors.borrow_mut()[item as usize] = f32::from(b.origin.x + b.size.width / 2.0);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 impl Render for Dock {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        // Evaluated for the vblank this frame will be shown at, like the glass.
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Everything is evaluated for the vblank this frame will be shown at,
+        // as the glass does.
         let at = clock::next_vblank();
+        self.menus.retain(|m| !m.grow.closed(at));
         let dy = self.slide.at(at);
-        if !self.slide.done(at) {
+        let animating = !self.slide.done(at) || self.menus.iter().any(|m| !m.grow.done(at));
+        if animating {
             window.request_animation_frame();
         }
+        self.update_region(window, Instant::now());
         let glass = self.glass.is_some();
+        let pill = Self::pill(window);
 
-        div().size_full().relative().child(
-            // The pill's box: no border, so its bounds are the pill's outer edge.
-            div()
-                .absolute()
-                .left(px(MARGIN))
-                .top(px(MARGIN + dy))
-                .w(px(PILL_W))
-                .h(px(PILL_H))
-                .child(
-                    // Reports the pill to the glass, at rest (the glass adds the slide).
-                    canvas(
-                        move |bounds: Bounds<Pixels>, window, _| {
-                            native::set_surfaces(
-                                vec![native::Surface {
-                                    x: f32::from(bounds.origin.x),
-                                    y: f32::from(bounds.origin.y) - dy,
-                                    w: f32::from(bounds.size.width),
-                                    h: f32::from(bounds.size.height),
-                                    r: PILL_R,
-                                    opacity: 1.0,
-                                }],
-                                window.scale_factor(),
-                            );
-                        },
-                        |_, _, _, _| {},
-                    )
+        // The glass gets every shape with its motion (a no-op if unchanged).
+        let mut surfaces = vec![native::Surface {
+            shape: pill,
+            grow: None,
+            slides: true,
+        }];
+        surfaces.extend(self.menus.iter().map(Menu::surface));
+        native::set_surfaces(surfaces, window.scale_factor());
+
+        let t = t();
+        let anchors = self.anchors.clone();
+        let menus: Vec<_> = self
+            .menus
+            .iter()
+            .enumerate()
+            .map(|(i, m)| m.render(i, at, glass, cx))
+            .collect();
+
+        div()
+            .size_full()
+            .relative()
+            .child(
+                div()
+                    .id("dock")
+                    .role(Role::Toolbar)
+                    .aria_label("Glint")
                     .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-                .child(
-                    div()
-                        .id("dock")
-                        .role(Role::Toolbar)
-                        .aria_label("Glint")
-                        .size_full()
-                        .rounded(px(PILL_R))
-                        // Tint over the glass (tokens.ts, dark Clear), or an
-                        // opaque-looking pane when there is no glass.
-                        .bg(if glass {
-                            hsla(0.0, 0.0, 0.0, 0.10)
-                        } else {
-                            hsla(240.0 / 360.0, 0.08, 0.05, 0.82)
-                        })
-                        .border_1()
-                        .border_color(hsla(0.0, 0.0, 1.0, 0.18))
-                        .shadow(vec![BoxShadow {
-                            color: hsla(0.0, 0.0, 0.0, 0.22),
-                            offset: point(px(0.0), px(4.0)),
-                            blur_radius: px(12.0),
-                            spread_radius: px(0.0),
-                            inset: false,
-                        }])
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .px(px(18.0))
-                        .font_family("Segoe UI")
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(div().size(px(8.0)).rounded_full().bg(gpui::rgb(0x6ee7b7)))
-                                .child(
-                                    div()
-                                        .text_size(px(13.0))
-                                        .text_color(hsla(0.0, 0.0, 1.0, 0.86))
-                                        .child("Glint R&D"),
-                                ),
+                    .left(px(pill.x))
+                    .top(px(pill.y + dy))
+                    .w(px(pill.w))
+                    .h(px(pill.h))
+                    .rounded(px(PILL_R))
+                    // Tint over the glass (tokens.ts, dark Clear), or an
+                    // opaque-looking pane when there is no glass.
+                    .bg(if glass {
+                        hsla(0.0, 0.0, 0.0, 0.10)
+                    } else {
+                        menus::tint(false)
+                    })
+                    .border_1()
+                    .border_color(hsla(0.0, 0.0, 1.0, 0.18))
+                    .shadow(vec![BoxShadow {
+                        color: hsla(0.0, 0.0, 0.0, 0.22),
+                        offset: point(px(0.0), px(4.0)),
+                        blur_radius: px(12.0),
+                        spread_radius: px(0.0),
+                        inset: false,
+                    }])
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .px(px(8.0))
+                    .font_family("Segoe UI")
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|dock, e: &gpui::MouseDownEvent, window, cx| {
+                            dock.toggle_menu(Kind::Context, f32::from(e.position.x), window, cx);
+                        }),
+                    )
+                    .on_click(cx.listener(|dock, _, window, cx| dock.close_menus(window, cx)))
+                    .child(
+                        button(
+                            "launcher",
+                            "\u{E721}",
+                            t.launcher,
+                            Item::Launcher,
+                            anchors.clone(),
                         )
-                        .child(self.clock.clone()),
-                ),
-        )
+                        .on_click(cx.listener(|dock, _, window, cx| {
+                            cx.stop_propagation();
+                            let (w, _) = Self::area(window);
+                            dock.toggle_menu(Kind::Launcher, w / 2.0, window, cx);
+                        })),
+                    )
+                    .child(
+                        button(
+                            "tray",
+                            "\u{E70E}",
+                            t.system_tray,
+                            Item::Tray,
+                            anchors.clone(),
+                        )
+                        .on_click(cx.listener(|dock, _, window, cx| {
+                            cx.stop_propagation();
+                            let x = dock.anchor(Item::Tray);
+                            dock.toggle_menu(Kind::Tray, x, window, cx);
+                        })),
+                    )
+                    .child(
+                        div()
+                            .w(px(1.0))
+                            .h(px(24.0))
+                            .mx(px(4.0))
+                            .bg(hsla(0.0, 0.0, 1.0, 0.18)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(div().size(px(8.0)).rounded_full().bg(gpui::rgb(0x6ee7b7)))
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .text_color(hsla(0.0, 0.0, 1.0, 0.86))
+                                    .child("Glint R&D"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("clock-item")
+                            .relative()
+                            .h(px(44.0))
+                            .px(px(10.0))
+                            .rounded(px(12.0))
+                            .flex()
+                            .items_center()
+                            .hover(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.12)))
+                            .child(anchor_probe(Item::Clock, anchors))
+                            .child(self.clock.clone())
+                            .on_click(cx.listener(|dock, _, window, cx| {
+                                cx.stop_propagation();
+                                let x = dock.anchor(Item::Clock);
+                                dock.toggle_menu(Kind::Clock, x, window, cx);
+                            })),
+                    ),
+            )
+            .children(menus)
     }
 }
 

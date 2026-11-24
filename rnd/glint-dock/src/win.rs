@@ -80,3 +80,38 @@ pub fn cursor() -> Option<POINT> {
 pub fn contains(r: RECT, p: POINT) -> bool {
     p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
 }
+
+/// Rounded rectangles in window coordinates (physical px), joined.
+pub fn region(parts: &[(RECT, i32)]) -> windows::Win32::Graphics::Gdi::HRGN {
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_OR,
+    };
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        for (r, radius) in parts {
+            let d = radius * 2;
+            let part = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, d, d);
+            CombineRgn(Some(region), Some(region), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        region
+    }
+}
+
+/// Sets a window's region (the system owns it once set; freed here on failure).
+pub fn set_region(hwnd: HWND, region: windows::Win32::Graphics::Gdi::HRGN) {
+    use windows::Win32::Graphics::Gdi::{DeleteObject, SetWindowRgn};
+    unsafe {
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+        }
+    }
+}
+
+/// A mouse button (left or right) is down right now.
+pub fn mouse_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    unsafe {
+        GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0
+    }
+}

@@ -10,7 +10,11 @@
 
 mod clock;
 mod look;
+#[cfg(windows)]
+mod menus;
 mod slide;
+#[cfg(windows)]
+mod strings;
 
 #[cfg(windows)]
 mod dock;

@@ -3,7 +3,8 @@
 The Glint dock **without Tauri and without WebView2**: the UI is drawn by
 [GPUI](https://gpui.rs) (Zed's GPU UI framework), the Clear Glass by the
 Tauri app's native renderer, moved into a window of its own. A test, not the
-app: one pill at the bottom of the screen with a clock widget in it.
+app: one pill at the bottom of the screen with a clock widget in it, and the
+dock's menus as empty shells.
 
 ## Run it (Windows)
 
@@ -24,7 +25,18 @@ What to look at:
   push the cursor against the bottom edge under it to bring it back. The glass
   must move with the pill, frame for frame, both ways;
 - the glass refracts the windows under the dock, not the dock itself;
-- the dock never takes the focus from the app in use.
+- the dock never takes the focus from the app in use;
+- the menus (content not ported yet, a title and a placeholder line):
+  - right-click on the pill: the dock menu (Quit works, the rest logs
+    "not in the R&D dock yet");
+  - the magnifier button or **Alt+Space**: the launcher;
+  - the chevron button: the system tray popover;
+  - the clock: its panel.
+
+  Popovers grow out of what opened them and shrink back into it, with the
+  glass following frame for frame. A click outside (any app), another app
+  coming to the front, or a second click on the same item closes them.
+- clicks around the pill and menus reach the apps behind.
 
 Switches (environment variables):
 
@@ -60,8 +72,16 @@ Switches (environment variables):
   and both evaluate it for the next vblank (`DwmGetCompositionTimingInfo`), with
   one frame in flight at most on the glass side. Two swap chains, presented
   apart, showing the same instant. See `src/slide.rs`, `src/clock.rs`.
-- **Surfaces from the layout.** A `canvas` in the pill reads its bounds every
-  frame and gives them to the glass: no page, no IPC.
+- **One window over the screen, clipped.** The dock window covers the work
+  area so menus can open anywhere (the launcher sits a fifth down the
+  screen). A window region limits both windows to the pill and the open
+  menus (plus room for shadows), as the Tauri dock does: elsewhere, clicks go
+  to the apps behind.
+- **Shapes and their motion, once.** Every shape (pill, menu, panel) is a
+  rounded rectangle plus how it moves: the pill's `Slide`, a menu's `Grow`
+  (from 35 % at its anchor, 10 px lower, with a spring-like overshoot, as
+  DockPopover.tsx). The dock hands them to the glass in-process, and both
+  evaluate them for the same vblank. See `src/slide.rs`, `src/menus.rs`.
 - **Capture.** The Tauri app's backends, unchanged (`wgc.rs`, `composite.rs`,
   `gdi.rs`): the desktop window plus each window under the dock, stacked on
   the GPU. Windows of this process are skipped, so neither window is ever in
@@ -93,12 +113,15 @@ to Narrator through AccessKit.
 
 ## Tests
 
-`cargo test` (any OS): the slide curves, the vblank arithmetic and the
-displacement profile, checked against `src/glass/liquid.ts`. On Windows it
+`cargo test` (any OS): the slide and grow curves, the vblank arithmetic and
+the displacement profile, checked against `src/glass/liquid.ts`. On Windows it
 also compiles both HLSL shaders and checks the uniform layout.
 
 ## Not done here
 
-Everything else the Tauri dock does: apps, the taskbar takeover, the app
-bar, dodging windows, panels, settings, other widgets, multiple screens. The
+Everything else the Tauri dock does: what is inside the menus (search, tray
+icons, panels' figures, the menu's actions but Quit), apps, the taskbar
+takeover, the app bar, dodging windows, settings, other widgets, multiple
+screens. Menus do not take the keyboard yet (the dock never takes the focus,
+so no typing in the launcher and no Escape). The
 Tauri app in `src-tauri/` is untouched.

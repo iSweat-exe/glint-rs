@@ -5,7 +5,8 @@
 //! its IPC commands and the WebGPU fallback are gone; what the page used to
 //! send now comes straight from the dock, in-process:
 //! - `set_target`: where the dock window is (screen px), or `None` while hidden;
-//! - `native::set_surfaces` / `native::set_look` / `native::set_slide`: the scene.
+//! - `native::set_surfaces` / `native::set_look` / `native::set_slide`: the scene
+//!   (the pill, open menus and panels, each with its motion).
 //!
 //! Capture backends are the Tauri app's, unchanged (`composite`: the desktop
 //! window plus each window under the dock, stacked on the GPU; `GLINT_GLASS`
@@ -101,18 +102,27 @@ fn target() -> Option<Target> {
     *TARGET.lock()
 }
 
-/// Extra pixels captured around the window (logical px), for refraction and blur.
+/// Extra pixels captured around the surfaces (logical px), for refraction and blur.
 const MARGIN: f64 = 18.0;
 
-/// The whole client area plus the margin, on its monitor: surfaces can be
-/// anywhere in the window (and slide through it), all have a backdrop.
-fn capture_rect(t: &Target) -> RECT {
-    let m = (MARGIN * t.scale).round() as i32;
+/// What the glass needs under it: the surfaces at rest plus the margin (down
+/// to the window's bottom for those that slide away), on the monitor. The
+/// dock window covers the screen; only this part is captured.
+fn capture_rect(t: &Target, surfaces: (f32, f32, f32, f32), slides: bool, dpr: f32) -> RECT {
+    let (l, top, r, b) = surfaces;
+    let k = dpr as f64;
+    let m = (MARGIN * k).round() as i32;
+    let px = |v: f32| (v as f64 * k).round() as i32;
+    let bottom = if slides {
+        t.client.bottom
+    } else {
+        t.client.top + px(b)
+    };
     RECT {
-        left: (t.client.left - m).max(t.monitor.left),
-        top: (t.client.top - m).max(t.monitor.top),
-        right: (t.client.right + m).min(t.monitor.right),
-        bottom: (t.client.bottom + m).min(t.monitor.bottom),
+        left: (t.client.left + px(l) - m).max(t.monitor.left),
+        top: (t.client.top + px(top) - m).max(t.monitor.top),
+        right: (t.client.left + px(r) + m).min(t.monitor.right),
+        bottom: (bottom + m).min(t.monitor.bottom),
     }
 }
 
@@ -331,7 +341,16 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
         let Some(backend) = backend.as_mut() else {
             continue;
         };
-        let r = capture_rect(&target);
+        let Some((surfaces, slides, dpr)) = native::bounds() else {
+            // Nothing to draw yet (or any more): nothing to capture.
+            if visible {
+                renderer.hide();
+                visible = false;
+            }
+            wait_for_poke(woke, IDLE_CHECK);
+            continue;
+        };
+        let r = capture_rect(&target, surfaces, slides, dpr);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         let mut changed = false;
         let frame = (w, h, r.left - target.client.left, r.top - target.client.top);
@@ -405,24 +424,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn capture_covers_the_window_and_margin_within_the_monitor() {
+    fn capture_covers_the_surfaces_and_margin_within_the_monitor() {
         let t = Target {
             client: RECT {
-                left: 100,
-                top: 900,
-                right: 500,
+                left: 0,
+                top: 0,
+                right: 1920,
                 bottom: 1040,
             },
             monitor: RECT {
                 left: 0,
                 top: 0,
                 right: 1920,
-                bottom: 1040,
+                bottom: 1080,
             },
             scale: 1.5,
         };
-        let r = capture_rect(&t);
-        assert_eq!((r.left, r.top, r.right, r.bottom), (73, 873, 527, 1040));
+        // A popover 100..300 x 400..600 (logical), at 1.5: 150..450 x 600..900, +27.
+        let r = capture_rect(&t, (100.0, 400.0, 300.0, 600.0), false, 1.5);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (123, 573, 477, 927));
+        // A sliding pill: down to the window's bottom (+ margin, within the monitor).
+        let r = capture_rect(&t, (100.0, 600.0, 300.0, 650.0), true, 1.5);
+        assert_eq!(r.bottom, 1067);
     }
 
     #[test]

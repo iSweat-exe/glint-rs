@@ -18,11 +18,18 @@
 //!   for the same vblank (`slide.rs`).
 //!
 //! The window never takes the mouse or the focus (`HTTRANSPARENT`,
-//! `MA_NOACTIVATE`, `WS_EX_NOACTIVATE`): it is always fully under the dock
-//! window anyway.
+//! `MA_NOACTIVATE`, `WS_EX_NOACTIVATE`), and both windows share one window
+//! region (the dock's shapes): elsewhere, clicks reach the apps behind.
+//!
+//! It also receives the launcher's hotkey (Alt+Space), being a plain Win32
+//! window on the dock's thread.
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_ALT, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_SPACE,
+};
+use windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_HWNDPARENT, HTTRANSPARENT, MA_NOACTIVATE,
     RegisterClassExW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW,
@@ -31,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 pub struct GlassWindow {
     hwnd: HWND,
     /// The window `own` made ours: given back before this one is destroyed,
@@ -38,8 +47,17 @@ pub struct GlassWindow {
     owned: std::cell::Cell<HWND>,
 }
 
+/// Alt+Space was pressed (the launcher's hotkey, as in the Tauri app);
+/// the dock takes it on its next tick.
+pub static LAUNCHER_HOTKEY: AtomicBool = AtomicBool::new(false);
+const HOTKEY_LAUNCHER: i32 = 1;
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_HOTKEY if wp.0 as i32 == HOTKEY_LAUNCHER => {
+            LAUNCHER_HOTKEY.store(true, Ordering::SeqCst);
+            LRESULT(0)
+        }
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
@@ -116,6 +134,26 @@ impl GlassWindow {
         }
     }
 
+    /// Alt+Space anywhere: `LAUNCHER_HOTKEY`. False if another app holds it.
+    pub fn register_launcher_hotkey(&self) -> bool {
+        unsafe {
+            RegisterHotKey(
+                Some(self.hwnd),
+                HOTKEY_LAUNCHER,
+                MOD_ALT | MOD_NOREPEAT,
+                VK_SPACE.0 as u32,
+            )
+        }
+        .is_ok()
+    }
+
+    /// Clips the window to `region` (window coordinates, physical px): the
+    /// same shapes as the dock window's, so the glass window never takes a
+    /// click outside them either. The system owns the region afterwards.
+    pub fn set_region(&self, region: windows::Win32::Graphics::Gdi::HRGN) {
+        crate::win::set_region(self.hwnd, region);
+    }
+
     pub fn show(&self, on: bool) {
         unsafe {
             let _ = ShowWindow(self.hwnd, if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
@@ -126,6 +164,7 @@ impl GlassWindow {
 impl Drop for GlassWindow {
     fn drop(&mut self) {
         unsafe {
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_LAUNCHER);
             let ui = self.owned.take();
             if !ui.0.is_null() {
                 SetWindowLongPtrW(ui, GWLP_HWNDPARENT, 0);

@@ -128,6 +128,83 @@ impl Slide {
     }
 }
 
+// ---------------------------------------------------------------- shapes
+
+/// A rounded rectangle the dock draws (pill, menu, panel): logical px of
+/// the dock window, with its opacity. The glass draws one surface per shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// Corner radius.
+    pub r: f32,
+    pub opacity: f32,
+}
+
+/// Opens with a spring-like overshoot (the Tauri popovers' `springPanel`).
+pub const OPEN: Curve = Curve(0.3, 1.25, 0.5, 1.0);
+pub const OPEN_TIME: Duration = Duration::from_millis(340);
+/// Closes into its anchor, ease-in.
+pub const CLOSE: Curve = Curve(0.4, 0.0, 0.9, 0.6);
+pub const CLOSE_TIME: Duration = Duration::from_millis(220);
+/// The right-click menu appears at once and fades out (macOS menus).
+pub const MENU_IN: Duration = Duration::from_millis(60);
+pub const MENU_OUT: Duration = Duration::from_millis(200);
+pub const LINEAR: Curve = Curve(0.0, 0.0, 1.0, 1.0);
+
+/// How a shape opens and closes: `progress` goes 0 -> 1 (open) and back to
+/// 0 (closed). At 0 the shape is `from_scale` of its size around `origin`,
+/// `nudge` px lower, and transparent. Like `Slide`, it is handed to the glass
+/// once, and both sides evaluate it for the same vblank.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grow {
+    pub progress: Slide,
+    /// The point it grows from (the anchor's edge), logical px.
+    pub origin: (f32, f32),
+    pub from_scale: f32,
+    pub nudge: f32,
+}
+
+impl Grow {
+    /// A fade in place (the right-click menu).
+    pub fn fade(progress: Slide) -> Self {
+        Self {
+            progress,
+            origin: (0.0, 0.0),
+            from_scale: 1.0,
+            nudge: 0.0,
+        }
+    }
+
+    /// `shape` as it is at time `t`.
+    pub fn apply(&self, shape: Shape, t: Instant) -> Shape {
+        let p = self.progress.at(t);
+        let k = self.from_scale + (1.0 - self.from_scale) * p;
+        let (ox, oy) = self.origin;
+        Shape {
+            x: ox + (shape.x - ox) * k,
+            y: oy + (shape.y - oy) * k + self.nudge * (1.0 - p),
+            w: shape.w * k,
+            h: shape.h * k,
+            r: shape.r * k,
+            // Opacity arrives early (popovers fade in fast) and stays in 0..1
+            // through the overshoot.
+            opacity: shape.opacity * (p * 1.6).clamp(0.0, 1.0),
+        }
+    }
+
+    pub fn done(&self, t: Instant) -> bool {
+        self.progress.done(t)
+    }
+
+    /// Closed (or closing and done): the shape can go.
+    pub fn closed(&self, t: Instant) -> bool {
+        self.progress.target() == 0.0 && self.progress.done(t)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +267,65 @@ mod tests {
         let s = Slide::still(12.0);
         assert!(s.done(Instant::now()));
         assert_eq!(s.at(Instant::now()), 12.0);
+    }
+
+    fn shape() -> Shape {
+        Shape {
+            x: 100.0,
+            y: 200.0,
+            w: 300.0,
+            h: 100.0,
+            r: 20.0,
+            opacity: 1.0,
+        }
+    }
+
+    #[test]
+    fn grow_starts_small_at_its_origin_and_ends_as_the_shape() {
+        let t0 = Instant::now();
+        let g = Grow {
+            progress: Slide::new(0.0, 1.0, t0, OPEN_TIME, OPEN),
+            origin: (250.0, 300.0),
+            from_scale: 0.5,
+            nudge: 10.0,
+        };
+        let s0 = g.apply(shape(), t0);
+        assert_eq!(
+            (s0.x, s0.y, s0.w, s0.h, s0.r),
+            (175.0, 260.0, 150.0, 50.0, 10.0)
+        );
+        assert_eq!(s0.opacity, 0.0);
+        let s1 = g.apply(shape(), t0 + OPEN_TIME);
+        assert_eq!(s1, shape());
+        assert!(g.done(t0 + OPEN_TIME) && !g.closed(t0 + OPEN_TIME));
+    }
+
+    #[test]
+    fn grow_overshoots_but_opacity_stays_in_range() {
+        let t0 = Instant::now();
+        let g = Grow {
+            progress: Slide::new(0.0, 1.0, t0, OPEN_TIME, OPEN),
+            origin: (250.0, 300.0),
+            from_scale: 0.35,
+            nudge: 10.0,
+        };
+        let peak = (1..100)
+            .map(|i| g.apply(shape(), t0 + OPEN_TIME * i / 100).w)
+            .fold(0.0, f32::max);
+        assert!(peak > 300.0, "the open curve overshoots");
+        for i in 0..=100 {
+            let o = g.apply(shape(), t0 + OPEN_TIME * i / 100).opacity;
+            assert!((0.0..=1.0).contains(&o));
+        }
+    }
+
+    #[test]
+    fn fade_keeps_the_shape_and_closes() {
+        let t0 = Instant::now();
+        let g = Grow::fade(Slide::new(1.0, 0.0, t0, MENU_OUT, LINEAR));
+        let mid = g.apply(shape(), t0 + MENU_OUT / 2);
+        assert_eq!((mid.x, mid.y, mid.w, mid.h), (100.0, 200.0, 300.0, 100.0));
+        assert!(mid.opacity > 0.0 && mid.opacity <= 1.0);
+        assert!(g.closed(t0 + MENU_OUT));
     }
 }
