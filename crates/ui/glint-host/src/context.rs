@@ -6,6 +6,7 @@
 
 use std::rc::Rc;
 
+use glint_settings::PinnedApp;
 use glint_ui::Theme;
 use gpui::{App, AppContext as _, Context, Entity, Render, Window};
 
@@ -18,6 +19,16 @@ pub trait DockHost {
     fn open(&self, kind: MenuKind, window: &mut Window, cx: &mut App);
     /// Closes every menu (a choice was made).
     fn close_menus(&self, cx: &mut App);
+    /// Enters or leaves the edit mode.
+    fn edit(&self, cx: &mut App);
+}
+
+/// What is dragged from the gallery to the dock.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dragged {
+    /// A widget: its slot's id.
+    Slot(String),
+    App(PinnedApp),
 }
 
 /// What every view gets: the dock, the settings, and whether the glass is on

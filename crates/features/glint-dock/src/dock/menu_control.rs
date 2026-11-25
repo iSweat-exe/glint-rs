@@ -6,11 +6,14 @@
 
 use std::rc::Rc;
 
+use crate::folder::{self, FolderView};
+use crate::preview::{self, Previews};
+
 use super::*;
 
 impl Dock {
     /// Opens `kind` (or closes it if it is open): over the item that opens
-    /// it (the tray, the clock's panel), else above the dock's middle.
+    /// it (the tray, a widget), else over the dock's middle.
     pub fn open(&mut self, kind: MenuKind, window: &mut Window, cx: &mut Context<Self>) {
         let anchor = match kind {
             MenuKind::Tray => self.anchor(Item::Tray),
@@ -29,13 +32,17 @@ impl Dock {
         self.toggle_menu(kind, anchor, window, cx);
     }
 
-    /// What a menu shows (none for the right-click menu).
-    pub(super) fn view(&self, kind: MenuKind, cx: &mut Context<Self>) -> Option<gpui::AnyView> {
-        let ctx = Ctx {
+    pub(super) fn ctx(&self, cx: &mut Context<Self>) -> Ctx {
+        Ctx {
             host: Rc::new(Host(cx.entity().downgrade())),
             settings: self.settings.clone(),
             glass: self.glass.is_some(),
-        };
+        }
+    }
+
+    /// What a menu shows (none for the right-click menu).
+    fn view(&self, kind: MenuKind, cx: &mut Context<Self>) -> Option<gpui::AnyView> {
+        let ctx = self.ctx(cx);
         Some(match kind {
             MenuKind::Context => return None,
             MenuKind::Launcher => glint_host::view(&ctx, cx, glint_launcher::Launcher::new).into(),
@@ -45,7 +52,56 @@ impl Dock {
             }
             MenuKind::Gallery => glint_host::view(&ctx, cx, glint_gallery::Gallery::new).into(),
             MenuKind::Panel(k) => glint_panels::panel(k, &ctx, cx),
+            MenuKind::Folder => {
+                let (id, editing, front) = (self.folder.clone(), self.editing, self.front);
+                glint_host::view(&ctx, cx, move |ctx, cx| {
+                    FolderView::new(ctx, id, editing, front, cx)
+                })
+                .into()
+            }
+            MenuKind::Preview => {
+                let (windows, ui, thumbs) = (
+                    self.previewed.clone(),
+                    self.ui.0 as isize,
+                    self.thumbs.clone(),
+                );
+                glint_host::view(&ctx, cx, move |ctx, _| {
+                    Previews::new(ctx, windows, ui, thumbs)
+                })
+                .into()
+            }
         })
+    }
+
+    /// The size of what a menu shows, when it depends on it.
+    fn content_size(&self, kind: MenuKind, cx: &App) -> (f32, f32) {
+        match kind {
+            MenuKind::Folder => self
+                .settings
+                .read(cx)
+                .v
+                .folder(&self.folder)
+                .map_or((0.0, 0.0), folder::size),
+            MenuKind::Preview => preview::size(&self.previewed),
+            MenuKind::Tray => {
+                let icons = glint_desktop::tray::items().map_or(8, |i| i.len().max(1));
+                let rows = icons.div_ceil(4).min(6) as f32;
+                (232.0, 24.0 + rows * 48.0 + (rows - 1.0) * 8.0)
+            }
+            _ => (0.0, 0.0),
+        }
+    }
+
+    /// What the right-click menu depends on.
+    pub(crate) fn menu_state(&self) -> menus::State {
+        menus::State {
+            editing: self.editing,
+            app: self.menu_app,
+            pinned: self
+                .menu_app
+                .and_then(|i| self.apps.get(i))
+                .is_some_and(|a| a.app.pinned),
+        }
     }
 
     pub(super) fn open_menu(&self) -> Option<MenuKind> {
@@ -63,33 +119,42 @@ impl Dock {
         cx: &mut Context<Self>,
     ) {
         let now = Instant::now();
-        let again = kind != MenuKind::Context && self.open_menu() == Some(kind);
+        // These always open anew, where they are asked.
+        let anew = matches!(
+            kind,
+            MenuKind::Context | MenuKind::Preview | MenuKind::Folder
+        );
+        let again = !anew && self.open_menu() == Some(kind);
         for m in &mut self.menus {
             m.close(now);
         }
+        self.thumbs.clear();
         if !again {
             self.show_windows(window);
-            self.front = win::foreground();
-            match self
-                .menus
-                .iter_mut()
-                .find(|m| m.kind == kind && kind != MenuKind::Context)
-            {
+            if !self.has_keyboard {
+                self.front = win::foreground();
+            }
+            match self.menus.iter_mut().find(|m| m.kind == kind && !anew) {
                 Some(m) => m.reopen(now),
                 None => {
-                    let pill_top = self.pill(window).y;
-                    let mut menu = Menu::open(
-                        kind,
+                    let state = self.menu_state();
+                    let size = menus::size(kind, &state, self.content_size(kind, cx));
+                    let place = menus::Place {
                         anchor,
-                        Self::area(window),
-                        pill_top,
-                        self.editing,
-                        now,
-                    );
+                        area: Self::area(window),
+                        pill: self.pill(window),
+                        top: self.top,
+                    };
+                    let mut menu = Menu::open(kind, size, place, now);
                     menu.view = self.view(kind, cx);
                     self.menus.push(menu);
                 }
             }
+            if kind.takes_keyboard() {
+                self.take_keyboard(window, cx);
+            }
+        } else {
+            self.give_keyboard_back(cx);
         }
         self.update_region(window, now);
         cx.notify();
@@ -103,6 +168,8 @@ impl Dock {
         for m in &mut self.menus {
             m.close(now);
         }
+        self.thumbs.clear();
+        self.give_keyboard_back(cx);
         cx.notify();
     }
 
@@ -139,14 +206,97 @@ impl Dock {
 
     /// The edit mode's "Insert Separator" (DockMenu.tsx): one more at the end.
     pub fn insert_separator(&mut self, cx: &mut Context<Self>) {
-        let at = self
-            .layout
-            .iter()
-            .position(|s| *s == Slot::Tray)
-            .unwrap_or(self.layout.len());
-        self.layout.insert(at, Slot::Separator);
         self.shifts.clear();
         self.close_menus(cx);
-        cx.notify();
+        self.change(cx, |d| d.add_slot(glint_settings::SEPARATOR, None));
+    }
+
+    /// Keeps an app of the bar in the dock, or takes it (or a folder) out.
+    pub fn keep(&mut self, index: usize, keep: bool, cx: &mut Context<Self>) {
+        let Some(a) = self.apps.get(index) else {
+            return;
+        };
+        let (app, id) = (bar::pinned(&a.app), a.app.path.clone());
+        self.shifts.clear();
+        self.change(cx, |d| {
+            if keep {
+                d.pin(app, None);
+            } else {
+                d.unpin(&id);
+            }
+        });
+    }
+
+    /// A click on an item of the bar (or Enter).
+    pub(super) fn press_item(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+        match item {
+            Item::App(i) => {
+                let Some(a) = self.apps.get(i).cloned() else {
+                    return;
+                };
+                if a.folder.is_some() {
+                    let same =
+                        self.open_menu() == Some(MenuKind::Folder) && self.folder == a.app.path;
+                    if same {
+                        self.close_menus(cx);
+                    } else {
+                        self.folder = a.app.path.clone();
+                        let anchor = self.anchor(item);
+                        self.toggle_menu(MenuKind::Folder, anchor, window, cx);
+                    }
+                    return;
+                }
+                if self.editing {
+                    return;
+                }
+                // The window in front before the dock had the keyboard.
+                let front = if self.has_keyboard {
+                    self.keyboard_from
+                } else {
+                    win::foreground()
+                };
+                glint_apps::activate(&a.app, Some(front));
+                self.hover_since = None;
+                // The app comes to the front: nothing to give the keyboard back to.
+                self.has_keyboard = false;
+                self.at_key = None;
+                self.close_menus(cx);
+            }
+            _ if self.editing => {}
+            Item::Wallpaper => self.open(MenuKind::Panel(PanelKind::Wallpaper), window, cx),
+            Item::Widget(w) => self.open(MenuKind::Panel(w.panel()), window, cx),
+            Item::Tray => self.open(MenuKind::Tray, window, cx),
+        }
+    }
+
+    /// Dropped from the gallery on the bar, at `x`.
+    pub(super) fn take_dragged(
+        &mut self,
+        what: &Dragged,
+        x: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut at = self.content_left(window) + self.m.pad;
+        let mut slot = 0;
+        for s in &self.layout {
+            let w = self.slot_width(*s);
+            if x < at + w / 2.0 {
+                break;
+            }
+            at += w + self.m.gap;
+            slot += 1;
+        }
+        let what = what.clone();
+        match what {
+            Dragged::Slot(id) => self.change(cx, |d| d.add_slot(&id, Some(slot))),
+            Dragged::App(app) => {
+                let place = self
+                    .apps_left()
+                    .map(|left| ((x - self.content_left(window) - left) / self.m.app_slot).round())
+                    .map(|i| i.max(0.0) as usize);
+                self.change(cx, |d| d.pin(app, place));
+            }
+        }
     }
 }

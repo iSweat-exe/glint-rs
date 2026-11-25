@@ -9,9 +9,22 @@ use super::*;
 /// AppsCluster.tsx `APPS_GRIP`.
 pub(super) const APPS_GRIP: f32 = 18.0;
 
+impl Dock {
+    /// Icons bounce (apps asking for attention).
+    fn bouncing(&self, at: Instant) -> bool {
+        self.animations
+            && self
+                .apps
+                .iter()
+                .filter_map(|a| glint_apps::wants_attention(&a.app))
+                .any(|since| at.saturating_duration_since(since) < Duration::from_millis(1400))
+    }
+}
+
 impl Render for Dock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         glint_ui::icons_frame();
+        self.drawn = Instant::now();
         // Everything is evaluated for the vblank this frame will be shown at,
         // as the glass does.
         let at = clock::next_vblank();
@@ -23,7 +36,8 @@ impl Render for Dock {
             || !self.slide.done(at)
             || self.menus.iter().any(|m| !m.grow.done(at))
             || !self.shifts.done(at)
-            || self.wiggles(cx);
+            || self.wiggles(cx)
+            || self.bouncing(at);
         if animating {
             window.request_animation_frame();
         }
@@ -43,11 +57,12 @@ impl Render for Dock {
         surfaces.extend(self.menus.iter().map(Menu::surface));
         glass::set_surfaces(surfaces, window.scale_factor());
 
+        let state = self.menu_state();
         let menus: Vec<_> = self
             .menus
             .iter()
             .enumerate()
-            .map(|(i, m)| m.render(i, at, &th, self.hovered, self.editing, cx))
+            .map(|(i, m)| m.render(i, at, &th, self.hovered, &state, cx))
             .collect();
         let slots: Vec<_> = self
             .layout
@@ -60,8 +75,8 @@ impl Render for Dock {
             div()
                 .id("add-widgets")
                 .relative()
-                .w(px(ADD_SLOT))
-                .h(px(metrics::UNIT))
+                .w(px(ADD_SLOT * self.m.k))
+                .h(px(self.m.unit))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -69,7 +84,7 @@ impl Render for Dock {
                 .cursor_pointer()
                 .child(
                     div()
-                        .size(px(40.0))
+                        .size(px(40.0 * self.m.k))
                         .rounded_full()
                         .bg(th.hover)
                         .flex()
@@ -86,6 +101,8 @@ impl Render for Dock {
         div()
             .size_full()
             .relative()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|dock, e, window, cx| dock.key(e, window, cx)))
             .child(
                 div()
                     .id("dock")
@@ -102,12 +119,13 @@ impl Render for Dock {
                     .h(px(pill.h))
                     // The theme's tint (over the glass, or an opaque-looking
                     // pane), and its stroke.
-                    .child(paint::continuous(PILL_R, th.pill, Some(th.stroke)))
+                    .child(paint::continuous(self.m.radius, th.pill, Some(th.stroke)))
                     .text_color(th.fg)
                     .flex()
                     .items_center()
-                    .gap(px(metrics::GAP))
-                    .px(px(metrics::PAD))
+                    .when(self.m.full, |d| d.justify_center())
+                    .gap(px(self.m.gap))
+                    .px(px(self.m.pad))
                     .font_family(glint_ui::FONT)
                     .on_mouse_move(cx.listener(|dock, _, window, cx| {
                         if dock.magnify_stale(window, cx) {
@@ -117,6 +135,7 @@ impl Render for Dock {
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|dock, e: &gpui::MouseDownEvent, window, cx| {
+                            dock.menu_app = None;
                             dock.toggle_menu(
                                 MenuKind::Context,
                                 f32::from(e.position.x),
@@ -126,6 +145,12 @@ impl Render for Dock {
                         }),
                     )
                     .on_click(cx.listener(|dock, _, _, cx| dock.close_menus(cx)))
+                    // Widgets and apps dragged from the gallery.
+                    .drag_over::<Dragged>(|s, _, _, _| s.opacity(0.85))
+                    .on_drop(cx.listener(|dock, what: &Dragged, window, cx| {
+                        let x = f32::from(window.mouse_position().x);
+                        dock.take_dragged(what, x, window, cx);
+                    }))
                     .children(slots)
                     .children(add),
             )

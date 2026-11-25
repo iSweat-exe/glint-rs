@@ -10,9 +10,9 @@
 //! - Shapes and their motion are the dock's own: the pill (which slides),
 //!   menus (which grow, `menus.rs`). Each render hands them to the glass,
 //!   which evaluates the same motion for the same vblank.
-//! - The dock slides away when the cursor has left it for `LINGER` and no
-//!   menu is open, and comes back when the cursor touches the bottom edge
-//!   under it. Once away, both windows are hidden.
+//! - The dock slides away while the window in front covers it, and comes back
+//!   when it does not, or when the cursor pushes the screen's edge under it.
+//!   Once away, both windows are hidden.
 //! - Menus close on a click outside them (any app), when another app comes
 //!   to the front, or when what opened them is clicked again.
 //! - `GLINT_DOCK_PEEK=0` keeps the dock up.
@@ -23,6 +23,7 @@
 mod appearance;
 mod geometry;
 mod items;
+mod keyboard;
 mod layout;
 mod magnification;
 mod menu_control;
@@ -35,38 +36,33 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use glint_desktop::shell;
+use glint_apps::AppWindow;
+use glint_desktop::shell::{self, Edge};
 use glint_geometry::motion::{RISE, RISE_TIME, SINK, SINK_TIME, Shape, Slide};
 use glint_glass as glass;
-use glint_glass::{GlassWindow, take_launcher_hotkey};
-use glint_host::{Ctx, DockHost, MenuKind, PanelKind, Settings};
+use glint_glass::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};
+use glint_host::{Ctx, DockHost, Dragged, MenuKind, PanelKind, Settings};
 use glint_platform::{self as win, HWND, POINT, RECT, frame_clock as clock};
-use glint_settings::{DockSettings, Glass};
+use glint_settings::{BarSize, DockSettings, Glass, Pin, Position};
 use glint_ui::{Theme, paint};
-use glint_widgets::{BarWidget, Clock, metrics, widget};
+use glint_widgets::metrics::Metrics;
+use glint_widgets::{BarWidget, Clock, widget};
 use gpui::{
-    App, Bounds, Context, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    Render, Role, StatefulInteractiveElement, Styled, Task, WeakEntity, Window,
+    App, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, Render, Role, StatefulInteractiveElement, Styled, Task, WeakEntity, Window,
     WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, div, prelude::*, px,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::bar::{self, Item};
+use crate::bar::{self, BarApp, Item};
 use crate::menus::{self, Menu};
+use crate::preview::Thumbs;
 use items::Anchors;
-pub(crate) use layout::sort_as;
-use layout::{ADD_SLOT, Slot, default_layout};
+use layout::{ADD_SLOT, Slot};
 use magnification::{Magnifier, lift};
 use render::APPS_GRIP;
 use reorder::{Drag, List, Shifts};
 
-/// The bar, logical px (tokens.ts: dockHeight 80, radius 26, bottomMargin 8).
-const PILL_H: f32 = metrics::HEIGHT;
-const PILL_R: f32 = metrics::RADIUS;
-/// Gap under the bar to the bottom of the work area.
-const GAP: f32 = 8.0;
-/// Offset that takes the pill (and its shadow) below the work area.
-const AWAY: f32 = PILL_H + GAP + 12.0;
 /// The taskbar is hidden and the dock placed by then, at launch.
 const SETTLED: Duration = Duration::from_millis(1500);
 /// Shadows (drawn by the glass, outside the shapes only), as the Tauri dock's CSS.
@@ -77,15 +73,26 @@ const PILL_SHADOW: glass::Shadow = glass::Shadow {
 };
 /// Least room kept around a shape in the window region.
 const REGION_MARGIN: f32 = 4.0;
-/// How long the dock stays after the cursor left it.
-const LINGER: Duration = Duration::from_millis(700);
+/// How long a dock called by the cursor stays after it left.
+const LINGER: Duration = Duration::from_millis(450);
+/// Covered, or not, for this long before anything moves.
+const SETTLE: Duration = Duration::from_millis(80);
+/// The cursor may go this far from the dock (screen px).
+const NEAR: i32 = 18;
+/// Pushing another screen's edge for this long calls the dock there.
+const SUMMON: Duration = Duration::from_millis(280);
+/// Resting on an app for this long shows its windows.
+const PREVIEW_DWELL: Duration = Duration::from_millis(520);
+/// Time to cross from the icon to its previews.
+const PREVIEW_GRACE: Duration = Duration::from_millis(300);
 /// How often the cursor is checked (the Tauri dock's peek check).
 const POLL: Duration = Duration::from_millis(50);
 
 /// Opens the dock on the primary screen.
 pub fn open(cx: &mut App) -> anyhow::Result<()> {
     cx.on_app_quit(|_| {
-        shell::restore_taskbar();
+        shell::restore();
+        glint_system::screen_time::save();
         async {}
     })
     .detach();
@@ -134,7 +141,7 @@ pub struct Dock {
     anchors: Anchors,
     /// What the bar holds, and its apps.
     layout: Vec<Slot>,
-    apps: Vec<glint_apps::App>,
+    apps: Vec<BarApp>,
     /// The edit mode: items framed, with remove and keep badges, and "+".
     pub editing: bool,
     /// When the edit mode started, and whether Windows allows animations then.
@@ -145,8 +152,45 @@ pub struct Dock {
     magnifier: Magnifier,
     fake_pointer: Option<f32>,
     apps_checked: Instant,
-    /// The icons drawn so far.
+    /// The icons and the live data drawn so far.
     icons: u64,
+    data: u64,
+    /// When a frame was last drawn.
+    drawn: Instant,
+    /// The bar's metrics, and the edge it is at.
+    m: Metrics,
+    top: bool,
+    focus: FocusHandle,
+    /// The dock took the keyboard, from this window.
+    has_keyboard: bool,
+    keyboard_from: isize,
+    /// The item of the bar the keyboard is on.
+    at_key: Option<Item>,
+    keyboard_lost: u32,
+    /// The folder shown.
+    folder: String,
+    /// The app the right-click menu is about.
+    menu_app: Option<usize>,
+    /// The windows previewed.
+    previewed: Vec<AppWindow>,
+    thumbs: Thumbs,
+    /// When the cursor left the icon and its previews.
+    preview_left: Instant,
+    /// The app under the cursor, since when.
+    hover_app: Option<usize>,
+    hover_since: Option<Instant>,
+    /// The window in front covers the dock, since when.
+    covered: bool,
+    covered_since: Instant,
+    /// Called by the cursor over a window.
+    peeking: bool,
+    /// The dock's strip of the screen is its own.
+    reserved: bool,
+    /// The screen the dock moved to (0: where it started), the one it is
+    /// going to, the one whose edge is pushed since when.
+    home: isize,
+    moving: Option<isize>,
+    summon: Option<(isize, Instant)>,
     /// The dock's client area the glass was last placed on (screen px).
     placed: Option<RECT>,
     /// The work area the dock was last moved to.
@@ -176,6 +220,9 @@ impl Dock {
         let glass = match GlassWindow::create() {
             Ok(g) => {
                 g.own(ui);
+                if !g.register_focus_hotkey() {
+                    log::warn!("dock: its hotkey is taken by another app");
+                }
                 if !g.register_launcher_hotkey() {
                     log::warn!("launcher: Alt+Space is taken by another app");
                 }
@@ -207,14 +254,28 @@ impl Dock {
 
         let settings = cx.new(|_| Settings::load());
         cx.observe(&settings, |dock: &mut Dock, _, cx| {
+            dock.slide = Slide::still(dock.away());
+            dock.clock.update(cx, |c, _| c.k = dock.m.k);
             dock.apply_settings(cx);
             cx.notify();
         })
         .detach();
 
-        let mut layout = default_layout();
-        sort_as(&mut layout, &settings.read(cx).v.slot_order, |s| s.id());
-        let apps = bar::bar_apps(&settings.read(cx).v.app_order);
+        // First run: the apps this PC has.
+        settings.update(cx, |s, cx| {
+            if s.v.pins.is_none() {
+                s.set(cx, |d| {
+                    let apps = glint_apps::default_pins();
+                    d.pins = Some(apps.iter().map(|a| Pin::App(bar::pinned(a))).collect());
+                });
+            }
+        });
+        let v = settings.read(cx).v.clone();
+        let layout = layout::slots(&v);
+        let apps = bar::bar_apps(v.pins.as_deref().unwrap_or_default());
+        let m = Metrics::new(v.bar_size == BarSize::Small, v.bar_size == BarSize::Full);
+        let top = v.position == Position::Top;
+        let now = Instant::now();
 
         let mut dock = Self {
             ui,
@@ -222,7 +283,7 @@ impl Dock {
             glass,
             glass_failed,
             // Rises into place at launch: the first sync test.
-            slide: Slide::still(AWAY),
+            slide: Slide::still(0.0),
             menus: Vec::new(),
             front: 0,
             anchors: Default::default(),
@@ -230,6 +291,29 @@ impl Dock {
             apps,
             apps_checked: Instant::now(),
             icons: 0,
+            data: 0,
+            drawn: now,
+            m,
+            top,
+            focus: cx.focus_handle(),
+            has_keyboard: false,
+            keyboard_from: 0,
+            at_key: None,
+            keyboard_lost: 0,
+            folder: String::new(),
+            menu_app: None,
+            previewed: Vec::new(),
+            thumbs: Thumbs::default(),
+            preview_left: now,
+            hover_app: None,
+            hover_since: None,
+            covered: false,
+            covered_since: now,
+            peeking: false,
+            reserved: false,
+            home: 0,
+            moving: None,
+            summon: None,
             // GLINT_DOCK_EDIT=1: in the edit mode at launch (development).
             editing: std::env::var("GLINT_DOCK_EDIT").is_ok_and(|v| v == "1"),
             edit_start: Instant::now(),
@@ -254,10 +338,14 @@ impl Dock {
         dock.apply_settings(cx);
         // Start's apps (their names), in the background.
         glint_apps::prepare_installed();
+        glint_apps::watch_attention();
+        glint_desktop::tray::start();
+        glint_system::screen_time::start();
         dock.place_glass(window);
         dock.update_region(window, Instant::now());
         dock.show_glass(true);
         dock.slide_to(0.0, cx);
+        glint_system::stats::mark_visible();
         // GLINT_DOCK_OPEN: a menu open at launch (development, screenshots).
         if let Some(kind) = std::env::var("GLINT_DOCK_OPEN")
             .ok()
@@ -294,5 +382,11 @@ impl DockHost for Host {
 
     fn close_menus(&self, cx: &mut App) {
         self.0.update(cx, |dock, cx| dock.close_menus(cx)).ok();
+    }
+
+    fn edit(&self, cx: &mut App) {
+        self.0
+            .update(cx, |dock, cx| dock.set_editing(true, cx))
+            .ok();
     }
 }

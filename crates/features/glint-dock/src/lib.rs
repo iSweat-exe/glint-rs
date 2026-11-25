@@ -9,6 +9,8 @@
 
 mod bar;
 mod dock;
+mod folder;
 mod menus;
+mod preview;
 
 pub use dock::open;

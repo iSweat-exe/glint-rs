@@ -174,8 +174,10 @@ pub fn start() {
 fn track() {
     // Nothing changes while the user is away: nothing to save then.
     let mut dirty = false;
-    for tick in 1u64.. {
+    let mut tick = 0u64;
+    loop {
         std::thread::sleep(TICK);
+        tick += 1;
         if idle_seconds() < AWAY {
             let window = glint_platform::hwnd(glint_platform::foreground());
             if let Some(path) = process::exe(process::of_window(window)) {

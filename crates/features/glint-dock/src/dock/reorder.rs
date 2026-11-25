@@ -36,6 +36,8 @@ pub(super) struct Drag {
     dx: f32,
     /// The cursor went past the threshold.
     active: bool,
+    /// The folder it would go into if dropped now.
+    into: Option<usize>,
 }
 
 /// The offsets of the items of both lists, while making room and settling.
@@ -123,10 +125,10 @@ impl Dock {
         match list {
             List::Slots => Row {
                 widths: self.layout.iter().map(|s| self.slot_width(*s)).collect(),
-                gap: metrics::GAP,
+                gap: self.m.gap,
             },
             List::Apps => Row {
-                widths: vec![metrics::APP_SLOT; self.apps.iter().take_while(|a| a.pinned).count()],
+                widths: vec![self.m.app_slot; self.pinned_count()],
                 gap: 0.0,
             },
         }
@@ -144,6 +146,7 @@ impl Dock {
             grab: x,
             dx: 0.0,
             active: false,
+            into: None,
         });
         cx.notify();
     }
@@ -165,7 +168,14 @@ impl Dock {
             *self.shifts.list(drag.list) = vec![Slide::still(0.0); row.widths.len()];
         }
         drag.dx = row.clamp(drag.from, dx);
-        let over = row.over(drag.from, drag.dx);
+        drag.into = (drag.list == List::Apps)
+            .then(|| self.folder_under(drag.from, drag.dx))
+            .flatten();
+        // Over a folder, nothing makes room.
+        let over = match drag.into {
+            Some(_) => drag.from,
+            None => row.over(drag.from, drag.dx),
+        };
         if over != drag.over {
             drag.over = over;
             let now = Instant::now();
@@ -184,6 +194,15 @@ impl Dock {
         cx.notify();
         let row = self.row(drag.list);
         if !drag.active || drag.from >= row.widths.len() || drag.over >= row.widths.len() {
+            return;
+        }
+        if let Some(folder) = drag.into.and_then(|i| self.apps.get(i)) {
+            let (path, folder) = (
+                self.apps[drag.from].app.path.clone(),
+                folder.app.path.clone(),
+            );
+            self.shifts.clear();
+            self.change(cx, |d| d.move_into_folder(&path, &folder));
             return;
         }
         // Every item starts from where it is on screen: no jump.
@@ -209,19 +228,42 @@ impl Dock {
             List::Slots => move_item(&mut self.layout, drag.from, drag.over),
             List::Apps => move_item(&mut self.apps, drag.from, drag.over),
         }
-        let slots = self.layout.iter().map(|s| s.id().to_string()).collect();
-        let apps = self
-            .apps
-            .iter()
-            .filter(|a| a.pinned)
-            .map(|a| a.path.clone())
-            .collect();
-        self.settings.update(cx, |settings, cx| {
-            settings.set(cx, |d| match drag.list {
-                List::Slots => d.slot_order = slots,
-                List::Apps => d.app_order = apps,
-            });
-        });
+        match drag.list {
+            List::Slots => {
+                let slots = self.layout.iter().map(|s| s.id().to_string()).collect();
+                self.change(cx, |d| d.slots = Some(slots));
+            }
+            List::Apps => {
+                let order: Vec<String> = self.apps.iter().map(|a| a.app.path.clone()).collect();
+                self.change(cx, |d| {
+                    if let Some(pins) = &mut d.pins {
+                        pins.sort_by_key(|p| order.iter().position(|o| o == p.id()));
+                    }
+                });
+            }
+        }
+    }
+
+    /// The apps and folders kept in the dock come first.
+    pub(super) fn pinned_count(&self) -> usize {
+        self.apps.iter().take_while(|a| a.app.pinned).count()
+    }
+
+    /// The folder under an app moved by `dx`: over its middle (60 %).
+    fn folder_under(&self, from: usize, dx: f32) -> Option<usize> {
+        if self.apps.get(from)?.folder.is_some() {
+            return None;
+        }
+        let slot = self.m.app_slot;
+        let center = (from as f32 + 0.5) * slot + dx;
+        let over = (center / slot).floor() as usize;
+        let off = (center - (over as f32 + 0.5) * slot).abs();
+        (over != from && off < slot * 0.3 && self.apps.get(over)?.folder.is_some()).then_some(over)
+    }
+
+    /// The dragged app would go into this folder.
+    pub(super) fn is_target(&self, index: usize) -> bool {
+        self.drag.is_some_and(|d| d.active && d.into == Some(index))
     }
 
     pub(super) fn is_dragged(&self, list: List, index: usize) -> bool {

@@ -10,7 +10,8 @@
 
 #[cfg(windows)]
 fn main() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    glint_system::stats::mark_boot();
+    glint_system::diagnostics::init();
     gpui_platform::application()
         .with_assets(glint_assets::Assets)
         .run(|cx| {

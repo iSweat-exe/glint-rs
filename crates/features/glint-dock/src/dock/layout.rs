@@ -4,9 +4,10 @@
 
 //! What the bar holds.
 
+use glint_settings::DockSettings;
 use glint_widgets::BarWidget;
 
-/// What the bar holds, left to right (the Tauri layout model, here in memory).
+/// What the bar holds, left to right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Slot {
     Wallpaper,
@@ -17,34 +18,36 @@ pub(super) enum Slot {
     Tray,
 }
 
-pub(super) fn default_layout() -> Vec<Slot> {
-    let mut v = vec![Slot::Wallpaper, Slot::Apps, Slot::Separator];
-    v.extend(BarWidget::DEFAULT.iter().map(|w| Slot::Widget(*w)));
-    v.push(Slot::Tray);
-    v
-}
-
 impl Slot {
-    /// Its key in the saved order.
+    /// Its key in the settings.
     pub(super) fn id(self) -> &'static str {
         match self {
             Slot::Wallpaper => "wallpaper",
             Slot::Apps => "apps",
-            Slot::Separator => "separator",
+            Slot::Separator => glint_settings::SEPARATOR,
             Slot::Widget(w) => w.id(),
             Slot::Tray => "tray",
         }
     }
+
+    fn of_id(id: &str) -> Option<Slot> {
+        Some(match id {
+            "wallpaper" => Slot::Wallpaper,
+            "apps" => Slot::Apps,
+            glint_settings::SEPARATOR => Slot::Separator,
+            "tray" => Slot::Tray,
+            _ => Slot::Widget(BarWidget::of_id(id)?),
+        })
+    }
 }
 
-/// Sorts `items` as in `order`; those it does not list stay after, as they were.
-pub(crate) fn sort_as<T>(items: &mut [T], order: &[String], id: impl Fn(&T) -> &str) {
-    items.sort_by_key(|item| {
-        order
-            .iter()
-            .position(|o| o == id(item))
-            .unwrap_or(order.len())
-    });
+/// The settings' slots (those this version does not know are left out).
+pub(super) fn slots(settings: &DockSettings) -> Vec<Slot> {
+    settings
+        .bar_slots()
+        .iter()
+        .filter_map(|id| Slot::of_id(id))
+        .collect()
 }
 
 /// The "+" slot of the edit mode (opens the gallery).
@@ -55,19 +58,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_saved_order_is_applied_and_the_rest_follows() {
-        let mut layout = default_layout();
-        sort_as(&mut layout, &["tray".into(), "today".into()], |s| s.id());
-        assert_eq!(layout[0], Slot::Tray);
-        assert_eq!(layout[1], Slot::Widget(BarWidget::Today));
-        assert_eq!(layout[2], Slot::Wallpaper);
-        assert_eq!(layout.len(), default_layout().len());
+    fn every_first_run_slot_is_known_both_ways() {
+        let s = DockSettings::default();
+        let got: Vec<&str> = slots(&s).into_iter().map(Slot::id).collect();
+        assert_eq!(got, glint_settings::DEFAULT_SLOTS);
     }
 
     #[test]
-    fn no_saved_order_changes_nothing() {
-        let mut layout = default_layout();
-        sort_as(&mut layout, &[], |s| s.id());
-        assert_eq!(layout, default_layout());
+    fn unknown_slots_are_left_out() {
+        let s = DockSettings {
+            slots: Some(vec!["today".into(), "no-such".into()]),
+            ..DockSettings::default()
+        };
+        assert_eq!(
+            slots(&s),
+            [Slot::Apps, Slot::Widget(BarWidget::Today)],
+            "and the apps are always there"
+        );
     }
 }

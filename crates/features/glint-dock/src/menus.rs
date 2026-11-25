@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use gpui::{
     AnyElement, AnyView, Context, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use gpui::prelude::FluentBuilder as _;
@@ -28,7 +28,7 @@ use glint_geometry::motion::{
 };
 use glint_glass as glass;
 use glint_host::MenuKind;
-use glint_i18n::{fmt, t};
+use glint_i18n::t;
 use glint_ui::Theme;
 use glint_ui::paint;
 
@@ -64,10 +64,12 @@ pub struct Menu {
 }
 
 /// What a right-click menu entry does (DockMenu.tsx).
-#[derive(Clone, Debug)]
-enum Entry {
-    /// Only when an update was found.
-    Update(String),
+#[derive(Clone, Debug, PartialEq)]
+pub enum Entry {
+    /// Keeps a running app in the dock.
+    Keep,
+    /// Takes an app, or a folder, out of the dock.
+    Unpin,
     /// Only in the edit mode.
     InsertSeparator,
     AddWidgets,
@@ -76,15 +78,25 @@ enum Entry {
     Quit,
 }
 
+/// What the right-click menu depends on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct State {
+    pub editing: bool,
+    /// The app or folder it was opened on, by its place.
+    pub app: Option<usize>,
+    /// That app is kept in the dock.
+    pub pinned: bool,
+}
+
 /// The menu's entries, `None` for a separator.
-fn entries(editing: bool) -> Vec<Option<Entry>> {
+fn entries(s: &State) -> Vec<Option<Entry>> {
     let mut v = Vec::new();
-    if editing {
-        v.push(Some(Entry::InsertSeparator));
+    if s.app.is_some() {
+        v.push(Some(if s.pinned { Entry::Unpin } else { Entry::Keep }));
         v.push(None);
     }
-    if let Some(version) = glint_update::available() {
-        v.push(Some(Entry::Update(version)));
+    if s.editing {
+        v.push(Some(Entry::InsertSeparator));
         v.push(None);
     }
     v.extend([
@@ -97,11 +109,42 @@ fn entries(editing: bool) -> Vec<Option<Entry>> {
     v
 }
 
+/// The rows that can be chosen (their places among the entries).
+pub fn rows(s: &State) -> Vec<usize> {
+    entries(s)
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| e.is_some().then_some(i))
+        .collect()
+}
+
+/// Does what a row says.
+pub fn run(dock: &mut Dock, row: usize, window: &mut Window, cx: &mut Context<Dock>) {
+    let state = dock.menu_state();
+    let Some(Some(entry)) = entries(&state).into_iter().nth(row) else {
+        return;
+    };
+    match entry {
+        Entry::Quit => cx.quit(),
+        Entry::Settings => dock.open(MenuKind::Settings, window, cx),
+        Entry::AddWidgets => dock.open(MenuKind::Gallery, window, cx),
+        Entry::EditDock => dock.set_editing(!state.editing, cx),
+        Entry::InsertSeparator => dock.insert_separator(cx),
+        Entry::Keep | Entry::Unpin => {
+            if let Some(i) = state.app {
+                dock.keep(i, entry == Entry::Keep, cx);
+            }
+            dock.close_menus(cx);
+        }
+    }
+}
+
 impl Entry {
     fn label(&self) -> SharedString {
         let t = t();
         match self {
-            Entry::Update(v) => fmt(t.update_to, &[v]).into(),
+            Entry::Keep => t.x.keep.into(),
+            Entry::Unpin => t.x.unpin.into(),
             Entry::InsertSeparator => t.insert_separator.into(),
             Entry::AddWidgets => t.add_widgets.into(),
             Entry::EditDock => t.edit_dock.into(),
@@ -111,29 +154,64 @@ impl Entry {
     }
 }
 
+/// Where menus go.
+#[derive(Clone, Copy, Debug)]
+pub struct Place {
+    /// The dock item's centre x (popovers), or the cursor's x (the right-click menu).
+    pub anchor: f32,
+    /// The dock window's size.
+    pub area: (f32, f32),
+    /// The bar: menus open over it, or under it when it is at the top.
+    pub pill: Shape,
+    pub top: bool,
+}
+
+/// The size of a menu (logical px): `content` for those that depend on it.
+pub fn size(kind: MenuKind, state: &State, content: (f32, f32)) -> (f32, f32) {
+    match kind {
+        MenuKind::Context => {
+            let all = entries(state);
+            let rows = all.iter().filter(|e| e.is_some()).count() as f32;
+            let seps = all.len() as f32 - rows;
+            (MENU_W, 2.0 * MENU_PAD + rows * ROW + seps * SEPARATOR)
+        }
+        MenuKind::Tray => (232.0, content.1),
+        MenuKind::Panel(k) => k.size(),
+        MenuKind::Settings => SETTINGS_SIZE,
+        MenuKind::Gallery => GALLERY_SIZE,
+        MenuKind::Launcher => (LAUNCHER_W, glint_launcher::Launcher::height()),
+        MenuKind::Folder | MenuKind::Preview => content,
+    }
+}
+
 impl Menu {
-    /// `anchor`: the dock item's centre x (popovers), or the cursor's x (the
-    /// right-click menu). `area`: the dock window's size. `pill_top`: where
-    /// the pill starts (menus open above it).
-    pub fn open(
-        kind: MenuKind,
-        anchor: f32,
-        area: (f32, f32),
-        pill_top: f32,
-        editing: bool,
-        now: Instant,
-    ) -> Self {
-        let (aw, ah) = area;
+    pub fn open(kind: MenuKind, size: (f32, f32), place: Place, now: Instant) -> Self {
+        let (aw, ah) = place.area;
+        let pill = place.pill;
+        // The room over the bar (under it, at the top), and where a menu
+        // `gap` px from the bar starts.
+        let room = |gap: f32, edge: f32| {
+            if place.top {
+                ah - (pill.y + pill.h) - gap - edge
+            } else {
+                pill.y - gap - edge
+            }
+        };
+        let y_of = |gap: f32, h: f32| {
+            if place.top {
+                pill.y + pill.h + gap
+            } else {
+                pill.y - gap - h
+            }
+        };
         match kind {
             MenuKind::Context => {
-                let rows = entries(editing).iter().filter(|e| e.is_some()).count() as f32;
-                let seps = entries(editing).iter().filter(|e| e.is_none()).count() as f32;
-                let h = 2.0 * MENU_PAD + rows * ROW + seps * SEPARATOR;
-                let x = (anchor - 22.0).clamp(MENU_EDGE, (aw - MENU_W - MENU_EDGE).max(MENU_EDGE));
+                let (w, h) = size;
+                let x = (place.anchor - 22.0).clamp(MENU_EDGE, (aw - w - MENU_EDGE).max(MENU_EDGE));
                 let shape = Shape {
                     x,
-                    y: pill_top - 8.0 - h,
-                    w: MENU_W,
+                    y: y_of(8.0, h),
+                    w,
                     h,
                     r: MENU_R,
                     opacity: 1.0,
@@ -147,45 +225,9 @@ impl Menu {
                     view: None,
                 }
             }
-            MenuKind::Tray | MenuKind::Panel(_) | MenuKind::Settings | MenuKind::Gallery => {
-                let (w, h, r) = match kind {
-                    MenuKind::Tray => (232.0, 128.0, CARD_R),
-                    MenuKind::Panel(k) => (k.size().0, k.size().1, PANEL_R),
-                    MenuKind::Settings => (SETTINGS_SIZE.0, SETTINGS_SIZE.1, PANEL_R),
-                    _ => (GALLERY_SIZE.0, GALLERY_SIZE.1, PANEL_R),
-                };
-                // Never larger than the room above the dock.
-                let w = w.min(aw - 2.0 * POPOVER_EDGE);
-                let h = h.min(pill_top - 10.0 - POPOVER_EDGE);
-                let x = (anchor - w / 2.0)
-                    .clamp(POPOVER_EDGE, (aw - w - POPOVER_EDGE).max(POPOVER_EDGE));
-                let y = pill_top - 10.0 - h;
-                let shape = Shape {
-                    x,
-                    y,
-                    w,
-                    h,
-                    r,
-                    opacity: 1.0,
-                };
-                // Grows out of the item that opened it: the point of its bottom
-                // edge right over the item.
-                let grow = Grow {
-                    progress: Slide::new(0.0, 1.0, now, OPEN_TIME, OPEN),
-                    origin: (anchor.clamp(x, x + w), y + h),
-                    from_scale: ORIGIN_SCALE,
-                    nudge: NUDGE,
-                };
-                Self {
-                    kind,
-                    shape,
-                    grow,
-                    view: None,
-                }
-            }
             MenuKind::Launcher => {
-                let w = LAUNCHER_W.min(aw - 32.0);
-                let h = glint_launcher::Launcher::height().min(ah * 0.7);
+                let w = size.0.min(aw - 32.0);
+                let h = size.1.min(ah * 0.7);
                 let (x, y) = ((aw - w) / 2.0, (ah * 0.22).round());
                 let shape = Shape {
                     x,
@@ -208,6 +250,50 @@ impl Menu {
                     view: None,
                 }
             }
+            _ => {
+                let r = match kind {
+                    MenuKind::Tray | MenuKind::Folder | MenuKind::Preview => CARD_R,
+                    _ => PANEL_R,
+                };
+                // Never larger than the room.
+                let w = size.0.min(aw - 2.0 * POPOVER_EDGE);
+                let h = size.1.min(room(10.0, POPOVER_EDGE));
+                let x = (place.anchor - w / 2.0)
+                    .clamp(POPOVER_EDGE, (aw - w - POPOVER_EDGE).max(POPOVER_EDGE));
+                let y = y_of(10.0, h);
+                let shape = Shape {
+                    x,
+                    y,
+                    w,
+                    h,
+                    r,
+                    opacity: 1.0,
+                };
+                // Grows out of the item that opened it: the point of the edge
+                // on the bar's side, right over the item.
+                let (edge, nudge) = if place.top {
+                    (y, -NUDGE)
+                } else {
+                    (y + h, NUDGE)
+                };
+                let grow = if kind == MenuKind::Preview {
+                    // DWM's windows cannot follow a growth.
+                    Grow::fade(Slide::new(0.0, 1.0, now, MENU_OUT, LINEAR))
+                } else {
+                    Grow {
+                        progress: Slide::new(0.0, 1.0, now, OPEN_TIME, OPEN),
+                        origin: (place.anchor.clamp(x, x + w), edge),
+                        from_scale: ORIGIN_SCALE,
+                        nudge,
+                    }
+                };
+                Self {
+                    kind,
+                    shape,
+                    grow,
+                    view: None,
+                }
+            }
         }
     }
 
@@ -221,7 +307,7 @@ impl Menu {
             return;
         }
         let (time, curve) = match self.kind {
-            MenuKind::Context => (MENU_OUT, LINEAR),
+            MenuKind::Context | MenuKind::Preview => (MENU_OUT, LINEAR),
             _ => (CLOSE_TIME, CLOSE),
         };
         self.grow.progress = self.grow.progress.retarget(now, 0.0, time, curve);
@@ -237,7 +323,11 @@ impl Menu {
     /// Panels are the same pane as the bar in the opaque styles (GlassLayer.tsx).
     fn tint(&self, th: &Theme) -> gpui::Hsla {
         match self.kind {
-            MenuKind::Panel(_) | MenuKind::Tray if th.pill.a > 0.9 => th.pill,
+            MenuKind::Panel(_) | MenuKind::Tray | MenuKind::Folder | MenuKind::Preview
+                if th.pill.a > 0.9 =>
+            {
+                th.pill
+            }
             _ => th.tint,
         }
     }
@@ -260,7 +350,7 @@ impl Menu {
         at: Instant,
         th: &Theme,
         hovered: Option<Hover>,
-        editing: bool,
+        state: &State,
         cx: &mut Context<Dock>,
     ) -> AnyElement {
         let s = self.grow.apply(self.shape, at);
@@ -289,10 +379,9 @@ impl Menu {
             .top(px(self.shape.y - s.y))
             .w(px(self.shape.w))
             .h(px(self.shape.h))
-            .opacity(if self.kind == MenuKind::Context {
-                1.0
-            } else {
-                content
+            .opacity(match self.kind {
+                MenuKind::Context | MenuKind::Preview => 1.0,
+                _ => content,
             });
         match self.kind {
             MenuKind::Context => card
@@ -303,7 +392,7 @@ impl Menu {
                         .p(px(MENU_PAD))
                         .flex()
                         .flex_col()
-                        .children(context_items(hovered, editing, th, cx)),
+                        .children(context_items(hovered, state, th, cx)),
                 )
                 .into_any_element(),
             _ => card
@@ -325,11 +414,11 @@ pub const SHADOW: glass::Shadow = glass::Shadow {
 
 fn context_items(
     hovered: Option<Hover>,
-    editing: bool,
+    state: &State,
     th: &Theme,
     cx: &mut Context<Dock>,
 ) -> Vec<AnyElement> {
-    entries(editing)
+    entries(state)
         .into_iter()
         .enumerate()
         .map(|(i, e)| match e {
@@ -342,7 +431,6 @@ fn context_items(
                 .into_any_element(),
             Some(entry) => {
                 let label = entry.label();
-                let accent = matches!(entry, Entry::Update(_));
                 let on = hovered == Some(Hover::MenuRow(i));
                 div()
                     .id(("menu-item", i))
@@ -355,7 +443,6 @@ fn context_items(
                     .flex()
                     .items_center()
                     .text_size(px(13.0))
-                    .when(accent && !on, |d| d.text_color(th.accent))
                     .when(on, |d| {
                         d.text_color(gpui::white())
                             .child(paint::continuous(7.0, th.accent, None))
@@ -364,17 +451,7 @@ fn context_items(
                         dock.set_hover(Hover::MenuRow(i), *on, cx)
                     }))
                     .child(label)
-                    .on_click(cx.listener(move |dock, _, window, cx| match &entry {
-                        Entry::Quit => cx.quit(),
-                        Entry::Settings => dock.open(MenuKind::Settings, window, cx),
-                        Entry::AddWidgets => dock.open(MenuKind::Gallery, window, cx),
-                        Entry::Update(_) => {
-                            glint_update::install();
-                            dock.close_menus(cx);
-                        }
-                        Entry::EditDock => dock.set_editing(!dock.editing, cx),
-                        Entry::InsertSeparator => dock.insert_separator(cx),
-                    }))
+                    .on_click(cx.listener(move |dock, _, window, cx| run(dock, i, window, cx)))
                     .into_any_element()
             }
         })

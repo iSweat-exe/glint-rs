@@ -47,6 +47,10 @@ impl BarWidget {
         }
     }
 
+    pub fn of_id(id: &str) -> Option<BarWidget> {
+        BarWidget::DEFAULT.into_iter().find(|w| w.id() == id)
+    }
+
     fn units(self) -> u32 {
         match self {
             BarWidget::Cost | BarWidget::Audio => 1,
@@ -67,13 +71,5 @@ impl BarWidget {
             BarWidget::Audio => PanelKind::Audio,
             BarWidget::Media => PanelKind::Media,
         }
-    }
-
-    /// Widgets with settings show the gear in the edit mode.
-    pub fn has_settings(self) -> bool {
-        matches!(
-            self,
-            BarWidget::Today | BarWidget::Session | BarWidget::Media
-        )
     }
 }

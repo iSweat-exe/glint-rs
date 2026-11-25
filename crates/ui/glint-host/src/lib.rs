@@ -13,7 +13,7 @@ mod menu_kind;
 mod panel_kind;
 mod settings;
 
-pub use context::{Ctx, DockHost, view};
+pub use context::{Ctx, DockHost, Dragged, view};
 pub use menu_kind::MenuKind;
 pub use panel_kind::PanelKind;
 pub use settings::Settings;

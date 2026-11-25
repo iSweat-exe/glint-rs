@@ -7,6 +7,7 @@
 
 #![cfg(windows)]
 
+pub mod cover;
 pub mod dialog;
 pub mod frame_clock;
 pub mod http;
@@ -28,6 +29,7 @@ pub use input::{animations_enabled, cursor, mouse_button_down};
 pub use monitor::{Monitor, monitor_at, monitor_by_handle};
 pub use region::{region, set_region};
 pub use window::{
-    client_rect, contains, foreground, hwnd, move_to, prepare_overlay, set_visible, window_rect,
+    activate, client_rect, contains, foreground, hwnd, move_to, prepare_overlay, set_visible,
+    window_rect,
 };
 pub use windows::Win32::Foundation::{HWND, POINT, RECT};

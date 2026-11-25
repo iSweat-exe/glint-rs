@@ -4,24 +4,25 @@
 
 //! The widget gallery (Gallery.tsx, Gallery.module.css): a sidebar (search,
 //! "Apps & Dock", "All Widgets", the 12 categories) and the widgets, grouped
-//! by category under "All Widgets". Widgets are not ported, so a card is the
-//! placeholder skeleton of the widget at its default size (zoomed 1.34, as
-//! the gallery shows widgets) and opens the widget's panel instead of adding
-//! it. Search is drawn but does not type yet (the dock never takes the
-//! keyboard).
+//! by category under "All Widgets". A card adds its widget to the bar (a
+//! click, or dragging it there) when the bar can hold it; the others open
+//! their panel, or are still to come. A card is the placeholder skeleton of
+//! the widget at its default size (zoomed 1.34, as the gallery shows widgets).
+
+#![cfg(windows)]
+#![forbid(unsafe_code)]
 
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use glint_apps as apps;
-use glint_core::mock;
-use glint_host::Ctx;
-use glint_host::MenuKind;
+use glint_host::{Ctx, Dragged, MenuKind, Settings};
 use glint_i18n::t;
-use glint_ui::{self as ui, Btn, Theme};
+use glint_settings::PinnedApp;
+use glint_ui::{self as ui, Btn, Changed, Field, Theme};
 use glint_widgets::catalog::{Category, WIDGETS, Widget};
 
 /// tokens.ts `galleryZoom`.
@@ -37,16 +38,63 @@ enum Page {
 pub struct Gallery {
     ctx: Ctx,
     page: Page,
+    field: Entity<Field>,
     scroll: ScrollHandle,
+    _typed: Subscription,
 }
 
 impl Gallery {
-    pub fn new(ctx: Ctx, _: &mut Context<Self>) -> Self {
+    pub fn new(ctx: Ctx, cx: &mut Context<Self>) -> Self {
+        let field = cx.new(|cx| Field::new(t().gallery.search_widgets, cx).font_size(15.0));
+        let typed = cx.subscribe(&field, |g, field, _: &Changed, cx| {
+            // A search goes through every widget.
+            if matches!(g.page, Page::Category(_)) && !field.read(cx).text().trim().is_empty() {
+                g.page = Page::All;
+            }
+            cx.notify();
+        });
         Self {
             ctx,
             page: Page::All,
+            field,
             scroll: ScrollHandle::new(),
+            _typed: typed,
         }
+    }
+
+    fn query(&self, cx: &gpui::App) -> String {
+        self.field.read(cx).text().trim().to_lowercase()
+    }
+}
+
+/// Every word of the query is in the text.
+fn matches(query: &str, text: &str) -> bool {
+    let text = text.to_lowercase();
+    query.split_whitespace().all(|w| text.contains(w))
+}
+
+/// The catalog's id -> the bar's slot, for those it can hold.
+fn slot_of(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "wallpaper-gallery" => "wallpaper",
+        "tray" => "tray",
+        _ => glint_widgets::BarWidget::of_id(id)?.id(),
+    })
+}
+
+/// What follows the cursor while it is dragged.
+struct Ghost(String);
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(12.0))
+            .py(px(7.0))
+            .rounded(px(12.0))
+            .bg(gpui::black().opacity(0.75))
+            .text_color(gpui::white())
+            .text_size(px(13.0))
+            .child(self.0.clone())
     }
 }
 
@@ -73,20 +121,32 @@ impl Render for Gallery {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = self.ctx.theme(cx);
         let g = &t().gallery;
-        let (title, search): (SharedString, &str) = match self.page {
-            Page::AppsDock => (g.apps_dock.into(), g.search_apps),
-            Page::All => (g.all.into(), g.search_widgets),
-            Page::Category(c) => (c.name().into(), g.search_widgets),
+        let query = self.query(cx);
+        let title: SharedString = match self.page {
+            Page::AppsDock => g.apps_dock.into(),
+            Page::All => g.all.into(),
+            Page::Category(c) => c.name().into(),
         };
         let count = match self.page {
-            Page::AppsDock => apps::installed_apps().len(),
-            Page::All => WIDGETS.len(),
-            Page::Category(c) => WIDGETS.iter().filter(|w| w.category == c).count(),
+            Page::AppsDock => apps::installed_apps()
+                .iter()
+                .filter(|a| matches(&query, &a.name))
+                .count(),
+            page => WIDGETS.iter().filter(|w| shown(w, page, &query)).count(),
         };
         let content = match self.page {
-            Page::AppsDock => self.apps_dock(&th),
-            page => self.widgets(page, &th),
+            Page::AppsDock => self.apps_dock(&query, &th, cx),
+            page => self.widgets(page, &query, &th, cx),
         };
+        let in_bar = self
+            .ctx
+            .settings
+            .read(cx)
+            .v
+            .bar_slots()
+            .iter()
+            .filter(|s| *s != "apps" && *s != glint_settings::SEPARATOR)
+            .count();
         // Sidebar entries: 46 px, 14 px of padding, 13 px gap, radius 12, 15/500.
         let metrics = (46.0, 14.0, 13.0, 12.0, 15.0);
         let mut nav: Vec<AnyElement> = Vec::new();
@@ -146,7 +206,7 @@ impl Render for Gallery {
                     .flex()
                     .flex_col()
                     .gap(px(14.0))
-                    .child(search_field(search, &th))
+                    .child(search_field(&self.field, &th, cx))
                     .child(div().flex().flex_col().gap(px(2.0)).children(nav)),
             )
             .child(
@@ -181,15 +241,8 @@ impl Render for Gallery {
                             )
                             .when(self.page != Page::AppsDock, |d| {
                                 d.child(
-                                    ui::text(
-                                        glint_i18n::fmt(
-                                            g.in_bar,
-                                            &[&glint_widgets::BarWidget::DEFAULT.len()],
-                                        ),
-                                        13.0,
-                                        th.dim,
-                                    )
-                                    .font_weight(FontWeight::MEDIUM),
+                                    ui::text(glint_i18n::fmt(g.in_bar, &[&in_bar]), 13.0, th.dim)
+                                        .font_weight(FontWeight::MEDIUM),
                                 )
                             })
                             .child(div().flex_1())
@@ -225,11 +278,26 @@ impl Render for Gallery {
 impl Gallery {
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
+        let hint = if page == Page::AppsDock {
+            t().gallery.search_apps
+        } else {
+            t().gallery.search_widgets
+        };
+        self.field.update(cx, |f, cx| {
+            f.set_placeholder(hint);
+            f.set_text("", cx);
+        });
         self.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
         cx.notify();
     }
 
-    fn widgets(&self, page: Page, th: &Theme) -> Vec<AnyElement> {
+    fn widgets(
+        &self,
+        page: Page,
+        query: &str,
+        th: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let g = &t().gallery;
         let categories: Vec<Category> = match page {
             Page::Category(c) => vec![c],
@@ -239,9 +307,12 @@ impl Gallery {
         for (n, c) in categories.into_iter().enumerate() {
             let list: Vec<Widget> = WIDGETS
                 .iter()
-                .filter(|w| w.category == c)
+                .filter(|w| w.category == c && shown(w, page, query))
                 .copied()
                 .collect();
+            if list.is_empty() && !query.is_empty() {
+                continue;
+            }
             let mut group = div().flex().flex_col().when(n > 0, |d| d.mt(px(26.0)));
             // Group title: 15/500 secondary, margin 8 0 16, gap 9, glyph 18.
             if page == Page::All {
@@ -265,18 +336,25 @@ impl Gallery {
                         .flex_wrap()
                         .items_end()
                         .gap(px(22.0))
-                        .children(list.into_iter().map(|w| self.card(w, th))),
+                        .children(list.into_iter().map(|w| self.card(w, th, cx))),
                 );
             }
             out.push(group.into_any_element());
+        }
+        if out.is_empty() {
+            out.push(ui::hint(t().x.no_result, th).into_any_element());
         }
         out
     }
 
     /// A widget's card: its placeholder (PlaceholderPreview.tsx) at its
     /// default size, zoomed 1.34, its name under it (13/500, 9 px gap).
-    fn card(&self, w: Widget, th: &Theme) -> AnyElement {
+    fn card(&self, w: Widget, th: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let host = self.ctx.host.clone();
+        let settings = self.ctx.settings.clone();
+        let slot = slot_of(w.id);
+        let there = slot.is_some_and(|s| settings.read(cx).v.has_slot(s));
+        let active = slot.is_some() || w.panel.is_some();
         let index = WIDGETS.iter().position(|x| x.id == w.id).unwrap_or(0);
         let z = |v: f32| px(v * ZOOM);
         let bone = |width: f32, thin: bool| {
@@ -357,7 +435,8 @@ impl Gallery {
             .flex_col()
             .items_center()
             .gap(px(9.0))
-            .when(w.panel.is_some(), |d| d.cursor_pointer())
+            .when(active, |d| d.cursor_pointer())
+            .when(!active, |d| d.opacity(0.45))
             .child(
                 div()
                     .w(px(width))
@@ -366,7 +445,9 @@ impl Gallery {
                     .bg(th.fill)
                     .border(px(0.5))
                     .border_color(th.surface_stroke)
-                    .when(w.panel.is_some(), |d| d.hover(|s| s.opacity(0.9)))
+                    .relative()
+                    .when(active, |d| d.hover(|s| s.opacity(0.9)))
+                    .when_some(slot, |d, _| d.child(mark(there, th)))
                     .child(skeleton),
             )
             .child(
@@ -374,68 +455,89 @@ impl Gallery {
                     .font_weight(FontWeight::MEDIUM)
                     .whitespace_nowrap(),
             )
-            .when_some(w.panel, |d, kind| {
-                d.on_click(move |_, window, cx| {
+            .map(|d| match (slot, w.panel) {
+                // The bar can hold it: a click adds it, so does dragging it there.
+                (Some(slot), _) if !there => d
+                    .on_click(move |_, _, cx| {
+                        settings.update(cx, |s, cx| s.set(cx, |d| d.add_slot(slot, None)));
+                    })
+                    .on_drag(Dragged::Slot(slot.into()), move |_, _, _, cx| {
+                        cx.new(|_| Ghost(w.name.into()))
+                    }),
+                (_, Some(kind)) => d.on_click(move |_, window, cx| {
                     host.open(MenuKind::Panel(kind), window, cx);
-                })
+                }),
+                _ => d,
             })
             .into_any_element()
     }
 
     /// AppsPanel: tool cards (radius 20, 14/16 px of padding, a 46 px glyph
     /// box), then the apps (rows of 52 px, 34 px icons, an "Add" pill).
-    fn apps_dock(&self, th: &Theme) -> Vec<AnyElement> {
+    fn apps_dock(&self, query: &str, th: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let g = &t().gallery;
-        let special =
-            |id: &'static str, glyph: &'static str, name: &'static str, text: &'static str| {
-                div()
-                    .flex_1()
-                    .py(px(14.0))
-                    .px(px(16.0))
-                    .rounded(px(20.0))
-                    .bg(th.fill)
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .child(
-                        div()
-                            .size(px(46.0))
-                            .flex_none()
-                            .rounded(px(12.0))
-                            .bg(th.hover)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(ui::icon(glyph, 20.0, th.fg)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(ui::text(name, 13.0, th.fg).font_weight(FontWeight::SEMIBOLD))
-                            .child(ui::hint(text, th)),
-                    )
-                    .child(ui::button(
-                        id,
-                        t().common.add,
-                        Btn::Primary,
-                        th,
-                        move |_, _| mock(format_args!("add a {name} to the dock")),
-                    ))
-            };
+        let settings = self.ctx.settings.clone();
+        let special = |id: &'static str,
+                       glyph: &'static str,
+                       name: &'static str,
+                       text: &'static str,
+                       add: fn(&mut glint_settings::DockSettings)| {
+            let settings = settings.clone();
+            div()
+                .flex_1()
+                .py(px(14.0))
+                .px(px(16.0))
+                .rounded(px(20.0))
+                .bg(th.fill)
+                .flex()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .size(px(46.0))
+                        .flex_none()
+                        .rounded(px(12.0))
+                        .bg(th.hover)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(ui::icon(glyph, 20.0, th.fg)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(ui::text(name, 13.0, th.fg).font_weight(FontWeight::SEMIBOLD))
+                        .child(ui::hint(text, th)),
+                )
+                .child(ui::button(
+                    id,
+                    t().common.add,
+                    Btn::Primary,
+                    th,
+                    move |_, cx| settings.update(cx, |s, cx| s.set(cx, add)),
+                ))
+        };
         vec![
             div()
                 .flex()
                 .gap(px(12.0))
-                .child(special("add-folder", "\u{E8B7}", g.folder, g.folder_text))
+                .child(special(
+                    "add-folder",
+                    "\u{E8B7}",
+                    g.folder,
+                    g.folder_text,
+                    |d| d.add_folder(t().x.folder_name),
+                ))
                 .child(special(
                     "add-separator",
                     "\u{E76F}",
                     g.separator,
                     g.separator_text,
+                    |d| d.add_slot(glint_settings::SEPARATOR, None),
                 ))
                 .into_any_element(),
             div()
@@ -449,10 +551,17 @@ impl Gallery {
                 .gap(px(4.0))
                 .children(
                     apps::installed_apps()
-                        .into_iter()
+                        .iter()
+                        .filter(|a| matches(query, &a.name))
                         .enumerate()
                         .map(|(i, a)| {
-                            let (pinned, name) = (a.pinned, a.name.clone());
+                            let pinned = self.ctx.settings.read(cx).v.is_pinned(&a.path);
+                            let app = PinnedApp {
+                                name: a.name.clone(),
+                                path: a.path.clone(),
+                                matches: a.matches.clone(),
+                            };
+                            let (dragged, ghost) = (app.clone(), a.name.clone());
                             let hover = th.hover;
                             div()
                                 .id(("gallery-app", i))
@@ -464,6 +573,11 @@ impl Gallery {
                                 .items_center()
                                 .gap(px(12.0))
                                 .hover(move |s| s.bg(hover))
+                                .when(!pinned, |d| {
+                                    d.on_drag(Dragged::App(dragged), move |_, _, _, cx| {
+                                        cx.new(|_| Ghost(ghost.clone()))
+                                    })
+                                })
                                 .child(
                                     div()
                                         .rounded(px(8.0))
@@ -477,12 +591,13 @@ impl Gallery {
                                         .truncate(),
                                 )
                                 .child(if pinned {
+                                    let path = app.path.clone();
                                     ui::button(
                                         ("gallery-in-dock", i),
                                         g.in_dock,
                                         Btn::Secondary,
                                         th,
-                                        |_, _| {},
+                                        change(&settings, move |d| d.unpin(&path)),
                                     )
                                 } else {
                                     ui::button(
@@ -490,7 +605,7 @@ impl Gallery {
                                         t().common.add,
                                         Btn::Primary,
                                         th,
-                                        move |_, _| mock(format_args!("pin {name} to the dock")),
+                                        change(&settings, move |d| d.pin(app.clone(), None)),
                                     )
                                 })
                         }),
@@ -500,9 +615,46 @@ impl Gallery {
     }
 }
 
+/// A control that changes the settings.
+fn change(
+    settings: &Entity<Settings>,
+    f: impl Fn(&mut glint_settings::DockSettings) + 'static,
+) -> impl Fn(&mut Window, &mut gpui::App) + 'static {
+    let settings = settings.clone();
+    move |_, cx| settings.update(cx, |s, cx| s.set(cx, &f))
+}
+
+/// A widget the page and the search show.
+fn shown(w: &Widget, page: Page, query: &str) -> bool {
+    let of_page = match page {
+        Page::Category(c) => w.category == c,
+        _ => true,
+    };
+    of_page && matches(query, &format!("{} {} {}", w.name, w.category.name(), w.id))
+}
+
+/// On a card the bar can hold: "+", or a check once it is there.
+fn mark(there: bool, th: &Theme) -> impl IntoElement {
+    div()
+        .absolute()
+        .top(px(8.0))
+        .right(px(8.0))
+        .size(px(20.0))
+        .rounded_full()
+        .bg(if there { th.strong } else { th.accent })
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(ui::glyph(
+            if there { "check-bold" } else { "plus-small" },
+            11.0,
+            gpui::white(),
+        ))
+}
+
 /// The search field (`.search`): 46 px, a pill on `--c-field`, the 17 px
-/// magnifier, 15 px text. Drawn; typing comes with keyboard focus.
-pub fn search_field(placeholder: &str, th: &Theme) -> impl IntoElement {
+/// magnifier, 15 px text.
+fn search_field(field: &Entity<Field>, th: &Theme, cx: &gpui::App) -> impl IntoElement + use<> {
     div()
         .w_full()
         .h(px(46.0))
@@ -514,5 +666,24 @@ pub fn search_field(placeholder: &str, th: &Theme) -> impl IntoElement {
         .items_center()
         .gap(px(9.0))
         .child(ui::glyph("search", 17.0, th.dim))
-        .child(ui::text(placeholder.to_string(), 15.0, th.dim.opacity(0.8)))
+        .child(Field::view(field, th, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_word_is_searched() {
+        assert!(matches("cla us", "Claude Usage"));
+        assert!(!matches("cla osu", "Claude Usage"));
+        assert!(matches("", "anything"));
+    }
+
+    #[test]
+    fn the_bar_s_widgets_are_in_the_catalog() {
+        let known = WIDGETS.iter().filter_map(|w| slot_of(w.id)).count();
+        // The bar's six, the wallpaper and the tray.
+        assert_eq!(known, 8);
+    }
 }

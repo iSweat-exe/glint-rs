@@ -18,38 +18,64 @@ impl Dock {
         let mut n = self.layout.len();
         let mut w = slots;
         if self.editing {
-            w += ADD_SLOT;
+            w += ADD_SLOT * self.m.k;
             n += 1;
         }
-        2.0 * metrics::PAD + w + n.saturating_sub(1) as f32 * metrics::GAP
+        2.0 * self.m.pad + w + n.saturating_sub(1) as f32 * self.m.gap
     }
 
     pub(super) fn slot_width(&self, s: Slot) -> f32 {
         match s {
-            Slot::Wallpaper => metrics::UNIT,
+            Slot::Wallpaper | Slot::Tray => self.m.unit,
             // The grip of the edit mode adds 14 px.
             Slot::Apps => {
-                self.apps.len() as f32 * metrics::APP_SLOT
-                    + if self.editing { APPS_GRIP } else { 0.0 }
+                self.apps.len() as f32 * self.m.app_slot
+                    + if self.editing {
+                        APPS_GRIP * self.m.k
+                    } else {
+                        0.0
+                    }
             }
-            Slot::Separator => bar::separator_width(),
-            Slot::Widget(w) => w.width(),
-            Slot::Tray => bar::tray_width(),
+            Slot::Separator => bar::separator_width(self.m.k),
+            Slot::Widget(w) => w.width() * self.m.k,
         }
     }
 
     /// The pill (as wide as it is now, not sliding), logical px of the window.
     pub(super) fn pill(&self, window: &Window) -> Shape {
         let (w, h) = Self::area(window);
-        let bar_w = (self.base_width() + self.magnifier.widening()).min(w - 16.0);
+        let bar_w = if self.m.full {
+            w
+        } else {
+            (self.base_width() + self.magnifier.widening()).min(w - 16.0)
+        };
+        let y = if self.top {
+            self.m.margin
+        } else {
+            h - self.m.margin - self.m.height
+        };
         Shape {
             x: ((w - bar_w) / 2.0).round(),
-            y: h - GAP - PILL_H,
+            y,
             w: bar_w,
-            h: PILL_H,
-            r: PILL_R,
+            h: self.m.height,
+            r: self.m.radius,
             opacity: 1.0,
         }
+    }
+
+    /// Where the bar's content starts, window px (the pill's, but at full width).
+    pub(super) fn content_left(&self, window: &Window) -> f32 {
+        let (w, _) = Self::area(window);
+        ((w - self.base_width() - self.magnifier.widening()) / 2.0)
+            .round()
+            .max(0.0)
+    }
+
+    /// Offset that takes the pill (and its shadow) out of the window.
+    pub(super) fn away(&self) -> f32 {
+        let by = self.m.height + self.m.margin + 12.0;
+        if self.top { -by } else { by }
     }
 
     /// A shape in screen px (for the cursor), from the window's client origin.
@@ -93,9 +119,21 @@ impl Dock {
             return;
         };
         let middle = ((now.left + now.right) / 2, (now.top + now.bottom) / 2);
-        let Some(work) = win::monitor_at(middle.0, middle.1).map(|m| m.work) else {
+        // The screen the dock moved to, or the one it is on.
+        let monitor =
+            win::monitor_by_handle(self.home).or_else(|| win::monitor_at(middle.0, middle.1));
+        let Some(monitor) = monitor else {
             return;
         };
+        let mut work = monitor.work;
+        // The space reserved is the dock's own.
+        if self.reserved {
+            if self.top {
+                work.top = monitor.rect.top;
+            } else {
+                work.bottom = monitor.rect.bottom;
+            }
+        }
         if now == work || work.right <= work.left || work.bottom <= work.top {
             return;
         }
@@ -147,6 +185,16 @@ impl Dock {
         }));
     }
 
+    /// Room over the bar for the icons that bounce.
+    fn bounce_room(&self, now: Instant) -> f32 {
+        let bouncing = self
+            .apps
+            .iter()
+            .filter_map(|a| glint_apps::wants_attention(&a.app))
+            .any(|since| now.saturating_duration_since(since) < Duration::from_secs(2));
+        if bouncing { 14.0 } else { 0.0 }
+    }
+
     /// Both windows take clicks (and show) only on the pill and the menus,
     /// with room for shadows. The pill's part reaches down to the window's
     /// bottom: it slides through there.
@@ -161,16 +209,21 @@ impl Dock {
             let m = PILL_SHADOW.reach().max(REGION_MARGIN);
             // While magnifying, all that the icons can reach: the region does
             // not follow each frame.
-            let (left, right, top, r) = match self.magnify_zone(window) {
-                Some((left, right, top)) => (left, right, top, 0.0),
-                None => (p.x, p.x + p.w, p.y, p.r + m),
+            let (left, right, lift, r) = match self.magnify_zone(window) {
+                Some((left, right, lift)) => (left, right, lift, 0.0),
+                None => (p.x, p.x + p.w, self.bounce_room(now), p.r + m),
+            };
+            let (top, bottom) = if self.top {
+                (0.0, p.y + p.h + lift + m)
+            } else {
+                (p.y - lift - m, h)
             };
             parts.push((
                 RECT {
                     left: px(left - m),
-                    top: px(top - m),
+                    top: px(top),
                     right: px(right + m),
-                    bottom: px(h),
+                    bottom: px(bottom),
                 },
                 px(r),
             ));

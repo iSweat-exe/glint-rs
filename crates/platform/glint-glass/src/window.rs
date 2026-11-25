@@ -31,7 +31,8 @@
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_SPACE,
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
+    VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -55,6 +56,14 @@ pub struct GlassWindow {
 /// Alt+Space was pressed (the launcher's hotkey).
 static LAUNCHER_HOTKEY: AtomicBool = AtomicBool::new(false);
 const HOTKEY_LAUNCHER: i32 = 1;
+/// The keyboard goes to the dock.
+static FOCUS_HOTKEY: AtomicBool = AtomicBool::new(false);
+const HOTKEY_FOCUS: i32 = 2;
+
+/// The dock's hotkey was pressed since the last call.
+pub fn take_focus_hotkey() -> bool {
+    FOCUS_HOTKEY.swap(false, Ordering::SeqCst)
+}
 
 /// Alt+Space was pressed since the last call.
 pub fn take_launcher_hotkey() -> bool {
@@ -65,6 +74,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     match msg {
         WM_HOTKEY if wp.0 as i32 == HOTKEY_LAUNCHER => {
             LAUNCHER_HOTKEY.store(true, Ordering::SeqCst);
+            LRESULT(0)
+        }
+        WM_HOTKEY if wp.0 as i32 == HOTKEY_FOCUS => {
+            FOCUS_HOTKEY.store(true, Ordering::SeqCst);
             LRESULT(0)
         }
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
@@ -156,6 +169,24 @@ impl GlassWindow {
         .is_ok()
     }
 
+    /// Win+Shift+D, else Ctrl+Alt+Shift+D: the keyboard goes to the dock
+    /// (OLD/src-tauri/src/launcher.rs). False if both are taken.
+    pub fn register_focus_hotkey(&self) -> bool {
+        [MOD_WIN | MOD_SHIFT, MOD_CONTROL | MOD_ALT | MOD_SHIFT]
+            .into_iter()
+            .any(|m| {
+                unsafe {
+                    RegisterHotKey(
+                        Some(self.hwnd),
+                        HOTKEY_FOCUS,
+                        m | MOD_NOREPEAT,
+                        u32::from(b'D'),
+                    )
+                }
+                .is_ok()
+            })
+    }
+
     /// Clips the window to `region` (window coordinates, physical px): the
     /// same shapes as the dock window's, so the glass window never takes a
     /// click outside them either. The system owns the region afterwards.
@@ -188,6 +219,7 @@ impl Drop for GlassWindow {
     fn drop(&mut self) {
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_LAUNCHER);
+            let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_FOCUS);
             let ui = self.owned.take();
             if !ui.0.is_null() {
                 SetWindowLongPtrW(ui, GWLP_HWNDPARENT, 0);

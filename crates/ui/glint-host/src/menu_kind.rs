@@ -23,6 +23,17 @@ pub enum MenuKind {
     Settings,
     /// The widget gallery, above the dock's middle.
     Gallery,
+    /// A folder's apps, above it.
+    Folder,
+    /// The live previews of an app's windows, above its icon.
+    Preview,
+}
+
+impl MenuKind {
+    /// It takes the keyboard while it is open.
+    pub fn takes_keyboard(self) -> bool {
+        !matches!(self, MenuKind::Preview | MenuKind::Tray)
+    }
 }
 
 impl MenuKind {
@@ -66,6 +77,8 @@ impl MenuKind {
             MenuKind::Panel(k) => k.title(),
             MenuKind::Settings => t.s.title,
             MenuKind::Gallery => t.gallery.title,
+            MenuKind::Folder => t.gallery.folder,
+            MenuKind::Preview => t.dock,
         }
     }
 }

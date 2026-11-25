@@ -26,6 +26,22 @@ pub enum PanelKind {
 }
 
 impl PanelKind {
+    pub const ALL: [PanelKind; 13] = [
+        PanelKind::Calendar,
+        PanelKind::ScreenTime,
+        PanelKind::Media,
+        PanelKind::Clock,
+        PanelKind::Weather,
+        PanelKind::System,
+        PanelKind::Osu,
+        PanelKind::Ai,
+        PanelKind::Wallpaper,
+        PanelKind::Audio,
+        PanelKind::Clipboard,
+        PanelKind::Home,
+        PanelKind::PostHog,
+    ];
+
     pub fn title(self) -> &'static str {
         t().p.titles[self as usize]
     }

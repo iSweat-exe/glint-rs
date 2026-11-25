@@ -36,4 +36,4 @@ pub use engine::{start, stop};
 pub use pacing::set_fps;
 pub use scene::{Look, Shadow, Surface, set_look, set_slide, set_surfaces};
 pub use target::{Target, set_target};
-pub use window::{GlassWindow, take_launcher_hotkey};
+pub use window::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};

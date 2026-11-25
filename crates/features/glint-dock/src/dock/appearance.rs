@@ -28,24 +28,53 @@ impl Dock {
         if changed(|d| d.hide_native_taskbar) {
             shell::set_hide_taskbar(s.hide_native_taskbar);
         }
-        if before.is_some() {
-            // Not ported yet: changes only.
-            if changed(|d| d.reserve_space) {
-                shell::set_reserve(s.reserve_space);
+        glint_online::weather::set_place(s.weather_place.as_ref().map(|p| {
+            glint_online::weather::Place {
+                name: p.name.clone(),
+                lat: p.lat,
+                lon: p.lon,
             }
-            if changed(|d| d.follow_screen) {
-                shell::set_follow(s.follow_screen);
-            }
-            if before
-                .as_ref()
-                .is_some_and(|b| b.bar_size != s.bar_size || b.position != s.position)
-            {
-                log::info!(
-                    "dock: bar size and position are saved, not applied yet (the pill is fixed)"
-                );
+        }));
+        glint_online::accounts::configure(&s.osu_user, &s.posthog_project, s.posthog_eu);
+        glint_online::ai_usage::set_live(s.claude_consented(), s.claude_live);
+        glint_media::playback::set_sources(&s.media_sources);
+        let m = Metrics::new(s.bar_size == BarSize::Small, s.bar_size == BarSize::Full);
+        let top = s.position == Position::Top;
+        if m != self.m || top != self.top {
+            self.m = m;
+            self.clock.update(cx, |c, cx| {
+                c.k = m.k;
+                cx.notify();
+            });
+            // Their places were those of the bar before.
+            self.close_menus(cx);
+            if top != self.top {
+                self.top = top;
+                // From the other edge.
+                self.work = None;
+                if self.slide.target() != 0.0 {
+                    self.slide = Slide::still(self.away());
+                    glass::set_slide(self.slide);
+                }
             }
         }
+        let layout = layout::slots(&s);
+        if layout != self.layout {
+            self.layout = layout;
+            if self.drag.is_none() {
+                self.shifts.clear();
+            }
+        }
+        if before.as_ref().is_none_or(|b| b.pins != s.pins) {
+            self.apps = bar::bar_apps(s.pins.as_deref().unwrap_or_default());
+        }
         self.applied = Some(s);
+        cx.notify();
+    }
+
+    /// Changes the settings (the dock's layout).
+    pub(super) fn change(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut DockSettings)) {
+        self.settings.update(cx, |s, cx| s.set(cx, f));
     }
 
     pub(super) fn theme(&self, cx: &App) -> Theme {

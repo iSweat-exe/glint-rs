@@ -26,8 +26,10 @@ pub fn machine_string(key: &str, name: &str) -> Option<String> {
 fn read_string(root: HKEY, key: &str, name: &str) -> Option<String> {
     let bytes = read(root, key, name, RRF_RT_REG_SZ)?;
     let text: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| u16::from_le_bytes(*b))
         .collect();
     Some(from_wide(&text))
 }

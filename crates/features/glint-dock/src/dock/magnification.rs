@@ -13,6 +13,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Magnifier {
     springs: Vec<Spring>,
+    /// An app's slot at rest.
+    slot: f32,
     /// Where the springs go.
     targets: Vec<f32>,
     /// When the springs were last moved.
@@ -44,18 +46,15 @@ impl Magnifier {
     /// How much wider the bar is now. Even px, so that its centred edges stay
     /// on whole ones.
     pub(super) fn widening(&self) -> f32 {
-        let grown: f32 = self
-            .springs
-            .iter()
-            .map(|s| metrics::APP_SLOT * (s.value() - 1.0))
-            .sum();
+        let slot = self.slot;
+        let grown: f32 = self.springs.iter().map(|s| slot * (s.value() - 1.0)).sum();
         (grown / 2.0).round() * 2.0
     }
 }
 
 /// How far an icon rises above its place.
-pub(super) fn lift(scale: f32) -> f32 {
-    metrics::APP_ICON * (scale - 1.0)
+pub(super) fn lift(scale: f32, m: &Metrics) -> f32 {
+    m.app_icon * (scale - 1.0)
 }
 
 impl Dock {
@@ -66,7 +65,7 @@ impl Dock {
             || self.editing
             || self.hidden
             || self.slide.target() != 0.0
-            || self.open_menu().is_some()
+            || self.open_menu().is_some_and(|k| k != MenuKind::Preview)
         {
             return 1.0;
         }
@@ -74,19 +73,24 @@ impl Dock {
         let max = magnify::fit(
             m.size.clamp(magnify::MIN, magnify::MAX),
             room,
-            metrics::APP_SLOT,
+            self.m.app_slot,
         );
         if max < magnify::USEFUL { 1.0 } else { max }
     }
 
     /// The x where the apps start, from the bar's left edge (base layout).
-    fn apps_left(&self) -> Option<f32> {
+    pub(super) fn apps_left(&self) -> Option<f32> {
         let at = self.layout.iter().position(|s| *s == Slot::Apps)?;
+        let grip = if self.editing {
+            APPS_GRIP * self.m.k
+        } else {
+            0.0
+        };
         let before: f32 = self.layout[..at]
             .iter()
-            .map(|s| self.slot_width(*s) + metrics::GAP)
+            .map(|s| self.slot_width(*s) + self.m.gap)
             .sum();
-        Some(metrics::PAD + before)
+        Some(self.m.pad + before + grip)
     }
 
     /// The cursor, window px.
@@ -94,7 +98,7 @@ impl Dock {
         // GLINT_DOCK_POINTER=<x>: a cursor there, over the bar (development,
         // screenshots).
         if let Some(x) = self.fake_pointer {
-            return Some((x, self.pill(window).y + PILL_H / 2.0));
+            return Some((x, self.pill(window).y + self.m.height / 2.0));
         }
         let (c, client) = (win::cursor()?, self.placed?);
         let k = window.scale_factor();
@@ -107,20 +111,26 @@ impl Dock {
     /// A point is on the bar, or on an icon risen above it.
     pub(super) fn on_bar(&self, (x, y): (f32, f32), window: &Window) -> bool {
         let pill = self.pill(window);
-        if x < pill.x || x >= pill.x + pill.w || y >= pill.y + pill.h {
+        if x < pill.x || x >= pill.x + pill.w {
             return false;
         }
-        if y >= pill.y {
+        if (pill.y..pill.y + pill.h).contains(&y) {
             return true;
         }
-        let Some(left) = self.apps_left() else {
+        // How far out of the bar, on the icons' side.
+        let out = if self.top {
+            y - (pill.y + pill.h)
+        } else {
+            pill.y - y
+        };
+        let Some(left) = self.apps_left().filter(|_| out > 0.0) else {
             return false;
         };
-        let mut from = pill.x + left;
+        let mut from = self.content_left(window) + left;
         (0..self.apps.len()).any(|i| {
             let scale = self.magnifier.scale(i);
-            let to = from + metrics::APP_SLOT * scale;
-            let hit = x >= from && x < to && y >= pill.y + metrics::PAD - lift(scale);
+            let to = from + self.m.app_slot * scale;
+            let hit = x >= from && x < to && out <= lift(scale, &self.m) - self.m.pad;
             from = to;
             hit
         })
@@ -154,12 +164,13 @@ impl Dock {
         let targets: Vec<f32> = (0..self.apps.len())
             .map(|i| {
                 left.map_or(1.0, |left| {
-                    let center = left + metrics::APP_SLOT * (i as f32 + 0.5);
-                    magnify::scale(x - center, max, metrics::APP_SLOT)
+                    let center = left + self.m.app_slot * (i as f32 + 0.5);
+                    magnify::scale(x - center, max, self.m.app_slot)
                 })
             })
             .collect();
         let m = &mut self.magnifier;
+        m.slot = self.m.app_slot;
         m.springs.resize(targets.len(), Spring::still(1.0));
         m.pointer = pointer;
         // At rest, the time since the last frame is not part of the motion.
@@ -174,20 +185,20 @@ impl Dock {
     }
 
     /// The part of the window the bar and its icons can reach while it
-    /// magnifies: (left, right, top), window px.
+    /// magnifies: (left, right, how far out of the bar), window px.
     pub(super) fn magnify_zone(&self, window: &Window) -> Option<(f32, f32, f32)> {
         if !self.magnifier.zone() {
             return None;
         }
         let max = self.magnifier.max;
-        let half = (self.base_width() + magnify::extra(max, metrics::APP_SLOT)) / 2.0 + 1.0;
+        let half = (self.base_width() + magnify::extra(max, self.m.app_slot)) / 2.0 + 1.0;
         let pill = self.pill(window);
         let center = pill.x + pill.w / 2.0;
         // Whole px: the same zone on every frame.
         Some((
             (center - half).floor(),
             (center + half).ceil(),
-            (pill.y - lift(max)).floor(),
+            lift(max, &self.m).ceil(),
         ))
     }
 }

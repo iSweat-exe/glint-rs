@@ -31,8 +31,6 @@ enum Mark {
     Minus,
     /// Keep in dock: "+" (10 px).
     Plus,
-    /// Widget settings: the gear (12 px).
-    Gear,
 }
 
 /// A round 20 px badge on an item's corner in the edit mode (remove at the
@@ -68,7 +66,6 @@ fn badge(
                     .bg(gpui::white()),
             ),
             Mark::Plus => d.child(glint_ui::glyph("plus-small", 10.0, gpui::white())),
-            Mark::Gear => d.child(glint_ui::glyph("gear", 12.0, gpui::white())),
         })
         // A press on a badge is not a drag of its item.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -80,16 +77,6 @@ fn badge(
 
 /// The remove badge's place: top -6, right -6.
 const REMOVE_AT: (f32, Option<f32>, Option<f32>) = (-6.0, None, Some(-6.0));
-/// The gear's: top -6, left -6.
-const GEAR_AT: (f32, Option<f32>, Option<f32>) = (-6.0, Some(-6.0), None);
-/// `--c-badge-neutral` (dark).
-const NEUTRAL: gpui::Hsla = gpui::Hsla {
-    h: 240.0 / 360.0,
-    s: 0.03,
-    l: 0.49,
-    a: 0.9,
-};
-
 impl Dock {
     /// One clickable item of the bar: its anchor, its click, its badges.
     pub(super) fn item(
@@ -98,13 +85,14 @@ impl Dock {
         item: Item,
         width: f32,
         content: gpui::AnyElement,
+        th: &Theme,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         div()
             .id(id)
             .relative()
             .w(px(width))
-            .h(px(metrics::UNIT))
+            .h(px(self.m.unit))
             .flex_none()
             .child(anchor_probe(item, self.anchors.clone()))
             .child(content)
@@ -113,9 +101,27 @@ impl Dock {
                     dock.set_hover(Hover::Item(item), *on, cx)
                 }),
             )
+            // Where the keyboard is.
+            .when(self.at_key == Some(item), |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(-2.0))
+                        .bottom(px(-2.0))
+                        .left(px(-1.0))
+                        .right(px(-1.0))
+                        .rounded(px(16.0 * self.m.k))
+                        .border_2()
+                        .border_color(th.accent),
+                )
+            })
+            .on_click(cx.listener(move |dock, _, window, cx| {
+                cx.stop_propagation();
+                dock.press_item(item, window, cx);
+            }))
     }
 
-    /// The remove badge of a slot (the layout is in memory: nothing is saved).
+    /// The remove badge of a slot.
     pub(super) fn remove_badge(
         &self,
         index: usize,
@@ -126,12 +132,8 @@ impl Dock {
         let this = cx.entity().downgrade();
         badge(("remove", index), Mark::Minus, th.red, at, move |_, cx| {
             this.update(cx, |dock, cx| {
-                if index < dock.layout.len() {
-                    let slot = dock.layout.remove(index);
-                    dock.shifts.clear();
-                    log::info!("dock: {slot:?} removed (layout not saved yet)");
-                    cx.notify();
-                }
+                dock.shifts.clear();
+                dock.change(cx, |d| d.remove_slot(index));
             })
             .ok();
         })
@@ -203,6 +205,68 @@ impl Dock {
         self.movable(List::Slots, index, slot.id(), at, el, cx)
     }
 
+    /// An app's slot, or a folder's: its icon, its badges.
+    fn app_slot(
+        &self,
+        i: usize,
+        a: &BarApp,
+        at: Instant,
+        th: &Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        // The slot widens, the icon rises out of the bar (and takes clicks there).
+        let scale = self.magnifier.scale(i);
+        let (width, lift) = (self.m.app_slot * scale, lift(scale, &self.m));
+        let attention = glint_apps::wants_attention(&a.app);
+        let rise = attention
+            .filter(|_| self.animations)
+            .map_or(0.0, |since| bar::bounce(since, at))
+            * if self.top { -1.0 } else { 1.0 };
+        let icon = glint_ui::zoom(self.m.k, || {
+            bar::app(a, scale, self.m.app_slot, self.top, attention.is_some(), th)
+        });
+        let el = self
+            .item(("app", i), Item::App(i), width, icon, th, cx)
+            .absolute()
+            .left_0()
+            .top(px(if self.top { -rise } else { -lift - rise }))
+            .h(px(self.m.unit + lift))
+            .when(self.is_target(i), |d| {
+                d.bg(th.accent.opacity(0.35)).rounded(px(14.0))
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |dock, e: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    dock.menu_app = Some(i);
+                    dock.toggle_menu(MenuKind::Context, f32::from(e.position.x), window, cx);
+                }),
+            );
+        let this = cx.entity().downgrade();
+        let pinned = a.app.pinned;
+        let dragged = self.is_dragged(List::Apps, i);
+        // Kept ones can go; running ones not kept can stay (RunningApps.tsx).
+        let el = if self.editing && !dragged {
+            let (mark, color) = if pinned {
+                (Mark::Minus, th.red)
+            } else {
+                (Mark::Plus, th.accent)
+            };
+            el.child(badge(("keep", i), mark, color, REMOVE_AT, move |_, cx| {
+                this.update(cx, |dock, cx| dock.keep(i, !pinned, cx)).ok();
+            }))
+        } else {
+            el
+        };
+        let slot = div()
+            .relative()
+            .w(px(width))
+            .h(px(self.m.unit))
+            .child(el)
+            .into_any_element();
+        self.movable(List::Apps, i, &a.app.path, at, slot, cx)
+    }
+
     fn slot_content(
         &self,
         index: usize,
@@ -217,8 +281,8 @@ impl Dock {
             // The small variant of the remove badge: top -2, right -12.
             Slot::Separator => div()
                 .relative()
-                .h(px(metrics::UNIT))
-                .child(bar::separator(th))
+                .h(px(self.m.unit))
+                .child(glint_ui::zoom(self.m.k, || bar::separator(th)))
                 .when(editing, |d| {
                     d.child(self.remove_badge(index, (-2.0, None, Some(-12.0)), th, cx))
                 })
@@ -227,132 +291,52 @@ impl Dock {
                 .item(
                     ("slot", index),
                     Item::Wallpaper,
-                    metrics::UNIT,
-                    bar::wallpaper(),
+                    self.m.unit,
+                    glint_ui::zoom(self.m.k, || bar::wallpaper(th)),
+                    th,
                     cx,
                 )
                 .when(editing, |d| {
                     d.child(self.remove_badge(index, REMOVE_AT, th, cx))
                 })
-                .on_click(cx.listener(|dock, _, window, cx| {
-                    cx.stop_propagation();
-                    if !dock.editing {
-                        dock.open(MenuKind::Panel(PanelKind::Wallpaper), window, cx);
-                    }
-                }))
                 .into_any_element(),
             Slot::Tray => self
                 .item(
                     ("slot", index),
                     Item::Tray,
-                    bar::tray_width(),
-                    bar::chevron(th),
+                    self.m.unit,
+                    glint_ui::zoom(self.m.k, || bar::chevron(th)),
+                    th,
                     cx,
                 )
                 .when(editing, |d| {
                     d.child(self.remove_badge(index, REMOVE_AT, th, cx))
                 })
-                .on_click(cx.listener(|dock, _, window, cx| {
-                    cx.stop_propagation();
-                    if !dock.editing {
-                        dock.open(MenuKind::Tray, window, cx);
-                    }
-                }))
                 .into_any_element(),
-            Slot::Widget(w) => {
-                let mut el = self
-                    .item(
-                        ("slot", index),
-                        Item::Widget(w),
-                        w.width(),
-                        widget(w, th, &self.clock),
-                        cx,
-                    )
-                    .on_click(cx.listener(move |dock, _, window, cx| {
-                        cx.stop_propagation();
-                        if !dock.editing {
-                            dock.open(MenuKind::Panel(w.panel()), window, cx);
-                        }
-                    }));
-                if editing {
-                    el = el.child(self.remove_badge(index, REMOVE_AT, th, cx));
-                    if w.has_settings() {
-                        el = el.child(badge(
-                            ("settings", index),
-                            Mark::Gear,
-                            NEUTRAL,
-                            GEAR_AT,
-                            move |_, _| log::info!("dock: widget settings are not available yet"),
-                        ));
-                    }
-                }
-                el.into_any_element()
-            }
+            Slot::Widget(w) => self
+                .item(
+                    ("slot", index),
+                    Item::Widget(w),
+                    w.width() * self.m.k,
+                    glint_ui::zoom(self.m.k, || widget(w, !self.editing, th, &self.clock)),
+                    th,
+                    cx,
+                )
+                .when(editing, |d| {
+                    d.child(self.remove_badge(index, REMOVE_AT, th, cx))
+                })
+                .into_any_element(),
             Slot::Apps => {
                 let apps: Vec<gpui::AnyElement> = self
                     .apps
                     .iter()
                     .enumerate()
-                    .map(|(i, a)| {
-                        let app = a.clone();
-                        // The slot widens, the icon rises above the bar (and
-                        // takes clicks there).
-                        let scale = self.magnifier.scale(i);
-                        let (width, lift) = (metrics::APP_SLOT * scale, lift(scale));
-                        let el = self
-                            .item(("app", i), Item::App(i), width, bar::app(a, scale, th), cx)
-                            .absolute()
-                            .left_0()
-                            .top(px(-lift))
-                            .h(px(metrics::UNIT + lift))
-                            .on_click(cx.listener(move |dock, _, _, cx| {
-                                cx.stop_propagation();
-                                if !dock.editing {
-                                    glint_apps::activate(&app);
-                                    dock.close_menus(cx);
-                                }
-                            }));
-                        let this = cx.entity().downgrade();
-                        // Running apps not pinned get "keep in dock" (RunningApps.tsx).
-                        let el = if self.editing && !a.pinned {
-                            el.child(badge(
-                                ("keep", i),
-                                Mark::Plus,
-                                th.accent,
-                                REMOVE_AT,
-                                move |_, cx| {
-                                    this.update(cx, |dock, cx| {
-                                        if let Some(a) = dock.apps.get_mut(i) {
-                                            a.pinned = true;
-                                            log::info!(
-                                                "dock: {} kept in the dock (not saved yet)",
-                                                a.name
-                                            );
-                                            // Pinned ones first, as the bar shows them.
-                                            dock.apps.sort_by_key(|a| !a.pinned);
-                                            dock.shifts.clear();
-                                            cx.notify();
-                                        }
-                                    })
-                                    .ok();
-                                },
-                            ))
-                        } else {
-                            el
-                        };
-                        let slot = div()
-                            .relative()
-                            .w(px(width))
-                            .h(px(metrics::UNIT))
-                            .child(el)
-                            .into_any_element();
-                        self.movable(List::Apps, i, &a.path, at, slot, cx)
-                    })
+                    .map(|(i, a)| self.app_slot(i, a, at, th, cx))
                     .collect();
                 let mut cluster = div()
                     .id(("slot", index))
                     .relative()
-                    .h(px(metrics::UNIT))
+                    .h(px(self.m.unit))
                     .flex()
                     .items_center();
                 if self.editing {
@@ -379,7 +363,7 @@ impl Dock {
                                         dock.press(List::Slots, index, f32::from(e.position.x), cx)
                                     }),
                                 )
-                                .w(px(APPS_GRIP))
+                                .w(px(APPS_GRIP * self.m.k))
                                 .h_full()
                                 .flex()
                                 .items_center()
@@ -391,10 +375,7 @@ impl Dock {
                                         }),
                                     )
                                 }))),
-                        )
-                        .when(editing, |d| {
-                            d.child(self.remove_badge(index, (-6.0, Some(-4.0), None), th, cx))
-                        });
+                        );
                 }
                 cluster.children(apps).into_any_element()
             }

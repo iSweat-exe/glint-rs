@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
-    SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, WS_EX_NOACTIVATE,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, WS_EX_NOACTIVATE,
 };
 
 /// Converts a raw handle (as stored in `isize`, which is `Send`) back to an HWND.
@@ -52,6 +52,14 @@ pub fn contains(r: RECT, p: POINT) -> bool {
 /// The window in front, as a raw handle (0: none).
 pub fn foreground() -> isize {
     unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// Brings a window to the front (it takes the keyboard). Not from the window's
+/// own thread in the middle of an update: it is told at once.
+pub fn activate(window: isize) {
+    if window != 0 {
+        let _ = unsafe { SetForegroundWindow(hwnd(window)) };
+    }
 }
 
 /// Shows a window without activating it, or hides it. Asynchronous: the

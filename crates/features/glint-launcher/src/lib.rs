@@ -2,53 +2,183 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The launcher (Launcher.tsx, Launcher.module.css, Alt+Space): the search
-//! field and, with an empty query, eight apps (those in the dock first,
-//! under "In your dock"); the first one is selected. Typing (and with it
-//! Glint's commands, which come up on a query) arrives with keyboard focus:
-//! the dock never takes the keyboard yet.
+//! The launcher (Launcher.tsx, Launcher.module.css, Alt+Space): a search
+//! field over Start's apps, Glint's commands and panels. With an empty query,
+//! eight apps, those kept in the dock first. The arrows choose, Enter opens,
+//! Escape closes.
+
+#![cfg(windows)]
+#![forbid(unsafe_code)]
+
+mod search;
 
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
+    AppContext as _, Context, Entity, Focusable as _, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Window,
+    div, prelude::FluentBuilder as _, px,
 };
 
-use glint_apps as apps;
-use glint_host::Ctx;
+use glint_apps::{self as apps, App};
+use glint_host::{Ctx, MenuKind, PanelKind};
 use glint_i18n::t;
-use glint_ui::{self as ui, Theme};
+use glint_ui::{self as ui, Changed, Field, Theme};
 
-/// Launcher.tsx: an empty query shows this many apps.
-const EMPTY_APPS: usize = 8;
+/// As many rows as the launcher shows.
+const ROWS: usize = 8;
 
 pub struct Launcher {
     ctx: Ctx,
+    field: Entity<Field>,
+    selected: usize,
+    _typed: Subscription,
+}
+
+/// What a row opens.
+#[derive(Clone)]
+enum What {
+    App(App),
+    Menu(MenuKind),
+    Edit,
+}
+
+#[derive(Clone)]
+struct Found {
+    name: String,
+    what: What,
 }
 
 impl Launcher {
-    pub fn new(ctx: Ctx, _: &mut Context<Self>) -> Self {
-        Self { ctx }
+    pub fn new(ctx: Ctx, cx: &mut Context<Self>) -> Self {
+        let field = cx.new(|cx| Field::new(t().search, cx).font_size(21.0));
+        let typed = cx.subscribe(&field, |l, _, _: &Changed, cx| {
+            l.selected = 0;
+            cx.notify();
+        });
+        Self {
+            ctx,
+            field,
+            selected: 0,
+            _typed: typed,
+        }
     }
 
-    /// The launcher's height for its content: padding, field, results.
+    /// The launcher's height: padding, field, results.
     pub fn height() -> f32 {
-        8.0 + 48.0 + 4.0 + 6.0 + 20.0 + EMPTY_APPS as f32 * 40.0 + 8.0
+        8.0 + 48.0 + 4.0 + 6.0 + 20.0 + ROWS as f32 * 40.0 + 8.0
+    }
+
+    fn found(&self, cx: &Context<Self>) -> Vec<Found> {
+        let query = self.field.read(cx).text().trim();
+        let settings = &self.ctx.settings.read(cx).v;
+        // Those of the dock first: ties keep this order.
+        let (mut list, others): (Vec<&App>, Vec<&App>) = apps::installed_apps()
+            .iter()
+            .partition(|a| settings.is_pinned(&a.path));
+        list.extend(others);
+        let app = |a: &&App| Found {
+            name: a.name.clone(),
+            what: What::App((*a).clone()),
+        };
+        if query.is_empty() {
+            return list.iter().take(ROWS).map(app).collect();
+        }
+        let mut all: Vec<Found> = list.iter().map(app).collect();
+        let l = &t().launch;
+        let command = |name: &str, what| Found {
+            name: name.to_string(),
+            what,
+        };
+        all.push(command(l.settings, What::Menu(MenuKind::Settings)));
+        all.push(command(l.edit, What::Edit));
+        all.push(command(t().gallery.title, What::Menu(MenuKind::Gallery)));
+        all.extend(
+            PanelKind::ALL
+                .into_iter()
+                .map(|k| command(k.title(), What::Menu(MenuKind::Panel(k)))),
+        );
+        let score = |f: &Found| {
+            let keys: &[String] = match &f.what {
+                What::App(a) => &a.matches,
+                _ => &[],
+            };
+            search::score(query, &f.name, keys)
+        };
+        let mut ranked: Vec<(f32, Found)> = all
+            .into_iter()
+            .map(|f| (score(&f), f))
+            .filter(|(s, _)| *s > 0.0)
+            .collect();
+        // Stable.
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+        ranked.into_iter().take(ROWS).map(|(_, f)| f).collect()
+    }
+
+    fn run(&self, found: &Found, window: &mut Window, cx: &mut Context<Self>) {
+        match &found.what {
+            What::App(a) => {
+                apps::activate(a, None);
+                self.ctx.close_menus(cx);
+            }
+            What::Menu(kind) => {
+                let (host, kind) = (self.ctx.host.clone(), *kind);
+                // Once this view is not being updated.
+                window.defer(cx, move |window, cx| host.open(kind, window, cx));
+            }
+            What::Edit => {
+                let host = self.ctx.host.clone();
+                window.defer(cx, move |_, cx| host.edit(cx));
+            }
+        }
+        self.field.update(cx, |f, cx| f.set_text("", cx));
+    }
+
+    fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let found = self.found(cx);
+        let last = found.len().saturating_sub(1);
+        match e.keystroke.key.as_str() {
+            "down" => {
+                self.selected = if self.selected >= last {
+                    0
+                } else {
+                    self.selected + 1
+                }
+            }
+            "up" => self.selected = self.selected.checked_sub(1).unwrap_or(last),
+            "enter" => {
+                if let Some(f) = found.get(self.selected) {
+                    self.run(f, window, cx);
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
+        cx.notify();
     }
 }
 
 /// A result row (`.result`): 40 px, 12 px of padding, 10 px gap, radius 26;
 /// the selected one on the accent pill, white.
-fn result(
-    id: impl Into<gpui::ElementId>,
-    icon: impl IntoElement,
-    name: impl Into<gpui::SharedString>,
-    selected: bool,
-    th: &Theme,
-) -> gpui::Stateful<gpui::Div> {
+fn result(i: usize, f: &Found, selected: bool, th: &Theme) -> gpui::Stateful<gpui::Div> {
     let fg = if selected { gpui::white() } else { th.fg };
+    let dim = if selected {
+        gpui::white().opacity(0.8)
+    } else {
+        th.dim
+    };
     let hover = th.hover;
+    let icon = match &f.what {
+        What::App(a) => ui::app_tile(&a.path, &a.name, 26.0),
+        _ => div()
+            .size(px(26.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(ui::glyph("command", 18.0, dim))
+            .into_any_element(),
+    };
     div()
-        .id(id)
+        .id(("launcher-app", i))
         .h(px(40.0))
         .flex_none()
         .px(px(12.0))
@@ -60,34 +190,36 @@ fn result(
         .when(selected, |d| d.bg(th.accent))
         .when(!selected, |d| d.hover(move |s| s.bg(hover)))
         .child(icon)
-        .child(ui::text(name, 14.0, fg).flex_1().truncate())
+        .child(
+            ui::text(f.name.clone(), 14.0, fg)
+                .flex_1()
+                .min_w_0()
+                .truncate(),
+        )
+        .when(!matches!(f.what, What::App(_)), |d| {
+            d.child(ui::text(t().launch.command, 11.5, dim))
+        })
 }
 
 impl Render for Launcher {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = self.ctx.theme(cx);
-        let l = &t().launch;
-        let all = apps::installed_apps();
-        let (mut list, others): (Vec<_>, Vec<_>) = all.into_iter().partition(|a| a.pinned);
-        list.extend(others);
-        list.truncate(EMPTY_APPS);
-        let rows: Vec<AnyElement> = list
-            .into_iter()
+        // Nothing else in it takes the keyboard.
+        if !self.field.focus_handle(cx).is_focused(window) {
+            let field = self.field.clone();
+            window.defer(cx, move |window, cx| {
+                field.update(cx, |f, cx| f.focus(window, cx));
+            });
+        }
+        let found = self.found(cx);
+        let typed = !self.field.read(cx).text().trim().is_empty();
+        let rows: Vec<_> = found
+            .iter()
             .enumerate()
-            .map(|(i, a)| {
-                let ctx = self.ctx.clone();
-                result(
-                    ("launcher-app", i),
-                    ui::app_tile(&a.path, &a.name, 26.0),
-                    a.name.clone(),
-                    i == 0,
-                    &th,
-                )
-                .on_click(move |_, _, cx| {
-                    apps::activate(&a);
-                    ctx.close_menus(cx);
-                })
-                .into_any_element()
+            .map(|(i, f)| {
+                let f2 = f.clone();
+                result(i, f, i == self.selected, &th)
+                    .on_click(cx.listener(move |l, _, window, cx| l.run(&f2, window, cx)))
             })
             .collect();
         div()
@@ -96,6 +228,7 @@ impl Render for Launcher {
             .flex()
             .flex_col()
             .text_color(th.fg)
+            .on_key_down(cx.listener(|l, e, window, cx| l.key(e, window, cx)))
             // The field (`.field`): 48 px, 12 px of padding, the 18 px magnifier, 21 px text.
             .child(
                 div()
@@ -106,7 +239,7 @@ impl Render for Launcher {
                     .items_center()
                     .gap(px(10.0))
                     .child(ui::glyph("magnifier", 18.0, th.dim))
-                    .child(ui::text(t().search, 21.0, th.dim.opacity(0.8))),
+                    .child(Field::view(&self.field, &th, cx)),
             )
             // Results: 4 px down, a 0.5 px divider, 6 px of padding.
             .child(
@@ -117,11 +250,21 @@ impl Render for Launcher {
                     .border_color(th.separator)
                     .flex()
                     .flex_col()
-                    .child(
-                        div().pt(px(4.0)).px(px(12.0)).pb(px(6.0)).child(
-                            ui::text(l.in_dock, 10.0, th.dim).font_weight(FontWeight::SEMIBOLD),
-                        ),
-                    )
+                    .when(!typed, |d| {
+                        d.child(
+                            div().pt(px(4.0)).px(px(12.0)).pb(px(6.0)).child(
+                                ui::text(t().launch.in_dock, 10.0, th.dim)
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            ),
+                        )
+                    })
+                    .when(typed && found.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .p(px(14.0))
+                                .child(ui::hint(t().x.no_result, &th).text_center()),
+                        )
+                    })
                     .children(rows),
             )
     }
