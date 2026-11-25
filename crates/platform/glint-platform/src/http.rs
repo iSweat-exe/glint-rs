@@ -30,6 +30,7 @@ pub struct Request {
     /// The text and its media type.
     body: Option<(String, &'static str)>,
     timeout: Duration,
+    redirect: bool,
 }
 
 pub struct Response {
@@ -43,24 +44,27 @@ impl Response {
     }
 }
 
-/// The app's one client: each has its own connections, they are meant to be
-/// reused. Nothing is cached: every caller wants fresh data.
-fn client() -> Result<HttpClient, String> {
-    static CLIENT: OnceLock<HttpClient> = OnceLock::new();
-    if let Some(c) = CLIENT.get() {
+/// The app's clients (following redirects or not): each has its own
+/// connections, they are meant to be reused. Nothing is cached: every caller
+/// wants fresh data.
+fn client(redirect: bool) -> Result<HttpClient, String> {
+    static CLIENTS: [OnceLock<HttpClient>; 2] = [OnceLock::new(), OnceLock::new()];
+    let shared = &CLIENTS[usize::from(redirect)];
+    if let Some(c) = shared.get() {
         return Ok(c.clone());
     }
     let make = || -> windows::core::Result<HttpClient> {
         let filter = HttpBaseProtocolFilter::new()?;
         // A failure is an error, not a Windows dialog asking for a password.
         filter.SetAllowUI(false)?;
+        filter.SetAllowAutoRedirect(redirect)?;
         let cache = filter.CacheControl()?;
         cache.SetReadBehavior(HttpCacheReadBehavior::NoCache)?;
         cache.SetWriteBehavior(HttpCacheWriteBehavior::NoCache)?;
         HttpClient::Create(&filter)
     };
     let client = make().map_err(|e| e.message())?;
-    Ok(CLIENT.get_or_init(|| client).clone())
+    Ok(shared.get_or_init(|| client).clone())
 }
 
 pub fn get(url: impl Into<String>) -> Request {
@@ -70,6 +74,7 @@ pub fn get(url: impl Into<String>) -> Request {
         headers: Vec::new(),
         body: None,
         timeout: TIMEOUT,
+        redirect: true,
     }
 }
 
@@ -97,6 +102,17 @@ impl Request {
 
     pub fn form(mut self, body: String) -> Self {
         self.body = Some((body, "application/x-www-form-urlencoded"));
+        self
+    }
+
+    /// The answer may not send elsewhere (what it carries is secret).
+    pub fn no_redirect(mut self) -> Self {
+        self.redirect = false;
+        self
+    }
+
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
         self
     }
 
@@ -130,7 +146,9 @@ impl Request {
         }
         let until = Instant::now() + self.timeout;
         let left = || until.saturating_duration_since(Instant::now());
-        let answer = client()?.SendRequestAsync(&message).map_err(text)?;
+        let answer = client(self.redirect)?
+            .SendRequestAsync(&message)
+            .map_err(text)?;
         let answer = wait(&answer, left()).map_err(|e| format!("request failed: {e}"))?;
         let status = answer.StatusCode().map_err(text)?.0 as u16;
         let buffer = answer

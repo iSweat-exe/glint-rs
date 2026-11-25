@@ -1667,6 +1667,11 @@ name = "glint-home"
 version = "0.1.0"
 dependencies = [
  "glint-core",
+ "glint-platform",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
