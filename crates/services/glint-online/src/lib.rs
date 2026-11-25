@@ -4,6 +4,7 @@
 
 //! Services on the internet: weather, calendars, accounts, AI usage.
 
+#![cfg(windows)]
 #![forbid(unsafe_code)]
 
 pub mod accounts;

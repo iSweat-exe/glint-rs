@@ -1715,6 +1715,12 @@ name = "glint-online"
 version = "0.1.0"
 dependencies = [
  "glint-core",
+ "glint-platform",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "windows 0.62.2",
 ]
 
 [[package]]

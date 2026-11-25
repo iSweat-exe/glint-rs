@@ -39,13 +39,20 @@ impl<T: RuntimeType + 'static, P: RuntimeType + 'static> Operation
     }
 }
 
+/// Its message, or its code when Windows has none.
+fn describe(e: windows::core::Error) -> String {
+    match e.message() {
+        m if m.trim().is_empty() => format!("error 0x{:08X}", e.code().0),
+        m => m,
+    }
+}
+
 /// The operation's result; cancelled when it takes longer than `limit`.
 pub fn wait<O: Operation>(op: &O, limit: Duration) -> Result<O::Output, String> {
-    let text = |e: windows::core::Error| e.message();
-    let info = op.info().map_err(text)?;
+    let info = op.info().map_err(describe)?;
     let start = Instant::now();
     let mut step = Duration::from_millis(1);
-    while info.Status().map_err(text)? == AsyncStatus::Started {
+    while info.Status().map_err(describe)? == AsyncStatus::Started {
         if start.elapsed() > limit {
             let _ = info.Cancel();
             return Err("timed out".into());
@@ -53,7 +60,7 @@ pub fn wait<O: Operation>(op: &O, limit: Duration) -> Result<O::Output, String> 
         std::thread::sleep(step);
         step = (step * 2).min(Duration::from_millis(25));
     }
-    op.results().map_err(text)
+    op.results().map_err(describe)
 }
 
 /// This thread may use COM objects, from any thread.

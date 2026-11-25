@@ -190,6 +190,22 @@ pub fn host_of(url: &str) -> String {
 mod tests {
     use super::*;
 
+    /// Asks the servers Glint uses: `cargo test -p glint-platform http -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live() {
+        for url in [
+            "https://www.bing.com/",
+            "https://api.open-meteo.com/v1/forecast?latitude=48.85&longitude=2.35",
+            "https://osu.ppy.sh/",
+            "https://eu.posthog.com/",
+            "https://api.anthropic.com/",
+            "https://calendar.google.com/",
+        ] {
+            println!("{url} {:?}", get(url).send().map(|r| r.status));
+        }
+    }
+
     #[test]
     fn queries_are_encoded() {
         assert_eq!(encode("a b&é"), "a%20b%26%C3%A9");
