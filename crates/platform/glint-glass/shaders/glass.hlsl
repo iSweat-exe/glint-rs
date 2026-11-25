@@ -1,0 +1,150 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+// The Clear Glass surface: refraction, dispersion, rim light and shadow.
+// Port of GLASS_WGSL (OLD/src/glass/shader.ts).
+// `hlsl_polyline()` (glint-geometry) is put in front at compile time.
+
+cbuffer U : register(b0) {
+  float2 surf_origin;   // surface top-left, swap chain (= client area) px
+  float2 surf_size;     // surface size, device px
+  float2 tex_size;      // desktop texture size
+  float radius;         // corner radius, device px
+  float bezel;          // curved rim width, device px
+  float disp_scale;     // profile (CSS px) -> displacement (device px)
+  float dispersion;     // relative spread of red / blue
+  float blur;           // frost radius, device px (0 = clear)
+  float spec_opacity;
+  float spec_saturation;
+  float dpr;
+  float2 light;         // light direction (cos, sin)
+  float opacity;        // the surface's effective CSS opacity
+  float2 tex_origin;    // where the desktop texture starts, swap chain px
+  float shadow_alpha;   // drop shadow outside the surface
+  float shadow_blur;    // its blur, device px
+  float shadow_y;       // its offset down, device px
+  float2 pad_;
+  float4 profile[32];   // 128 samples of the displacement across the bezel
+};
+
+Texture2D desktop : register(t0);
+SamplerState samp : register(s0);
+
+float4 vs(uint i : SV_VertexID) : SV_Position {
+  // One triangle covering the target; the scissor keeps it to the surface.
+  float2 p = float2((i << 1) & 2, i & 2);
+  return float4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// Apple's continuous corners (glint-geometry, corner.rs): the corner is a polyline of
+// UIKit's curve, `CORNER` (r = 1, from (K, 0) to (0, K)), prepended to this
+// source. `uv`: insets from the two edges of the nearest corner, in radii.
+float corner_sdf(float2 uv) {
+  float best = 1e9;
+  float edge_v = 0.0; // the curve's inset from the horizontal edge at uv.x
+  [loop] for (uint i = 0; i + 1 < CORNER_N; i++) {
+    float2 a = CORNER[i], b = CORNER[i + 1];
+    float2 ab = b - a;
+    float t = saturate(dot(uv - a, ab) / dot(ab, ab));
+    best = min(best, length(uv - (a + ab * t)));
+    if (uv.x <= a.x && uv.x >= b.x && a.x > b.x) edge_v = lerp(a.y, b.y, (a.x - uv.x) / (a.x - b.x));
+  }
+  bool inside = uv.x > 0.0 && uv.y > edge_v;
+  return inside ? -best : best;
+}
+
+// Signed distance to the surface (a rounded rectangle of half size c, its
+// corners continuous of radius r), from p (surface px).
+float sdf(float2 p, float2 c, float r) {
+  float2 q = abs(p - c);
+  if (r > 0.0) {
+    float2 uv = (c - q) / r;
+    if (uv.x < CORNER_K && uv.y < CORNER_K) return corner_sdf(uv) * r;
+  }
+  float2 d = q - c;
+  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+float2 outward(float2 p, float2 c, float r) {
+  const float e = 0.5;
+  float2 g = float2(sdf(p + float2(e, 0), c, r) - sdf(p - float2(e, 0), c, r),
+                    sdf(p + float2(0, e), c, r) - sdf(p - float2(0, e), c, r));
+  float l = length(g);
+  return l > 1e-5 ? g / l : float2(0, 0);
+}
+
+float profile_at(float t) {
+  float x = clamp(t, 0.0, 0.9999) * 128.0;
+  uint i = (uint)floor(x);
+  uint j = min(i + 1, 127u);
+  float a = profile[i >> 2][i & 3];
+  float b = profile[j >> 2][j & 3];
+  return lerp(a, b, frac(x));
+}
+
+float3 sample_at(float2 px) {
+  return desktop.SampleLevel(samp, px / tex_size, 0).rgb;
+}
+
+float3 frosted(float2 px) {
+  if (blur <= 0.0) return sample_at(px);
+  float3 acc = sample_at(px) * 0.2;
+  [unroll] for (uint k = 0; k < 8; k++) {
+    float a = k * 0.7853982;
+    float ring = (k & 1) == 1 ? 1.0 : 0.5;
+    acc += sample_at(px + float2(cos(a), sin(a)) * blur * ring) * 0.1;
+  }
+  return acc;
+}
+
+float4 ps(float4 pos : SV_Position) : SV_Target {
+  float2 p = pos.xy - surf_origin;
+  float2 c = surf_size * 0.5;
+  // Continuous corners need 1.53 r of each side: a pill takes h / 2 / K.
+  float r = min(radius, min(c.x, c.y) / CORNER_K);
+  float d = sdf(p, c, r);
+  float coverage = clamp(0.5 - d, 0.0, 1.0);
+  // The drop shadow, outside the glass only (CSS blur b: a Gaussian of
+  // sigma b / 2, its CDF approximated by a logistic).
+  float shadow = 0.0;
+  if (shadow_alpha > 0.0 && coverage < 1.0) {
+    float sigma = max(shadow_blur * 0.5, 0.5);
+    float ds = sdf(p - float2(0.0, shadow_y), c, r);
+    shadow = shadow_alpha / (1.0 + exp(1.702 * ds / sigma)) * opacity * (1.0 - coverage);
+  }
+  if (coverage <= 0.0) return float4(0, 0, 0, shadow);
+
+  float from_edge = max(-d, 0.0);
+  float b = min(bezel, r);
+  float2 n = float2(0, 0);
+  if (from_edge < max(b, dpr)) n = outward(p, c, r);
+
+  float2 disp = float2(0, 0);
+  if (b > 0.0 && from_edge < b) disp = -n * profile_at(from_edge / b) * disp_scale;
+
+  float2 at = pos.xy - tex_origin;
+  float3 col;
+  if (dispersion > 0.0 && dot(disp, disp) > 0.0) {
+    col = float3(frosted(at + disp * (1.0 - dispersion)).r,
+                 frosted(at + disp).g,
+                 frosted(at + disp * (1.0 + dispersion)).b);
+  } else {
+    col = frosted(at + disp);
+  }
+
+  float rim = 1.0 - pow(1.0 - min(from_edge / dpr, 1.0), 2.0);
+  float facing = 0.0;
+  if (from_edge < dpr && rim > 0.0) facing = abs(dot(float2(n.x, -n.y), light)) * sqrt(rim);
+  float spec = facing * facing;
+  float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
+  float3 saturated = saturate(lum + (col - lum) * spec_saturation);
+  col = lerp(col, saturated, spec);
+  col = lerp(col, float3(facing, facing, facing), spec * spec_opacity);
+
+  float a = coverage * opacity;
+#ifdef GLASS_DEBUG
+  col = lerp(col, float3(1, 0, 1), 0.6); // GLINT_GLASS_DEBUG=1: shows which pixels Rust draws
+#endif
+  return float4(col * a, a + shadow);
+}

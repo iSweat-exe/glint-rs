@@ -1,0 +1,32 @@
+# Copyright (c) 2026 Glint. All rights reserved.
+# Glint proprietary and confidential source code. Copying, modification,
+# distribution or use without Glint's prior written permission is prohibited.
+
+[package]
+name = "glint-settings-panel"
+description = "The Settings panel."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glint-core.workspace = true
+glint-desktop.workspace = true
+glint-host.workspace = true
+glint-i18n.workspace = true
+glint-online.workspace = true
+glint-settings.workspace = true
+glint-system.workspace = true
+glint-ui.workspace = true
+glint-update.workspace = true
+
+gpui.workspace = true

@@ -1,0 +1,105 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+//! Windows: handles, rectangles, styles, visibility.
+
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
+    SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, WS_EX_NOACTIVATE,
+};
+
+/// Converts a raw handle (as stored in `isize`, which is `Send`) back to an HWND.
+pub fn hwnd(raw: isize) -> HWND {
+    HWND(raw as *mut core::ffi::c_void)
+}
+
+/// The client area of a window, screen coordinates (physical px).
+pub fn client_rect(hwnd: HWND) -> Option<RECT> {
+    let mut rc = RECT::default();
+    let mut origin = POINT::default();
+    unsafe {
+        GetClientRect(hwnd, &mut rc).ok()?;
+        ClientToScreen(hwnd, &mut origin).ok().ok()?;
+    }
+    Some(RECT {
+        left: origin.x,
+        top: origin.y,
+        right: origin.x + rc.right - rc.left,
+        bottom: origin.y + rc.bottom - rc.top,
+    })
+}
+
+/// The whole window, screen coordinates (physical px).
+pub fn window_rect(hwnd: HWND) -> Option<RECT> {
+    let mut rc = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rc) }.ok()?;
+    Some(rc)
+}
+
+/// `p` is in `r` (right and bottom edges excluded).
+pub fn contains(r: RECT, p: POINT) -> bool {
+    p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
+}
+
+/// The window in front, as a raw handle (0: none).
+pub fn foreground() -> isize {
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// Shows a window without activating it, or hides it. Asynchronous: the
+/// window's thread is never waited for.
+pub fn set_visible(hwnd: HWND, on: bool) {
+    unsafe {
+        let _ = ShowWindowAsync(hwnd, if on { SW_SHOWNOACTIVATE } else { SW_HIDE });
+    }
+}
+
+/// Moves and resizes a window, leaving the order and the focus as they are.
+/// Asynchronous when another thread's.
+pub fn move_to(hwnd: HWND, r: RECT) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+        );
+    }
+}
+
+/// Makes a window an overlay: it never takes the focus from the app in use, and has no
+/// DWM corner rounding or border of its own (it is a transparent canvas).
+pub fn prepare_overlay(ui: HWND) {
+    if ui.0.is_null() {
+        return;
+    }
+    unsafe {
+        let ex = GetWindowLongPtrW(ui, GWL_EXSTYLE);
+        SetWindowLongPtrW(ui, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE.0 as isize);
+        let corner = DWMWCP_DONOTROUND;
+        let _ = DwmSetWindowAttribute(
+            ui,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const _ as *const _,
+            size_of_val(&corner) as u32,
+        );
+        let none = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            ui,
+            DWMWA_BORDER_COLOR,
+            &none as *const _ as *const _,
+            size_of_val(&none) as u32,
+        );
+    }
+}

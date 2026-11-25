@@ -1,0 +1,27 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+//! Audio output (small): the volume ring.
+
+use glint_ui::{self as ui, Theme};
+use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, div, px};
+
+use super::ring::ring;
+use glint_media::audio;
+
+/// audio-output, small: a 44 px ring (stroke 4, sys blue) around the speaker.
+pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
+    base.justify_center()
+        .child(
+            div()
+                .relative()
+                .size(px(44.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(ring(audio::master(), 4.0, th.strong, th.blue))
+                .child(ui::glyph("speaker", 16.0, th.fg)),
+        )
+        .into_any_element()
+}

@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Glint. All rights reserved.
+# Glint proprietary and confidential source code. Copying, modification,
+# distribution or use without Glint's prior written permission is prohibited.
+
+[package]
+name = "glint-dock"
+description = "The dock: window, bar, menus and motion."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glint-apps.workspace = true
+glint-desktop.workspace = true
+glint-gallery.workspace = true
+glint-geometry.workspace = true
+glint-glass.workspace = true
+glint-host.workspace = true
+glint-i18n.workspace = true
+glint-launcher.workspace = true
+glint-panels.workspace = true
+glint-platform.workspace = true
+glint-settings.workspace = true
+glint-settings-panel.workspace = true
+glint-ui.workspace = true
+glint-update.workspace = true
+glint-widgets.workspace = true
+
+anyhow.workspace = true
+gpui.workspace = true
+log.workspace = true
+raw-window-handle.workspace = true

@@ -1,0 +1,34 @@
+# Copyright (c) 2026 Glint. All rights reserved.
+# Glint proprietary and confidential source code. Copying, modification,
+# distribution or use without Glint's prior written permission is prohibited.
+
+[package]
+name = "glint-panels"
+description = "The large panels of the widgets, and the tray."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glint-apps.workspace = true
+glint-clipboard.workspace = true
+glint-desktop.workspace = true
+glint-home.workspace = true
+glint-host.workspace = true
+glint-i18n.workspace = true
+glint-media.workspace = true
+glint-online.workspace = true
+glint-platform.workspace = true
+glint-system.workspace = true
+glint-ui.workspace = true
+
+gpui.workspace = true

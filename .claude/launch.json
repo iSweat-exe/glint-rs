@@ -2,35 +2,16 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "vite",
+      "name": "old-vite",
       "runtimeExecutable": "bun",
-      "runtimeArgs": [
-        "run",
-        "dev"
-      ],
+      "runtimeArgs": ["--cwd", "OLD", "run", "dev"],
       "port": 1420
     },
     {
-      "name": "site",
+      "name": "old-site",
       "runtimeExecutable": "bun",
-      "runtimeArgs": [
-        "run",
-        "site:dev"
-      ],
+      "runtimeArgs": ["--cwd", "OLD", "run", "site:dev"],
       "port": 1430
-    },
-    {
-      "name": "site-preview",
-      "runtimeExecutable": "bun",
-      "runtimeArgs": [
-        "run",
-        "site:preview",
-        "--",
-        "--port",
-        "4173",
-        "--strictPort"
-      ],
-      "port": 4173
     }
   ]
 }

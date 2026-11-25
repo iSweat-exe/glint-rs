@@ -1,7 +1,7 @@
-node_modules
-dist
-src-tauri/target
-src-tauri/gen
+/target
 *.log
-dist-ssr
+*.pdb
+# Local machine
+.idea
+.vscode
 .impeccable

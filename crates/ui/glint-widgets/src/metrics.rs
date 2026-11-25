@@ -1,0 +1,23 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+//! The bar's metrics (OLD/src/styles/tokens.ts): a widget is N units of
+//! 64 px with 8 px between (`N*64 + (N-1)*8`) on a tile of radius 18; apps sit
+//! in 52 px slots with 46 px icons; the bar is 80 px tall with 26 px corners.
+
+pub const UNIT: f32 = 64.0;
+pub const GAP: f32 = 8.0;
+pub const PAD: f32 = 8.0;
+pub const APP_SLOT: f32 = 52.0;
+pub const APP_ICON: f32 = 46.0;
+pub const HEIGHT: f32 = 80.0;
+pub const RADIUS: f32 = 26.0;
+/// A widget's tile (`--r-item`).
+pub const ITEM_R: f32 = 18.0;
+
+/// The width of a widget of `units`.
+pub fn width(units: u32) -> f32 {
+    let n = units as f32;
+    n * UNIT + (n - 1.0) * GAP
+}

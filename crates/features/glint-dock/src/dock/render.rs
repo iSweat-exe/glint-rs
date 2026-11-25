@@ -1,0 +1,157 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+//! One frame of the dock.
+
+use super::*;
+
+/// AppsCluster.tsx `APPS_GRIP`.
+pub(super) const APPS_GRIP: f32 = 18.0;
+
+impl Render for Dock {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        glint_ui::icons_frame();
+        // Everything is evaluated for the vblank this frame will be shown at,
+        // as the glass does.
+        let at = clock::next_vblank();
+        self.menus.retain(|m| !m.grow.closed(at));
+        let dy = self.slide.at(at);
+        self.magnify(at, window, cx);
+        let magnifying = !self.magnifier.settled();
+        let animating = magnifying
+            || !self.slide.done(at)
+            || self.menus.iter().any(|m| !m.grow.done(at))
+            || !self.shifts.done(at)
+            || self.wiggles(cx);
+        if animating {
+            window.request_animation_frame();
+        }
+        self.update_region(window, Instant::now());
+        let th = self.theme(cx);
+        let pill = self.pill(window);
+
+        // The glass gets every shape with its motion (a no-op if unchanged).
+        let mut surfaces = vec![glass::Surface {
+            shape: pill,
+            grow: None,
+            slides: true,
+            live: magnifying,
+            reach: self.magnify_zone(window).map(|(l, r, _)| (l, r)),
+            shadow: PILL_SHADOW,
+        }];
+        surfaces.extend(self.menus.iter().map(Menu::surface));
+        glass::set_surfaces(surfaces, window.scale_factor());
+
+        let menus: Vec<_> = self
+            .menus
+            .iter()
+            .enumerate()
+            .map(|(i, m)| m.render(i, at, &th, self.hovered, self.editing, cx))
+            .collect();
+        let slots: Vec<_> = self
+            .layout
+            .clone()
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| self.slot(i, s, at, &th, cx))
+            .collect();
+        let add = self.editing.then(|| {
+            div()
+                .id("add-widgets")
+                .relative()
+                .w(px(ADD_SLOT))
+                .h(px(metrics::UNIT))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .child(
+                    div()
+                        .size(px(40.0))
+                        .rounded_full()
+                        .bg(th.hover)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(glint_ui::glyph("plus", 18.0, th.fg)),
+                )
+                .on_click(cx.listener(|dock, _, window, cx| {
+                    cx.stop_propagation();
+                    dock.open(MenuKind::Gallery, window, cx);
+                }))
+        });
+
+        div()
+            .size_full()
+            .relative()
+            .child(
+                div()
+                    .id("dock")
+                    .role(Role::Toolbar)
+                    .aria_label(if self.editing {
+                        "Glint, editing"
+                    } else {
+                        "Glint"
+                    })
+                    .absolute()
+                    .left(px(pill.x))
+                    .top(px(pill.y + dy))
+                    .w(px(pill.w))
+                    .h(px(pill.h))
+                    // The theme's tint (over the glass, or an opaque-looking
+                    // pane), and its stroke.
+                    .child(paint::continuous(PILL_R, th.pill, Some(th.stroke)))
+                    .text_color(th.fg)
+                    .flex()
+                    .items_center()
+                    .gap(px(metrics::GAP))
+                    .px(px(metrics::PAD))
+                    .font_family(glint_ui::FONT)
+                    .on_mouse_move(cx.listener(|dock, _, window, cx| {
+                        if dock.magnify_stale(window, cx) {
+                            cx.notify();
+                        }
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|dock, e: &gpui::MouseDownEvent, window, cx| {
+                            dock.toggle_menu(
+                                MenuKind::Context,
+                                f32::from(e.position.x),
+                                window,
+                                cx,
+                            );
+                        }),
+                    )
+                    .on_click(cx.listener(|dock, _, _, cx| dock.close_menus(cx)))
+                    .children(slots)
+                    .children(add),
+            )
+            .children(menus)
+            .children(self.drag.is_some().then(|| drag_events(cx.entity())))
+    }
+}
+
+/// Follows the mouse during a drag, wherever it is (window-level events).
+fn drag_events(dock: Entity<Dock>) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let moved = dock.clone();
+            window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    moved.update(cx, |dock, cx| dock.drag_to(f32::from(e.position.x), cx));
+                }
+            });
+            window.on_mouse_event(move |e: &gpui::MouseUpEvent, phase, _, cx| {
+                if phase == gpui::DispatchPhase::Capture && e.button == MouseButton::Left {
+                    dock.update(cx, |dock, cx| dock.drop_item(cx));
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}

@@ -1,0 +1,87 @@
+# Copyright (c) 2026 Glint. All rights reserved.
+# Glint proprietary and confidential source code. Copying, modification,
+# distribution or use without Glint's prior written permission is prohibited.
+
+[workspace]
+resolver = "3"
+members = ["apps/*", "crates/*/*", "tools/*"]
+default-members = ["apps/glint"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+authors = ["Glint"]
+license-file = "LICENSE"
+publish = false
+
+[workspace.dependencies]
+# Glint
+glint-apps = { path = "crates/services/glint-apps" }
+glint-assets = { path = "crates/ui/glint-assets" }
+glint-clipboard = { path = "crates/services/glint-clipboard" }
+glint-core = { path = "crates/foundation/glint-core" }
+glint-desktop = { path = "crates/services/glint-desktop" }
+glint-dock = { path = "crates/features/glint-dock" }
+glint-gallery = { path = "crates/features/glint-gallery" }
+glint-geometry = { path = "crates/foundation/glint-geometry" }
+glint-glass = { path = "crates/platform/glint-glass" }
+glint-home = { path = "crates/services/glint-home" }
+glint-host = { path = "crates/ui/glint-host" }
+glint-i18n = { path = "crates/foundation/glint-i18n" }
+glint-launcher = { path = "crates/features/glint-launcher" }
+glint-media = { path = "crates/services/glint-media" }
+glint-online = { path = "crates/services/glint-online" }
+glint-panels = { path = "crates/features/glint-panels" }
+glint-platform = { path = "crates/platform/glint-platform" }
+glint-settings = { path = "crates/foundation/glint-settings" }
+glint-settings-panel = { path = "crates/features/glint-settings-panel" }
+glint-system = { path = "crates/services/glint-system" }
+glint-ui = { path = "crates/ui/glint-ui" }
+glint-update = { path = "crates/services/glint-update" }
+glint-widgets = { path = "crates/ui/glint-widgets" }
+
+# GPUI from Zed's repository, pinned: the crates.io release (0.2.2) dates
+# from October 2025, and GPUI moves fast (Windows backend, accessibility).
+gpui = { git = "https://github.com/zed-industries/zed", rev = "c506354e4cd62212e8f61754b9d210e0577592d0" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "c506354e4cd62212e8f61754b9d210e0577592d0" }
+# Same majors as GPUI's, so that the build holds one copy of each.
+image = { version = "0.25", default-features = false }
+windows = "0.62"
+
+anyhow = "1"
+env_logger = "0.11"
+log = "0.4"
+parking_lot = "0.12"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Same as Zed's workspace (a git dependency does not inherit its patches).
+[patch.crates-io]
+async-task = { git = "https://github.com/smol-rs/async-task", rev = "41fd3359c75e221bd8b187a8ee361aa309c1714c" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# One glass uniform or control takes what it takes.
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# The glass loops over pixels on the CPU fallback path: fast in dev too.
+[profile.dev.package.glint-glass]
+opt-level = 2
+
+# So do the icons, when they are scaled.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

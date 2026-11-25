@@ -1,0 +1,221 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+//! Where things are: the pill, the glass, the window regions.
+
+use super::*;
+
+impl Dock {
+    pub(super) fn area(window: &Window) -> (f32, f32) {
+        let s = window.viewport_size();
+        (f32::from(s.width), f32::from(s.height))
+    }
+
+    /// The bar's width without magnification: its slots, gaps and padding.
+    pub(super) fn base_width(&self) -> f32 {
+        let slots: f32 = self.layout.iter().map(|s| self.slot_width(*s)).sum();
+        let mut n = self.layout.len();
+        let mut w = slots;
+        if self.editing {
+            w += ADD_SLOT;
+            n += 1;
+        }
+        2.0 * metrics::PAD + w + n.saturating_sub(1) as f32 * metrics::GAP
+    }
+
+    pub(super) fn slot_width(&self, s: Slot) -> f32 {
+        match s {
+            Slot::Wallpaper => metrics::UNIT,
+            // The grip of the edit mode adds 14 px.
+            Slot::Apps => {
+                self.apps.len() as f32 * metrics::APP_SLOT
+                    + if self.editing { APPS_GRIP } else { 0.0 }
+            }
+            Slot::Separator => bar::separator_width(),
+            Slot::Widget(w) => w.width(),
+            Slot::Tray => bar::tray_width(),
+        }
+    }
+
+    /// The pill (as wide as it is now, not sliding), logical px of the window.
+    pub(super) fn pill(&self, window: &Window) -> Shape {
+        let (w, h) = Self::area(window);
+        let bar_w = (self.base_width() + self.magnifier.widening()).min(w - 16.0);
+        Shape {
+            x: ((w - bar_w) / 2.0).round(),
+            y: h - GAP - PILL_H,
+            w: bar_w,
+            h: PILL_H,
+            r: PILL_R,
+            opacity: 1.0,
+        }
+    }
+
+    /// A shape in screen px (for the cursor), from the window's client origin.
+    pub(super) fn on_screen(&self, s: Shape, window: &Window) -> Option<RECT> {
+        let c = self.placed?;
+        let k = window.scale_factor();
+        Some(RECT {
+            left: c.left + (s.x * k).round() as i32,
+            top: c.top + (s.y * k).round() as i32,
+            right: c.left + ((s.x + s.w) * k).round() as i32,
+            bottom: c.top + ((s.y + s.h) * k).round() as i32,
+        })
+    }
+
+    /// The cursor is on the pill, an icon risen above it, or an open menu.
+    pub(super) fn cursor_on_shapes(&self, cursor: POINT, window: &Window) -> bool {
+        let on_bar = self.slide.target() == 0.0
+            && self.placed.is_some_and(|c| {
+                let k = window.scale_factor();
+                let at = (
+                    (cursor.x - c.left) as f32 / k,
+                    (cursor.y - c.top) as f32 / k,
+                );
+                self.on_bar(at, window)
+            });
+        if on_bar {
+            return true;
+        }
+        self.menus
+            .iter()
+            .filter(|m| !m.closing())
+            .filter_map(|m| self.on_screen(m.shape, window))
+            .any(|r| win::contains(r, cursor))
+    }
+
+    /// Keeps the dock on the whole work area: it grows when the taskbar is
+    /// hidden, shrinks when it is back.
+    pub(super) fn follow_work_area(&mut self, cx: &mut Context<Self>) {
+        let (Some(now), Some(whole)) = (win::client_rect(self.ui), win::window_rect(self.ui))
+        else {
+            return;
+        };
+        let middle = ((now.left + now.right) / 2, (now.top + now.bottom) / 2);
+        let Some(work) = win::monitor_at(middle.0, middle.1).map(|m| m.work) else {
+            return;
+        };
+        if now == work || work.right <= work.left || work.bottom <= work.top {
+            return;
+        }
+        // Windows is asked once per work area: it may place the window otherwise.
+        if self.work == Some(work) {
+            return;
+        }
+        self.work = Some(work);
+        // Their places were those of the previous area.
+        self.close_menus(cx);
+        // The client area on the work area: the frame goes around it.
+        let to = RECT {
+            left: work.left - (now.left - whole.left),
+            top: work.top - (now.top - whole.top),
+            right: work.right + (whole.right - now.right),
+            bottom: work.bottom + (whole.bottom - now.bottom),
+        };
+        // From another thread: moved from here, GPUI would hear of its new
+        // size in the middle of this update, and drop it.
+        let ui = self.ui.0 as isize;
+        cx.background_executor()
+            .spawn(async move { win::move_to(win::hwnd(ui), to) })
+            .detach();
+        cx.notify();
+    }
+
+    /// The glass window on the dock's client area, and the glass target.
+    /// Checked on every tick: a no-op unless the dock window moved.
+    pub(super) fn place_glass(&mut self, window: &Window) {
+        let Some(client) = win::client_rect(self.ui) else {
+            return;
+        };
+        if self.placed == Some(client) {
+            return;
+        }
+        self.placed = Some(client);
+        self.region.clear(); // re-applied with the new place
+        if let Some(g) = &self.glass {
+            g.place(client);
+        }
+        let monitor = win::monitor_at(
+            (client.left + client.right) / 2,
+            (client.top + client.bottom) / 2,
+        );
+        glass::set_target(monitor.map(|m| glass::Target {
+            client,
+            monitor: m.rect,
+            scale: window.scale_factor() as f64,
+        }));
+    }
+
+    /// Both windows take clicks (and show) only on the pill and the menus,
+    /// with room for shadows. The pill's part reaches down to the window's
+    /// bottom: it slides through there.
+    pub(super) fn update_region(&mut self, window: &Window, now: Instant) {
+        let k = window.scale_factor();
+        let px = |v: f32| (v * k).round() as i32;
+        let mut parts: Vec<(RECT, i32)> = Vec::new();
+        let away = self.slide.target() != 0.0 && self.slide.done(now);
+        if !away {
+            let p = self.pill(window);
+            let (_, h) = Self::area(window);
+            let m = PILL_SHADOW.reach().max(REGION_MARGIN);
+            // While magnifying, all that the icons can reach: the region does
+            // not follow each frame.
+            let (left, right, top, r) = match self.magnify_zone(window) {
+                Some((left, right, top)) => (left, right, top, 0.0),
+                None => (p.x, p.x + p.w, p.y, p.r + m),
+            };
+            parts.push((
+                RECT {
+                    left: px(left - m),
+                    top: px(top - m),
+                    right: px(right + m),
+                    bottom: px(h),
+                },
+                px(r),
+            ));
+        }
+        for menu in &self.menus {
+            let s = menu.shape;
+            let m = menus::SHADOW.reach().max(REGION_MARGIN);
+            let below = menu.grow.nudge.max(0.0);
+            parts.push((
+                RECT {
+                    left: px(s.x - m),
+                    top: px(s.y - m - (-menu.grow.nudge).max(0.0)),
+                    right: px(s.x + s.w + m),
+                    bottom: px(s.y + s.h + m + below),
+                },
+                px(s.r + m),
+            ));
+        }
+        if parts == self.region {
+            return;
+        }
+        self.region = parts.clone();
+        // The dock window's region is in window coordinates: its client area
+        // may start inside it.
+        let (dx, dy) = match (win::window_rect(self.ui), self.placed) {
+            (Some(w), Some(c)) => (c.left - w.left, c.top - w.top),
+            _ => (0, 0),
+        };
+        let shifted: Vec<(RECT, i32)> = parts
+            .iter()
+            .map(|(r, rad)| {
+                (
+                    RECT {
+                        left: r.left + dx,
+                        top: r.top + dy,
+                        right: r.right + dx,
+                        bottom: r.bottom + dy,
+                    },
+                    *rad,
+                )
+            })
+            .collect();
+        win::set_region(self.ui, win::region(&shifted));
+        if let Some(g) = &self.glass {
+            g.set_region(win::region(&parts));
+        }
+    }
+}

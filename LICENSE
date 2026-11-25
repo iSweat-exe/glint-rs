@@ -1,0 +1,16 @@
+Glint - Proprietary software license
+Copyright (c) 2026 Glint. All rights reserved.
+
+This repository, its source code, its documentation and its assets are the
+confidential and exclusive property of Glint.
+
+No license is granted. Without Glint's prior written permission, no one may
+copy, modify, merge, publish, distribute, sublicense, sell, or use any part
+of this software or its source code, in any form. Reverse engineering of the
+distributed binaries is prohibited, except where applicable law allows it
+notwithstanding this limitation (in particular Directive 2009/24/EC in the
+European Union).
+
+Use of the distributed application is governed by its own end-user terms.
+
+Third-party components keep their own licenses: see THIRD_PARTY_NOTICES.md.

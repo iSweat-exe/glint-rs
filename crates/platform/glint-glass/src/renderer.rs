@@ -1,0 +1,594 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+//! Native Clear Glass: the glass drawn by Rust, on the GPU, into the
+//! DirectComposition visual of the glass window (`window.rs`).
+//!
+//! Copied from the Tauri app (OLD/src-tauri/src/glass/native.rs). What changed:
+//! the visual is the root of a window of its own, placed right under the
+//! GPUI dock window (which owns its own DirectComposition target, the reason
+//! the glass cannot share that window any more), and the scene comes from
+//! GPUI's layout instead of the page: surfaces (logical px of the dock
+//! window) and a `Slide` evaluated at the next vblank, the same clock the UI
+//! uses, so the glass and the pill move in the same frame.
+//!
+//! The shader is GLASS_WGSL (OLD/src/glass/shader.ts) ported to HLSL: same
+//! uniforms, same optics. The swap chain covers the window's client area and
+//! never moves; the desktop texture (the capture rectangle: the glass bounds
+//! plus the refraction margin) is placed in it by the shader (`tex_origin`),
+//! so a new capture rectangle and the glass drawn for it show in one present.
+//!
+//! Capture on the GPU: the capture backends open their WGC sessions on this
+//! renderer's device, and `compose` stacks their frames (desktop, then each
+//! window under the dock, blended) into the desktop texture with a blit
+//! shader. No readback, no CPU diff, no upload: the CPU only decides what to
+//! draw. `upload` (frames from the CPU) stays for the GDI backend and for
+//! `GLINT_GLASS_GPU=0`.
+
+use std::mem::size_of;
+
+use crate::capture::wgc::Layer;
+use crate::scene::SCENE;
+use crate::shaders::{BLIT_HLSL, bytes, compile, compile_src};
+use crate::uniforms::*;
+use windows::Win32::Foundation::{HMODULE, HWND, RECT};
+use windows::Win32::Graphics::Direct3D::{
+    D3D_DRIVER_TYPE_HARDWARE, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+};
+use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::{
+    DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN,
+    DXGI_SAMPLE_DESC,
+};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
+    DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice,
+    IDXGIFactory2, IDXGISwapChain1,
+};
+use windows::core::{Interface, s};
+
+struct Desktop {
+    tex: ID3D11Texture2D,
+    srv: ID3D11ShaderResourceView,
+    rtv: ID3D11RenderTargetView,
+    size: (u32, u32),
+}
+
+/// The blit pipeline of `compose`.
+struct Blit {
+    vs: ID3D11VertexShader,
+    ps: ID3D11PixelShader,
+    cbuf: ID3D11Buffer,
+    /// Point sampling: frames land pixel for pixel.
+    sampler: ID3D11SamplerState,
+}
+
+pub struct Renderer {
+    device: ID3D11Device,
+    ctx: ID3D11DeviceContext,
+    factory: IDXGIFactory2,
+    dcomp: IDCompositionDevice,
+    target: IDCompositionTarget,
+    visual: IDCompositionVisual,
+    vs: ID3D11VertexShader,
+    ps: ID3D11PixelShader,
+    cbuf: ID3D11Buffer,
+    sampler: ID3D11SamplerState,
+    blend: ID3D11BlendState,
+    raster: ID3D11RasterizerState,
+    desktop: Option<Desktop>,
+    blit: Blit,
+    swap: Option<(IDXGISwapChain1, ID3D11RenderTargetView, (u32, u32))>,
+    /// The visual's content was committed, and whether it shows (not hidden).
+    committed: bool,
+    shown: bool,
+    hwnd: HWND,
+}
+
+fn err(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
+    move |e| format!("{what}: {e}")
+}
+
+impl Renderer {
+    /// Everything for one window. Fails (and the page keeps its WebGPU glass)
+    /// when there is no D3D11 device, no DirectComposition, or the shader
+    /// does not compile.
+    pub fn new(hwnd: HWND) -> Result<Self, String> {
+        if hwnd.0.is_null() {
+            return Err("no dock window yet".into());
+        }
+        unsafe {
+            let (mut device, mut ctx) = (None, None);
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut ctx),
+            )
+            .map_err(err("D3D11 device"))?;
+            let device: ID3D11Device = device.ok_or("D3D11 device: none")?;
+            let ctx: ID3D11DeviceContext = ctx.ok_or("D3D11 context: none")?;
+            let dxgi: IDXGIDevice = device.cast().map_err(err("DXGI device"))?;
+            // One frame in flight at most: a present shows at the next vblank,
+            // the one the slide was evaluated for (`clock::next_vblank`), not
+            // two or three frames later from the back of a queue.
+            if let Ok(d1) = device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice1>() {
+                let _ = d1.SetMaximumFrameLatency(1);
+            }
+            let adapter: IDXGIAdapter = dxgi.GetAdapter().map_err(err("DXGI adapter"))?;
+            let factory: IDXGIFactory2 = adapter.GetParent().map_err(err("DXGI factory"))?;
+
+            let dcomp: IDCompositionDevice =
+                DCompositionCreateDevice(&dxgi).map_err(err("DirectComposition"))?;
+            // The glass window is ours alone: one target, the whole client area.
+            let target = dcomp
+                .CreateTargetForHwnd(hwnd, false)
+                .map_err(err("composition target"))?;
+            let visual = dcomp.CreateVisual().map_err(err("composition visual"))?;
+            target.SetRoot(&visual).map_err(err("composition root"))?;
+            dcomp.Commit().map_err(err("composition commit"))?;
+
+            let vs_code = compile(s!("vs"), s!("vs_4_0"))?;
+            let ps_code = compile(s!("ps"), s!("ps_4_0"))?;
+            let mut vs = None;
+            device
+                .CreateVertexShader(bytes(&vs_code), None, Some(&mut vs))
+                .map_err(err("vertex shader"))?;
+            let mut ps = None;
+            device
+                .CreatePixelShader(bytes(&ps_code), None, Some(&mut ps))
+                .map_err(err("pixel shader"))?;
+
+            let mut cbuf = None;
+            device
+                .CreateBuffer(
+                    &D3D11_BUFFER_DESC {
+                        ByteWidth: size_of::<Uniforms>() as u32,
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                        ..Default::default()
+                    },
+                    None,
+                    Some(&mut cbuf),
+                )
+                .map_err(err("constant buffer"))?;
+
+            let mut sampler = None;
+            device
+                .CreateSamplerState(
+                    &D3D11_SAMPLER_DESC {
+                        Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                        AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                        AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                        AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                        MaxLOD: f32::MAX,
+                        ..Default::default()
+                    },
+                    Some(&mut sampler),
+                )
+                .map_err(err("sampler"))?;
+
+            // Premultiplied "over": surfaces that overlap blend like the page's canvases did.
+            let mut bd = D3D11_BLEND_DESC::default();
+            bd.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
+                BlendEnable: true.into(),
+                SrcBlend: D3D11_BLEND_ONE,
+                DestBlend: D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOp: D3D11_BLEND_OP_ADD,
+                SrcBlendAlpha: D3D11_BLEND_ONE,
+                DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOpAlpha: D3D11_BLEND_OP_ADD,
+                RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
+            };
+            let mut blend = None;
+            device
+                .CreateBlendState(&bd, Some(&mut blend))
+                .map_err(err("blend state"))?;
+
+            let mut raster = None;
+            device
+                .CreateRasterizerState(
+                    &D3D11_RASTERIZER_DESC {
+                        FillMode: D3D11_FILL_SOLID,
+                        CullMode: D3D11_CULL_NONE,
+                        ScissorEnable: true.into(),
+                        DepthClipEnable: true.into(),
+                        ..Default::default()
+                    },
+                    Some(&mut raster),
+                )
+                .map_err(err("rasterizer state"))?;
+
+            let blit = {
+                let vs_code = compile_src(BLIT_HLSL, s!("vs"), s!("vs_4_0"))?;
+                let ps_code = compile_src(BLIT_HLSL, s!("ps"), s!("ps_4_0"))?;
+                let (mut vs, mut ps, mut cbuf, mut sampler) = (None, None, None, None);
+                device
+                    .CreateVertexShader(bytes(&vs_code), None, Some(&mut vs))
+                    .map_err(err("blit vertex shader"))?;
+                device
+                    .CreatePixelShader(bytes(&ps_code), None, Some(&mut ps))
+                    .map_err(err("blit pixel shader"))?;
+                device
+                    .CreateBuffer(
+                        &D3D11_BUFFER_DESC {
+                            ByteWidth: 32,
+                            Usage: D3D11_USAGE_DEFAULT,
+                            BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                            ..Default::default()
+                        },
+                        None,
+                        Some(&mut cbuf),
+                    )
+                    .map_err(err("blit constants"))?;
+                device
+                    .CreateSamplerState(
+                        &D3D11_SAMPLER_DESC {
+                            Filter: D3D11_FILTER_MIN_MAG_MIP_POINT,
+                            AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                            AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                            AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                            MaxLOD: f32::MAX,
+                            ..Default::default()
+                        },
+                        Some(&mut sampler),
+                    )
+                    .map_err(err("blit sampler"))?;
+                Blit {
+                    vs: vs.ok_or("blit vertex shader: none")?,
+                    ps: ps.ok_or("blit pixel shader: none")?,
+                    cbuf: cbuf.ok_or("blit constants: none")?,
+                    sampler: sampler.ok_or("blit sampler: none")?,
+                }
+            };
+
+            Ok(Self {
+                device,
+                ctx,
+                factory,
+                dcomp,
+                target,
+                visual,
+                vs: vs.ok_or("vertex shader: none")?,
+                ps: ps.ok_or("pixel shader: none")?,
+                cbuf: cbuf.ok_or("constant buffer: none")?,
+                sampler: sampler.ok_or("sampler: none")?,
+                blend: blend.ok_or("blend state: none")?,
+                raster: raster.ok_or("rasterizer state: none")?,
+                desktop: None,
+                blit,
+                swap: None,
+                committed: false,
+                shown: false,
+                hwnd,
+            })
+        }
+    }
+
+    /// Puts the changed part (`px`, `py`, `pw`, `ph`) of a captured BGRA
+    /// image (`w` x `h`, top-down) into the desktop texture, as captured: no
+    /// conversion, no copy beyond the driver's. A new size makes a new texture
+    /// and must come with the whole image.
+    pub fn upload(
+        &mut self,
+        buf: &[u8],
+        w: u32,
+        h: u32,
+        part: (usize, usize, usize, usize),
+    ) -> Result<(), String> {
+        self.ensure_desktop((w, h))?;
+        let Some(d) = &self.desktop else {
+            return Ok(());
+        };
+        let (px, py, pw, ph) = part;
+        if pw == 0 || ph == 0 {
+            return Ok(());
+        }
+        let row = w as usize * 4;
+        let start = py * row + px * 4;
+        if buf.len() < start + (ph - 1) * row + pw * 4 {
+            return Err("capture shorter than its size".into());
+        }
+        let bx = D3D11_BOX {
+            left: px as u32,
+            top: py as u32,
+            front: 0,
+            right: (px + pw) as u32,
+            bottom: (py + ph) as u32,
+            back: 1,
+        };
+        unsafe {
+            self.ctx.UpdateSubresource(
+                &d.tex,
+                0,
+                Some(&bx),
+                buf[start..].as_ptr() as *const _,
+                row as u32,
+                0,
+            )
+        };
+        Ok(())
+    }
+
+    /// The device the capture sessions must use for `compose`.
+    pub fn device(&self) -> &ID3D11Device {
+        &self.device
+    }
+
+    fn ensure_desktop(&mut self, size: (u32, u32)) -> Result<(), String> {
+        if self.desktop.as_ref().is_some_and(|d| d.size == size) {
+            return Ok(());
+        }
+        self.desktop = None;
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: size.0,
+            Height: size.1,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let mut tex = None;
+            self.device
+                .CreateTexture2D(&desc, None, Some(&mut tex))
+                .map_err(err("desktop texture"))?;
+            let tex: ID3D11Texture2D = tex.ok_or("desktop texture: none")?;
+            let (mut srv, mut rtv) = (None, None);
+            self.device
+                .CreateShaderResourceView(&tex, None, Some(&mut srv))
+                .map_err(err("desktop view"))?;
+            self.device
+                .CreateRenderTargetView(&tex, None, Some(&mut rtv))
+                .map_err(err("desktop target"))?;
+            self.desktop = Some(Desktop {
+                tex,
+                srv: srv.ok_or("desktop view: none")?,
+                rtv: rtv.ok_or("desktop target: none")?,
+                size,
+            });
+        }
+        Ok(())
+    }
+
+    /// Draws the capture `layers` (bottom first) into the desktop texture,
+    /// `size` px: the same picture `upload` gets from the CPU, without the
+    /// pixels ever leaving the GPU.
+    pub fn compose(&mut self, size: (u32, u32), layers: &[Layer]) -> Result<(), String> {
+        self.ensure_desktop(size)?;
+        let Some(d) = &self.desktop else {
+            return Ok(());
+        };
+        let b = &self.blit;
+        unsafe {
+            let ctx = &self.ctx;
+            // The desktop view may still be bound from the last render.
+            ctx.PSSetShaderResources(0, Some(&[None]));
+            ctx.ClearRenderTargetView(&d.rtv, &[0.0, 0.0, 0.0, 0.0]);
+            ctx.OMSetRenderTargets(Some(&[Some(d.rtv.clone())]), None);
+            ctx.RSSetState(&self.raster);
+            ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                TopLeftX: 0.0,
+                TopLeftY: 0.0,
+                Width: size.0 as f32,
+                Height: size.1 as f32,
+                MinDepth: 0.0,
+                MaxDepth: 1.0,
+            }]));
+            ctx.RSSetScissorRects(Some(&[RECT {
+                left: 0,
+                top: 0,
+                right: size.0 as i32,
+                bottom: size.1 as i32,
+            }]));
+            ctx.IASetPrimitiveTopology(
+                windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+            );
+            ctx.IASetInputLayout(None);
+            ctx.VSSetShader(&b.vs, None);
+            ctx.PSSetShader(&b.ps, None);
+            ctx.VSSetConstantBuffers(0, Some(&[Some(b.cbuf.clone())]));
+            ctx.PSSetSamplers(0, Some(&[Some(b.sampler.clone())]));
+            for l in layers {
+                let c: [f32; 8] = [
+                    l.at.0 as f32,
+                    l.at.1 as f32,
+                    l.size.0 as f32,
+                    l.size.1 as f32,
+                    size.0 as f32,
+                    size.1 as f32,
+                    l.uv.0,
+                    l.uv.1,
+                ];
+                ctx.UpdateSubresource(&b.cbuf, 0, None, c.as_ptr() as *const _, 0, 0);
+                ctx.OMSetBlendState(
+                    if l.blend { Some(&self.blend) } else { None },
+                    None,
+                    0xffff_ffff,
+                );
+                ctx.PSSetShaderResources(0, Some(&[Some(l.srv.clone())]));
+                ctx.Draw(4, 0);
+            }
+            ctx.PSSetShaderResources(0, Some(&[None]));
+            ctx.OMSetRenderTargets(None, None);
+        }
+        Ok(())
+    }
+
+    /// A swap chain the size of the window's client area. It never moves:
+    /// moving the visual (a commit) and presenting new pixels are two steps
+    /// DWM may show a frame apart, and while a panel opened the glass was drawn
+    /// for the new capture rectangle at the old place (a flicker to the left).
+    fn ensure_swap(&mut self, size: (u32, u32)) -> Result<(), String> {
+        if self.swap.as_ref().is_some_and(|s| s.2 == size) {
+            return Ok(());
+        }
+        unsafe {
+            if let Some((swap, rtv, _)) = self.swap.take() {
+                drop(rtv);
+                self.ctx.OMSetRenderTargets(None, None);
+                self.ctx.Flush();
+                swap.ResizeBuffers(
+                    2,
+                    size.0,
+                    size.1,
+                    DXGI_FORMAT_UNKNOWN,
+                    DXGI_SWAP_CHAIN_FLAG(0),
+                )
+                .map_err(err("resize swap chain"))?;
+                let rtv = self.rtv(&swap)?;
+                self.swap = Some((swap, rtv, size));
+                return Ok(());
+            }
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: size.0,
+                Height: size.1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                Scaling: DXGI_SCALING_STRETCH,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                ..Default::default()
+            };
+            let swap = self
+                .factory
+                .CreateSwapChainForComposition(&self.device, &desc, None)
+                .map_err(err("swap chain"))?;
+            let rtv = self.rtv(&swap)?;
+            self.swap = Some((swap, rtv, size));
+        }
+        Ok(())
+    }
+
+    fn rtv(&self, swap: &IDXGISwapChain1) -> Result<ID3D11RenderTargetView, String> {
+        unsafe {
+            let back: ID3D11Texture2D = swap.GetBuffer(0).map_err(err("back buffer"))?;
+            let mut rtv = None;
+            self.device
+                .CreateRenderTargetView(&back, None, Some(&mut rtv))
+                .map_err(err("render target"))?;
+            rtv.ok_or_else(|| "render target: none".into())
+        }
+    }
+
+    /// Draws every surface over the desktop texture and presents. `origin`:
+    /// where the capture (texture and swap chain) starts, client px.
+    pub fn render(&mut self, origin: (i32, i32)) -> Result<(), String> {
+        let Some(tex) = self.desktop.as_ref().map(|d| d.size) else {
+            return Ok(());
+        };
+        let mut rc = RECT::default();
+        unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(self.hwnd, &mut rc) }
+            .map_err(err("client area"))?;
+        let size = (
+            (rc.right - rc.left).max(1) as u32,
+            (rc.bottom - rc.top).max(1) as u32,
+        );
+        self.ensure_swap(size)?;
+        let scene = SCENE.lock().clone();
+        let (Some((swap, rtv, _)), Some(desktop)) = (&self.swap, &self.desktop) else {
+            return Ok(());
+        };
+        unsafe {
+            let ctx = &self.ctx;
+            ctx.ClearRenderTargetView(rtv, &[0.0, 0.0, 0.0, 0.0]);
+            if let Some(look) = &scene.look {
+                ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
+                ctx.OMSetBlendState(&self.blend, None, 0xffff_ffff);
+                ctx.RSSetState(&self.raster);
+                ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                    TopLeftX: 0.0,
+                    TopLeftY: 0.0,
+                    Width: size.0 as f32,
+                    Height: size.1 as f32,
+                    MinDepth: 0.0,
+                    MaxDepth: 1.0,
+                }]));
+                ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                ctx.IASetInputLayout(None);
+                ctx.VSSetShader(&self.vs, None);
+                ctx.PSSetShader(&self.ps, None);
+                ctx.PSSetConstantBuffers(0, Some(&[Some(self.cbuf.clone())]));
+                ctx.PSSetShaderResources(0, Some(&[Some(desktop.srv.clone())]));
+                ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+                // Where the pill will be when this frame is on screen: the UI
+                // evaluates the same slide for the same vblank.
+                let at = glint_platform::frame_clock::next_vblank();
+                let dy = scene.slide.at(at);
+                for f in &scene.surfaces {
+                    let s = &f.at(at, dy);
+                    let Some((u, clip)) = uniforms(
+                        s,
+                        &f.shadow,
+                        &scene,
+                        look,
+                        size,
+                        tex,
+                        (origin.0 as f32, origin.1 as f32),
+                    ) else {
+                        continue;
+                    };
+                    ctx.UpdateSubresource(&self.cbuf, 0, None, u.as_ptr() as *const _, 0, 0);
+                    ctx.RSSetScissorRects(Some(&[clip]));
+                    ctx.Draw(3, 0);
+                }
+            }
+            swap.Present(1, DXGI_PRESENT(0))
+                .ok()
+                .map_err(err("present"))?;
+            if !self.committed || !self.shown {
+                // Once (and after a hide): the visual stays at 0, 0 for good.
+                self.visual
+                    .SetContent(swap)
+                    .map_err(err("visual content"))?;
+                self.dcomp.Commit().map_err(err("composition commit"))?;
+                self.shown = true;
+                self.committed = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Nothing to show (dock hidden): the visual goes empty.
+    pub fn hide(&mut self) {
+        if !self.shown {
+            return;
+        }
+        unsafe {
+            let _ = self.visual.SetContent(None::<&windows::core::IUnknown>);
+            let _ = self.dcomp.Commit();
+        }
+        self.shown = false;
+    }
+}
+
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        // Leave the window as it was: no visual tree behind the page.
+        unsafe {
+            let _ = self.visual.SetContent(None::<&windows::core::IUnknown>);
+            let _ = self.target.SetRoot(None::<&IDCompositionVisual>);
+            let _ = self.dcomp.Commit();
+        }
+    }
+}

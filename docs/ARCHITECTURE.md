@@ -1,0 +1,111 @@
+# Architecture
+
+## Layers
+
+A crate depends on its own layer or on lower ones, never upwards.
+`cargo xtask layers` checks it, in CI too.
+
+```
+apps/glint            the executable: logs, assets, opens the dock
+   │
+crates/features       what the user sees: dock, panels, gallery, launcher, settings
+   │
+crates/ui             design system, assets, widgets, dock <-> views contract
+   │
+crates/services       what the dock knows and does; no GPUI, no interface
+   │
+crates/platform       Win32 and Direct3D, behind safe functions
+   │
+crates/foundation     models and arithmetic
+```
+
+Two details: a service never depends on another service, and foundation and
+platform may use each other (`glint-i18n` reads Windows' language,
+`glint-platform` uses `glint-geometry`); Cargo refuses any cycle.
+
+## Crates
+
+| Crate | Holds |
+| --- | --- |
+| **foundation** | |
+| `glint-core` | the product's identity, its folders on disk |
+| `glint-geometry` | Apple's continuous corners, motion curves (`Slide`, `Grow`, `Shape`) |
+| `glint-i18n` | languages and texts; a missing text does not compile |
+| `glint-settings` | the settings model and its file |
+| **platform** | |
+| `glint-platform` | monitors, windows, regions, input, time, the vblank clock |
+| `glint-glass` | the Clear Glass: capture, renderer, shaders, the glass window |
+| **services** | |
+| `glint-apps` | pinned, running and installed apps, icons, launching (ported) |
+| `glint-clipboard` | clipboard history |
+| `glint-desktop` | taskbar, tray, wallpaper, accent, start-up, system actions |
+| `glint-home` | Home Assistant, Philips Hue |
+| `glint-media` | volumes, playback |
+| `glint-online` | weather, calendars, accounts, AI usage |
+| `glint-system` | hardware, app usage, footprint, logs |
+| `glint-update` | updates of Glint |
+| **ui** | |
+| `glint-assets` | fonts and icons, embedded |
+| `glint-ui` | theme, text, layouts, controls |
+| `glint-host` | `Ctx`, `DockHost`, `MenuKind`, `PanelKind`, the live `Settings` |
+| `glint-widgets` | the widget catalog, metrics, the faces in the bar |
+| **features** | |
+| `glint-panels` | the widgets' large panels, the tray |
+| `glint-gallery` | the widget gallery |
+| `glint-launcher` | the launcher |
+| `glint-settings-panel` | Settings, one file per page |
+| `glint-dock` | the dock's window, bar, menus and motion |
+
+## Rules
+
+- **Notice.** Every code file starts with Glint's copyright notice
+  (`cargo xtask headers --fix`).
+- **`unsafe`** lives in `platform`, and in services that call Win32. The
+  other crates forbid it (`#![forbid(unsafe_code)]`).
+- **Services know nothing of the interface.** They return plain data; the
+  interface turns it into GPUI types (for example the icons, in
+  `glint-ui/src/app_tile.rs`).
+- **Views do not know the dock.** They get a `Ctx` and ask through `DockHost`.
+- **Dependencies** are declared once, in the root `Cargo.toml`. Permissive
+  licenses only: `deny.toml`.
+- Warnings are errors in CI.
+
+## Adding things
+
+- **A widget**: its entry in `glint-widgets/src/catalog.rs`, its face in
+  `glint-widgets/src/faces/`, its variant in `bar_widget.rs`.
+- **A panel**: its variant in `glint-host/src/panel_kind.rs` (title, size) and
+  `menu_kind.rs`, its title in `glint-i18n`, its view in `glint-panels`.
+- **A service**: a module of the crate of its domain, or a new crate in
+  `crates/services` (then list it in the root `Cargo.toml`).
+- **A language**: a file in `glint-i18n/src/locales`.
+- **A settings page**: a file in `glint-settings-panel`.
+
+## How the dock is drawn
+
+```
+┌──────────────────────────────┐  dock window (GPUI), transparent background,
+│  pill tint, text, widgets    │  owned by the glass window: always right above it
+└──────────────────────────────┘
+┌──────────────────────────────┐  glass window: Direct3D 11 + DirectComposition,
+│  Clear Glass                 │  never takes the mouse or the focus
+└──────────────────────────────┘
+         desktop / windows
+```
+
+- **Two windows.** GPUI composes its window on the non-topmost
+  DirectComposition target; a window has only one, and the topmost one would
+  draw over the interface (`glint-glass/src/window.rs`).
+- **Motion without lag.** Nothing moves windows during a slide. The dock
+  hands the same `Slide` or `Grow` to the glass, and both evaluate it for the
+  next vblank (`glint-platform/src/frame_clock.rs`).
+- **One window over the screen, clipped.** A window region limits both
+  windows to the pill and the open menus; elsewhere clicks reach the apps
+  behind.
+- **Continuous corners everywhere.** The glass (a distance field in the
+  shader), the interface (`glint-ui/src/paint.rs`) and the window regions all
+  come from `glint-geometry/src/corner.rs`.
+- **Shadows by the glass**, outside the shapes only: GPUI's would darken the
+  glass through the translucent tint.
+- **No glass** (no Direct3D 11, capture refused): the pill turns into an
+  opaque pane, the dock keeps working.
