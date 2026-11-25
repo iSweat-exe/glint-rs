@@ -42,6 +42,16 @@ pub fn save(settings: &DockSettings) {
     }
 }
 
+/// Keeps a copy of the settings about to be replaced.
+pub fn back_up(settings: &DockSettings) {
+    let Some(path) = path().map(|p| p.with_extension("backup.json")) else {
+        return;
+    };
+    if let Err(e) = write(&path, settings) {
+        log::error!("settings: back up to {}: {e}", path.display());
+    }
+}
+
 fn path() -> Option<PathBuf> {
     glint_core::paths::config_dir().map(|d| d.join(FILE))
 }

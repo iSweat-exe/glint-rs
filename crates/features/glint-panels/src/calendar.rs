@@ -5,26 +5,103 @@
 //! Calendar panel (CalendarPanel.tsx): the month, and the next events.
 
 use gpui::{
-    Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
-    Styled, Window, div, prelude::FluentBuilder as _, px, rgb,
+    AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px, rgb,
 };
 
-use crate::frame;
+use crate::{frame, kit};
 use glint_host::{Ctx, PanelKind};
 use glint_i18n::t;
 use glint_online::calendar;
 use glint_platform::time::local_now;
-use glint_ui as ui;
+use glint_ui::{self as ui, Btn, Field, Theme};
 
 pub struct Panel {
     ctx: Ctx,
     /// Months from the current one.
     offset: i32,
+    field: Entity<Field>,
+    /// The calendars' links are shown.
+    managing: bool,
+    error: Option<&'static str>,
 }
 
 impl Panel {
-    pub fn new(ctx: Ctx, _: &mut Context<Self>) -> Self {
-        Self { ctx, offset: 0 }
+    pub fn new(ctx: Ctx, cx: &mut Context<Self>) -> Self {
+        Self {
+            ctx,
+            offset: 0,
+            field: cx.new(|cx| Field::new(t().x.cal_link, cx).secret()),
+            managing: false,
+            error: None,
+        }
+    }
+
+    fn add(&mut self, cx: &mut Context<Self>) {
+        let link = self.field.read(cx).text().to_string();
+        match calendar::add(&link) {
+            Ok(()) => {
+                self.error = None;
+                self.field.update(cx, |f, cx| f.set_text("", cx));
+            }
+            Err(_) => self.error = Some(t().x.cal_bad),
+        }
+        cx.notify();
+    }
+
+    /// The calendars followed, and adding one.
+    fn links(&self, calendars: &[String], th: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let x = &t().x;
+        let this = cx.entity().downgrade();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .when(calendars.is_empty(), |d| {
+                d.child(ui::empty(x.cal_title, x.cal_why, th))
+            })
+            .children(calendars.iter().enumerate().map(|(i, host)| {
+                let this = this.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(ui::text(host.clone(), 12.0, th.fg).truncate())
+                    .child(ui::icon_button(
+                        ("cal-remove", i),
+                        "\u{E74D}",
+                        24.0,
+                        th,
+                        move |_, cx| {
+                            if let Err(e) = calendar::remove(i) {
+                                log::warn!("calendar: {e}");
+                            }
+                            this.update(cx, |_, cx| cx.notify()).ok();
+                        },
+                    ))
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Field::boxed(&self.field, th, cx)),
+                    )
+                    .child(ui::button(
+                        "cal-add",
+                        t().common.add,
+                        Btn::Primary,
+                        th,
+                        move |_, cx| {
+                            this.update(cx, |p, cx| p.add(cx)).ok();
+                        },
+                    )),
+            )
+            .children(self.error.map(|e| ui::text(e, 11.5, th.red)))
     }
 }
 
@@ -59,6 +136,15 @@ impl Render for Panel {
         let first = first_weekday(year, month);
         let n = days_in(year, month);
         let is_now = self.offset == 0;
+        let events = calendar::events();
+        // The days of this month something starts.
+        let busy: Vec<u32> = events
+            .iter()
+            .flat_map(|e| e.iter())
+            .map(|e| e.date())
+            .filter(|(y, m, _)| (*y, *m) == (i64::from(year), i64::from(month)))
+            .map(|(_, _, d)| d as u32)
+            .collect();
 
         let mut cells = Vec::new();
         for wd in c.weekdays {
@@ -90,13 +176,88 @@ impl Render for Panel {
                             .items_center()
                             .justify_center()
                             .when(on, |d| d.bg(th.accent))
+                            .relative()
+                            .when(busy.contains(&day), |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .bottom(px(2.0))
+                                        .left(px(11.0))
+                                        .size(px(4.0))
+                                        .rounded_full()
+                                        .bg(if on { gpui::white() } else { th.accent }),
+                                )
+                            })
                             .child(ui::text(day.to_string(), 12.0, th.fg)),
                     )
                     .into_any_element(),
             );
         }
 
-        let events = calendar::events();
+        let calendars = calendar::calendars();
+        let managing = self.managing || calendars.is_empty();
+        let links = managing.then(|| self.links(&calendars, &th, cx));
+        let x = &t().x;
+        let nothing = match &events {
+            Some(e) if e.is_empty() => Some(x.cal_none),
+            Some(_) => None,
+            None if calendar::error().is_some() => Some(x.failed),
+            None => Some(x.loading),
+        };
+        let manage = {
+            let this = cx.entity().downgrade();
+            kit::link("cal-manage", x.cal_manage, th.accent, &th, move |_, cx| {
+                this.update(cx, |p, cx| {
+                    p.managing = !p.managing;
+                    cx.notify();
+                })
+                .ok();
+            })
+        };
+        let list = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .children(nothing.map(|n| ui::hint(n, &th)))
+            .children(events.iter().flat_map(|e| e.iter()).take(12).map(|e| {
+                let when = match e.day() {
+                    ..=0 => c.today.to_string(),
+                    1 => c.tomorrow.to_string(),
+                    _ => {
+                        let (_, m, d) = e.date();
+                        format!("{d} {}", c.months[(m - 1) as usize])
+                    }
+                };
+                let time = e.time().map_or(t().p.all_day.to_string(), |(h, mi)| {
+                    format!("{h:02}:{mi:02}")
+                });
+                let title = if e.title.is_empty() {
+                    x.cal_busy.to_string()
+                } else {
+                    e.title.clone()
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .w(px(3.0))
+                            .h(px(26.0))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(rgb(e.color)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(ui::text(title, 12.5, th.fg).truncate())
+                            .child(ui::text(format!("{when} · {time}"), 11.0, th.dim)),
+                    )
+            }));
         frame(PanelKind::Calendar, &th)
             .child(
                 div()
@@ -150,35 +311,24 @@ impl Render for Panel {
                     ),
             )
             .child(div().grid().grid_cols(7).children(cells))
-            .child(ui::text(t().p.upcoming, 12.0, th.dim))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .children(events.into_iter().take(4).map(|e| {
-                        let when = match e.day {
-                            0 => c.today.to_string(),
-                            1 => c.tomorrow.to_string(),
-                            d => format!("+{d}"),
-                        };
-                        let time = e.start_min.map_or(t().p.all_day.to_string(), |m| {
-                            format!("{:02}:{:02}", m / 60, m % 60)
-                        });
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.0))
-                            .child(div().w(px(3.0)).h(px(26.0)).rounded_full().bg(rgb(e.color)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .flex_col()
-                                    .child(ui::text(e.title, 12.5, th.fg))
-                                    .child(ui::text(format!("{when} · {time}"), 11.0, th.dim)),
-                            )
-                    })),
+                    .items_center()
+                    .justify_between()
+                    .child(ui::text(t().p.upcoming, 12.0, th.dim))
+                    .when(!calendars.is_empty(), |d| d.child(manage)),
+            )
+            .child(
+                div()
+                    .id("cal-events")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(match links {
+                        Some(l) => l,
+                        None => list,
+                    }),
             )
     }
 }

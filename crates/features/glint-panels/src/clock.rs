@@ -146,7 +146,11 @@ impl Panel {
         let days = days_in_year(year);
         let day = (h as f32 * 3600.0 + mi as f32 * 60.0 + s as f32) / 86_400.0;
         let of_year = (doy as f32 - 1.0 + day) / days as f32;
-        let sky = weather::forecast(None);
+        // Once a place is chosen for the weather.
+        let sky = weather::forecast();
+        let sun = |f: fn(&weather::Forecast) -> &String| {
+            sky.as_ref().map_or_else(|| "—".into(), |w| f(w).clone())
+        };
         let zone = time::local_zone();
         let city = ZONES.iter().position(|z| z.1 == zone).map_or_else(
             || zone.trim_end_matches(" Standard Time").to_string(),
@@ -196,8 +200,8 @@ impl Panel {
                         Some(format!(" / {days}")),
                         th,
                     ))
-                    .child(kit::fact(k.sunrise, sky.sunrise.into(), None, th))
-                    .child(kit::fact(k.sunset, sky.sunset.into(), None, th)),
+                    .child(kit::fact(k.sunrise, sun(|w| &w.sunrise), None, th))
+                    .child(kit::fact(k.sunset, sun(|w| &w.sunset), None, th)),
             )
             .child(progress(k.day.into(), day, th))
             .child(progress(y.to_string(), of_year, th))

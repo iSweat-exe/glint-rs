@@ -19,11 +19,11 @@ doctest = false
 workspace = true
 
 [dependencies]
-glint-core.workspace = true
 glint-desktop.workspace = true
 glint-host.workspace = true
 glint-i18n.workspace = true
 glint-online.workspace = true
+glint-platform.workspace = true
 glint-settings.workspace = true
 glint-system.workspace = true
 glint-ui.workspace = true

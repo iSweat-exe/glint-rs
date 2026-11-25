@@ -4,8 +4,6 @@
 
 //! Settings › General.
 
-use std::time::Duration;
-
 use gpui::{
     AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
@@ -14,6 +12,7 @@ use gpui::{
 use glint_desktop::autostart;
 use glint_host::MenuKind;
 use glint_i18n::{Language, fmt, system_is_french, t};
+use glint_platform::dialog::{self, Files};
 use glint_settings::DockSettings;
 use glint_settings::transfer as config_file;
 use glint_system::diagnostics;
@@ -21,7 +20,7 @@ use glint_system::stats;
 use glint_ui::{self as ui, Btn, Theme};
 use glint_update as updates;
 
-use super::{SettingsPanel, Update, me, on};
+use super::{SettingsPanel, me, on};
 
 impl SettingsPanel {
     pub(super) fn general(
@@ -192,12 +191,7 @@ impl SettingsPanel {
                 Some(tt.export_hint.into()),
                 th,
                 ui::button("config-export", tt.export_button, Btn::Secondary, th, {
-                    let f = me(cx, |p, _: (), _| {
-                        p.config_note = Some(match config_file::export() {
-                            Ok(path) => fmt(t().s.saved_to, &[&path]),
-                            Err(e) => e,
-                        })
-                    });
+                    let f = me(cx, |p, _: (), cx| p.export(cx));
                     move |w, cx| f((), w, cx)
                 }),
             )
@@ -207,12 +201,7 @@ impl SettingsPanel {
                 Some(tt.import_hint.into()),
                 th,
                 ui::button("config-import", tt.import_button, Btn::Secondary, th, {
-                    let f = me(cx, |p, _: (), _| {
-                        p.config_note = Some(match config_file::import() {
-                            Ok(()) => t().s.imported.to_string(),
-                            Err(e) => e,
-                        })
-                    });
+                    let f = me(cx, |p, _: (), cx| p.import(cx));
                     move |w, cx| f((), w, cx)
                 }),
             )
@@ -231,49 +220,6 @@ impl SettingsPanel {
             ui::section(tt.config, Some(tt.config_hint.into()), th, config).into_any_element(),
         );
 
-        // Updates.
-        let status: SharedString = match &self.update {
-            Update::Idle => tt.updates_auto.into(),
-            Update::Checking => tt.checking.into(),
-            Update::Done(updates::Check::UpToDate) => tt.up_to_date.into(),
-            Update::Done(updates::Check::Available(v)) => fmt(tt.update_available, &[v]).into(),
-            Update::Done(updates::Check::Failed) => "—".into(),
-        };
-        let action = match &self.update {
-            Update::Done(updates::Check::Available(_)) => {
-                ui::button("update-install", tt.install, Btn::Primary, th, |_, _| {
-                    updates::install()
-                })
-            }
-            _ => {
-                let this = cx.entity().downgrade();
-                ui::button(
-                    "update-check",
-                    tt.check_now,
-                    Btn::Secondary,
-                    th,
-                    move |_, cx| {
-                        let this = this.clone();
-                        this.update(cx, |p, cx| {
-                            p.update = Update::Checking;
-                            cx.notify();
-                            cx.spawn(async move |this, cx| {
-                                cx.background_executor()
-                                    .timer(Duration::from_millis(900))
-                                    .await;
-                                this.update(cx, |p, cx| {
-                                    p.update = Update::Done(updates::check());
-                                    cx.notify();
-                                })
-                                .ok();
-                            })
-                            .detach();
-                        })
-                        .ok();
-                    },
-                )
-            }
-        };
         out.push(
             ui::section(
                 tt.updates,
@@ -282,9 +228,9 @@ impl SettingsPanel {
                 vec![
                     ui::row(
                         format!("{} {}", fmt(tt.version, &[&updates::VERSION]), tt.preview),
-                        Some(status),
+                        Some(t().x.updates_soon.into()),
                         th,
-                        action,
+                        div(),
                     )
                     .into_any_element(),
                 ],
@@ -293,6 +239,11 @@ impl SettingsPanel {
         );
 
         // Performance.
+        let measure = if self.measuring {
+            t().x.measuring
+        } else {
+            tt.measure
+        };
         let measured = self.stats.clone();
         out.push(
             ui::section(
@@ -304,7 +255,8 @@ impl SettingsPanel {
                         tt.startup_time,
                         measured
                             .as_ref()
-                            .map(|m| fmt(tt.on_screen, &[&m.startup_ms]).into()),
+                            .and_then(|m| m.startup_ms)
+                            .map(|ms| fmt(tt.on_screen, &[&ms]).into()),
                         th,
                         div(),
                     )
@@ -323,8 +275,8 @@ impl SettingsPanel {
                             .into()
                         }),
                         th,
-                        ui::button("perf-measure", tt.measure, Btn::Secondary, th, {
-                            let f = me(cx, |p, _: (), _| p.stats = Some(stats::measure()));
+                        ui::button("perf-measure", measure, Btn::Secondary, th, {
+                            let f = me(cx, |p, _: (), cx| p.measure(cx));
                             move |w, cx| f((), w, cx)
                         }),
                     )
@@ -345,7 +297,7 @@ impl SettingsPanel {
                         tt.logs,
                         Some(
                             diagnostics::last_crash()
-                                .map_or(tt.logs_hint.into(), SharedString::from),
+                                .map_or(tt.logs_hint.into(), |c| fmt(t().x.crashed, &[&c]).into()),
                         ),
                         th,
                         ui::button("logs", tt.open_folder, Btn::Secondary, th, |_, _| {
@@ -369,5 +321,103 @@ impl SettingsPanel {
                 .into_any_element(),
         );
         out
+    }
+
+    fn files(title: &str) -> Files {
+        Files {
+            title: title.into(),
+            kind: t().x.config_kind.into(),
+            extension: "glint".into(),
+        }
+    }
+
+    /// Asks where, and writes the configuration there.
+    fn export(&mut self, cx: &mut Context<Self>) {
+        let text = config_file::export(&self.ctx.settings.read(cx).v);
+        cx.spawn(async move |this, cx| {
+            let saved = cx
+                .background_executor()
+                .spawn(async move {
+                    let Some(path) = dialog::save(Self::files(t().x.export_title), "Glint.glint")?
+                    else {
+                        return Ok(None);
+                    };
+                    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+                    Ok::<_, String>(Some(path.display().to_string()))
+                })
+                .await;
+            let note = match saved {
+                Ok(None) => return,
+                Ok(Some(path)) => fmt(t().s.saved_to, &[&path]),
+                Err(e) => e,
+            };
+            this.update(cx, |p, cx| {
+                p.config_note = Some(note);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Asks which file, and takes its configuration (the one before is kept
+    /// next to the settings).
+    fn import(&mut self, cx: &mut Context<Self>) {
+        let settings = self.ctx.settings.clone();
+        let now = settings.read(cx).v.clone();
+        // Settings closes when the dialog comes to the front: the change goes on.
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_executor()
+                .spawn(async move {
+                    let Some(path) = dialog::open(Self::files(t().x.import_title))? else {
+                        return Ok(None);
+                    };
+                    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+                    if size > config_file::MAX_BYTES {
+                        return Err("too large".to_string());
+                    }
+                    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+                    let new = config_file::import(&text, &now)?;
+                    glint_settings::storage::back_up(&now);
+                    Ok(Some(new))
+                })
+                .await;
+            let note = match read {
+                Ok(None) => return,
+                Ok(Some(new)) => {
+                    settings.update(cx, |s, cx| s.set(cx, |v| *v = new));
+                    t().s.imported.to_string()
+                }
+                Err(e) => e,
+            };
+            this.update(cx, |p, cx| {
+                p.config_note = Some(note);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Measures Glint's footprint, for a second.
+    fn measure(&mut self, cx: &mut Context<Self>) {
+        if self.measuring {
+            return;
+        }
+        self.measuring = true;
+        cx.spawn(async move |this, cx| {
+            let stats = cx
+                .background_executor()
+                .spawn(async { stats::measure() })
+                .await;
+            this.update(cx, |p, cx| {
+                p.measuring = false;
+                p.stats = Some(stats);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 }

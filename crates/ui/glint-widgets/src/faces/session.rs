@@ -11,14 +11,33 @@ use gpui::{AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled, div,
 use crate::CLAUDE_APP;
 use crate::metrics::APP_ICON;
 use glint_online::ai_usage;
+use glint_platform::time::unix_ms;
 
 /// usage.module.css, compact: logo 46, label 11/700, detail 9/500,
 /// value 15.5/750, bar 6 px.
 pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
-    let u = ai_usage::claude();
-    let bar = if u.five_hour >= 0.9 {
+    let usage = ai_usage::usage();
+    let claude = usage.as_ref().and_then(|u| u.claude.as_ref());
+    let window = claude.and_then(|c| Some(&c.limits.as_ref()?.five_hour));
+    // Without the plan's limit: of the biggest session of the last two weeks.
+    let used = match (window, claude) {
+        (Some(w), _) => Some(w.used),
+        (None, Some(c)) if c.session_peak > 0 => {
+            Some((c.session as f64 / c.session_peak as f64) as f32)
+        }
+        _ => None,
+    };
+    let resets = match (window, claude) {
+        (Some(w), _) => w.resets_min(),
+        (None, Some(c)) => c
+            .session_resets
+            .map(|at| ((at - unix_ms()).max(0) / 60_000) as u32),
+        _ => None,
+    };
+    let frac = used.unwrap_or(0.0);
+    let bar = if frac >= 0.9 {
         th.red
-    } else if u.five_hour >= 0.75 {
+    } else if frac >= 0.75 {
         th.orange
     } else {
         th.green
@@ -46,19 +65,23 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
                         .justify_between()
                         .child(ui::text("Session", 11.0, th.fg).font_weight(FontWeight::BOLD))
                         .child(
-                            ui::text(duration(u.five_hour_resets_min), 9.0, th.dim)
+                            ui::text(resets.map_or(String::new(), duration), 9.0, th.dim)
                                 .font_weight(FontWeight::MEDIUM),
                         ),
                 )
                 .child(
-                    ui::text(format!("{:.0}%", u.five_hour * 100.0), 15.5, th.fg)
-                        .font_weight(FontWeight(750.0)),
+                    ui::text(
+                        used.map_or("—".into(), |u| format!("{:.0}%", u * 100.0)),
+                        15.5,
+                        th.fg,
+                    )
+                    .font_weight(FontWeight(750.0)),
                 )
                 .child(
                     div().h(px(6.0)).rounded(px(3.0)).bg(th.strong).child(
                         div()
                             .h_full()
-                            .w(relative(u.five_hour.clamp(0.0, 1.0)))
+                            .w(relative(frac.clamp(0.0, 1.0)))
                             .rounded(px(3.0))
                             .bg(bar),
                     ),

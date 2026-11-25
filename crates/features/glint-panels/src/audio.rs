@@ -19,21 +19,11 @@ use glint_ui::{self as ui, Range, Theme, Type, line, tracked};
 
 pub struct Panel {
     ctx: Ctx,
-    devices: Vec<audio::Device>,
-    master: f32,
-    muted: bool,
-    apps: Vec<audio::AppVolume>,
 }
 
 impl Panel {
     pub fn new(ctx: Ctx, _: &mut Context<Self>) -> Self {
-        Self {
-            ctx,
-            devices: audio::devices(),
-            master: audio::master(),
-            muted: false,
-            apps: audio::apps(),
-        }
+        Self { ctx }
     }
 }
 
@@ -204,39 +194,35 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = &self.ctx.theme(cx);
         let s = &t().sound;
-        let this = cx.entity().downgrade();
-        let device = self
-            .devices
-            .iter()
-            .find(|d| d.default)
-            .map_or(s.speakers, |d| d.name);
+        let output = audio::output();
+        let device = output
+            .as_ref()
+            .map(|o| o.device.clone())
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| s.speakers.into());
+        let (volume, muted) = output
+            .as_ref()
+            .map_or((0.0, false), |o| (o.volume, o.muted));
         let master = Row {
             name: s.output.into(),
-            volume: self.master,
-            muted: self.muted,
+            volume,
+            muted,
             peak: None,
-            quiet: false,
+            quiet: output.is_none(),
             strong: true,
             icon: Icon::Speaker(15.0),
         };
-        let heard = if self.muted { 0.0 } else { self.master };
-        let apps = self.apps.iter().enumerate().map(|(i, a)| {
-            let set = {
-                let this = this.clone();
-                move |f: &dyn Fn(&mut audio::AppVolume), cx: &mut App| {
-                    this.update(cx, |p, cx| {
-                        let a = &mut p.apps[i];
-                        f(a);
-                        audio::set_app(a.id, a.volume, a.muted);
-                        cx.notify();
-                    })
-                    .ok();
-                }
-            };
-            let set2 = set.clone();
+        let heard = if muted { 0.0 } else { volume };
+        let list = audio::apps().unwrap_or_default();
+        let apps = list.iter().map(|a| {
+            let (id, id2, was) = (a.id.clone(), a.id.clone(), a.muted);
             let system = a.id == audio::SYSTEM_SOUNDS;
             let r = Row {
-                name: if system { s.system_sounds } else { a.name }.into(),
+                name: if system {
+                    s.system_sounds.into()
+                } else {
+                    a.name.clone()
+                },
                 volume: a.volume,
                 muted: a.muted,
                 peak: Some(if a.muted {
@@ -249,24 +235,15 @@ impl Render for Panel {
                 icon: if system {
                     Icon::Speaker(14.0)
                 } else {
-                    let path = glint_apps::path_of(a.id).unwrap_or_default();
-                    Icon::App(ui::app_tile(&path, a.name, 28.0))
+                    Icon::App(ui::app_tile(&a.path, &a.name, 28.0))
                 },
             };
             row(
                 &format!("audio-{}", a.id),
                 r,
                 th,
-                move |v, _, cx| {
-                    set(
-                        &|a| {
-                            a.volume = v;
-                            a.muted = false;
-                        },
-                        cx,
-                    )
-                },
-                move |_, cx| set2(&|a| a.muted = !a.muted, cx),
+                move |v, _, _| audio::set_app(&id, v),
+                move |_, _| audio::mute_app(&id2, !was),
             )
         });
         kit::panel(th)
@@ -308,28 +285,8 @@ impl Render for Panel {
                 "audio-master",
                 master,
                 th,
-                {
-                    let this = this.clone();
-                    move |v, _, cx| {
-                        this.update(cx, |p, cx| {
-                            p.master = v;
-                            audio::set_master(v);
-                            cx.notify();
-                        })
-                        .ok();
-                    }
-                },
-                {
-                    let this = this.clone();
-                    move |_, cx| {
-                        this.update(cx, |p, cx| {
-                            p.muted = !p.muted;
-                            audio::mute_master(p.muted);
-                            cx.notify();
-                        })
-                        .ok();
-                    }
-                },
+                |v, _, _| audio::set_master(v),
+                move |_, _| audio::mute_master(!muted),
             ))
             .child(
                 div()
@@ -339,7 +296,7 @@ impl Render for Panel {
                     .mb(px(6.0))
                     .bg(th.surface_stroke),
             )
-            .child(if self.apps.is_empty() {
+            .child(if list.is_empty() {
                 line(s.silent, 12.0, 400.0, th.dim)
                     .mt(px(14.0))
                     .text_center()

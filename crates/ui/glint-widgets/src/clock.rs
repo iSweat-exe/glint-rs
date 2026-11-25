@@ -43,7 +43,7 @@ impl Render for Clock {
         let c = &t().common;
         let weekday = c.weekdays_long[wd as usize].to_uppercase();
         let month: String = c.months[mo as usize - 1].chars().take(3).collect();
-        let f = weather::forecast(None);
+        let f = weather::forecast();
         let time = format!("{h:02}:{mi:02}");
         div()
             .id("today")
@@ -92,17 +92,19 @@ impl Render for Clock {
                             .font_weight(FontWeight::BOLD)
                             .child(time),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            .text_size(px(12.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .opacity(0.65)
-                            .child(ui::picture(f.sky.icon(), 14.0))
-                            .child(format!("{:.0}°", f.temp)),
-                    ),
+                    .when_some(f, |d, f| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .opacity(0.65)
+                                .child(ui::picture(f.sky.icon(), 14.0))
+                                .child(format!("{:.0}°", f.temp)),
+                        )
+                    }),
             )
     }
 }

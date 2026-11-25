@@ -31,6 +31,12 @@ pub fn activate(app: &App) {
     });
 }
 
+/// `activate`, by an exe's path (a tray icon's app): its window comes to the
+/// front, or it is started again, which makes it show one.
+pub fn activate_path(path: &str) {
+    activate(&App::new("", path.to_string(), vec![]));
+}
+
 fn activate_now(app: &App) {
     unsafe {
         if app.path == START {

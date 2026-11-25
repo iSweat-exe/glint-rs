@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_core::feed::Feed;
-use glint_platform::time::{self, days_from_civil, local_of, unix_ms};
+use glint_platform::time::{days_from_civil, local_of, unix_ms};
 
 use logs::{BLOCK, ClaudeLogs, Entry};
 
@@ -281,6 +281,7 @@ fn model_label(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glint_platform::time;
 
     #[test]
     fn dates_and_models() {

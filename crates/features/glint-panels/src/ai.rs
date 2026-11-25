@@ -16,7 +16,7 @@ use std::rc::Rc;
 use crate::kit;
 use glint_host::Ctx;
 use glint_i18n::{duration, fmt, percent, t};
-use glint_online::ai_usage;
+use glint_online::ai_usage::{self, Claude, Codex, Source};
 use glint_ui::{self as ui, Theme, Type, line, tracked};
 
 pub struct Panel {
@@ -278,31 +278,174 @@ impl Panel {
     }
 }
 
+/// "Weekly limit", "Limit over 30 days".
+fn window_name(minutes: i64) -> String {
+    let (a, x) = (&t().ai, &t().x);
+    match minutes {
+        10_080 => a.weekly.into(),
+        300 => a.five_hour.into(),
+        1440.. => fmt(x.ai_days, &[&((minutes + 720) / 1440)]),
+        _ => fmt(x.ai_hours, &[&((minutes + 30) / 60)]),
+    }
+}
+
+impl Panel {
+    fn claude(&self, u: &Claude, th: &Theme, window: &Window) -> Div {
+        let a = &t().ai;
+        let five = u.limits.as_ref().map(|l| &l.five_hour);
+        let week = u.limits.as_ref().and_then(|l| l.seven_day.as_ref());
+        let resets = |w: Option<&ai_usage::Window>| w.and_then(|w| w.resets_min()).map(duration);
+        block(th)
+            .child(block_head(
+                Some(logo("claude.exe", "Claude", false)),
+                "Claude",
+                u.top_model
+                    .as_ref()
+                    .map_or(String::new(), |m| fmt(a.mostly, &[m])),
+                th,
+            ))
+            .child(
+                cards()
+                    .child(limit(
+                        a.five_hour,
+                        five.map(|w| w.used),
+                        resets(five),
+                        th,
+                        window,
+                    ))
+                    .child(limit(
+                        a.weekly,
+                        week.map(|w| w.used),
+                        resets(week),
+                        th,
+                        window,
+                    ))
+                    .child(card(
+                        a.session,
+                        &tokens(u.session),
+                        Some(fmt(a.peak, &[&tokens(u.session_peak)])),
+                        th,
+                        window,
+                    ))
+                    .child(card(
+                        a.week,
+                        &tokens(u.week),
+                        Some(fmt(a.last_week, &[&tokens(u.last_week)])),
+                        th,
+                        window,
+                    )),
+            )
+            .children(
+                u.live_error
+                    .clone()
+                    .map(|e| line(e, 11.0, 500.0, th.orange)),
+            )
+    }
+
+    fn cost(
+        &self,
+        cost: &ai_usage::Cost,
+        th: &Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let (c, a) = (&t().common, &t().ai);
+        let top = cost.models.first().map_or(0.01, |m| m.1).max(0.01);
+        block(th)
+            .child(block_head(None, a.cost, a.cost_note.into(), th))
+            .child(
+                cards()
+                    .child(card(c.today, &usd(cost.today), None, th, window))
+                    .child(card(a.week, &usd(cost.week), None, th, window))
+                    .child(card(a.month, &usd(cost.month), None, th, window))
+                    .child(card(a.all_time, &usd(cost.all), None, th, window)),
+            )
+            .child(self.chart(cost, th, window, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .children(cost.models.iter().take(5).map(|(name, usd_)| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.0))
+                            .child(
+                                line(name.clone(), 13.0, 400.0, th.fg)
+                                    .w(px(120.0))
+                                    .flex_none()
+                                    .truncate(),
+                            )
+                            .child(kit::bar(usd_ / top, 5.0, th.orange, th).flex_1())
+                            .child(
+                                div()
+                                    .w(px(64.0))
+                                    .flex_none()
+                                    .flex()
+                                    .justify_end()
+                                    .child(line(usd(*usd_), 13.0, 700.0, th.fg)),
+                            )
+                    })),
+            )
+    }
+
+    fn codex(&self, u: &Codex, th: &Theme, window: &Window) -> Div {
+        block(th)
+            .child(block_head(
+                Some(logo("codex.exe", "G", true)),
+                "Codex",
+                u.plan.clone().unwrap_or_default(),
+                th,
+            ))
+            .child(cards().children(u.limits.iter().map(|l| {
+                let w = ai_usage::Window {
+                    used: l.used,
+                    resets_at: l.resets_at,
+                };
+                limit(
+                    &window_name(l.window_minutes),
+                    Some(l.used),
+                    w.resets_min().map(duration),
+                    th,
+                    window,
+                )
+            })))
+    }
+}
+
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = &self.ctx.theme(cx);
-        let a = &t().ai;
-        let c = &t().common;
-        let s = &self.ctx.settings.read(cx).v;
-        // The plan's limits, once connected (Settings › General).
-        let live = s.claude_live.then(ai_usage::claude);
-        let act = ai_usage::claude_activity();
-        let codex = ai_usage::codex_plan();
-        let top = act.cost.models.first().map_or(0.01, |m| m.1).max(0.01);
-        let five = live.as_ref().map(|u| u.five_hour);
-        let five_resets = live.as_ref().map(|u| duration(u.five_hour_resets_min));
-        let week = live.as_ref().map(|u| u.weekly);
-        let week_resets = live.as_ref().map(|u| duration(u.weekly_resets_h * 60));
-        let (day, weekday) = codex.weekly_resets;
-        let chart = self.chart(&act.cost, th, window, cx);
-        kit::panel(th)
+        let (a, x) = (&t().ai, &t().x);
+        let panel = kit::panel(th)
             .id("ai-panel")
             .overflow_y_scroll()
             .px(px(22.0))
             .py(px(20.0))
             .flex()
             .flex_col()
-            .gap(px(16.0))
+            .gap(px(16.0));
+        let Some(u) = ai_usage::usage() else {
+            return panel.child(ui::hint(x.ai_reading, th));
+        };
+        if u.claude.is_none() && u.codex.is_none() {
+            return panel.child(ui::empty(x.ai_none, x.ai_none_why, th));
+        }
+        let source = u
+            .claude
+            .as_ref()
+            .and_then(|c| c.limits.as_ref())
+            .map(|l| match l.source {
+                Source::Anthropic => "Anthropic",
+                Source::ClaudeCode => "Claude Code",
+            });
+        let cost = u
+            .claude
+            .as_ref()
+            .filter(|c| c.cost.all > 0.0)
+            .map(|c| self.cost(&c.cost, th, window, cx));
+        panel
             .child(
                 div()
                     .flex_none()
@@ -314,92 +457,14 @@ impl Render for Panel {
                         th.fg,
                         window,
                     ))
-                    .when(live.is_some(), |d| {
-                        d.child(
-                            line(fmt(a.limits_from, &[&"Anthropic"]), 12.0, 500.0, th.dim)
-                                .mt(px(ui::baseline(22.0) - ui::baseline(12.0))),
-                        )
-                    }),
+                    .children(source.map(|s| {
+                        line(fmt(a.limits_from, &[&s]), 12.0, 500.0, th.dim)
+                            .mt(px(ui::baseline(22.0) - ui::baseline(12.0)))
+                    })),
             )
-            .child(
-                block(th)
-                    .child(block_head(
-                        Some(logo("claude.exe", "Claude", false)),
-                        "Claude",
-                        fmt(a.mostly, &[&act.top_model]),
-                        th,
-                    ))
-                    .child(
-                        cards()
-                            .child(limit(a.five_hour, five, five_resets, th, window))
-                            .child(limit(a.weekly, week, week_resets, th, window))
-                            .child(card(
-                                a.session,
-                                &tokens(act.session),
-                                Some(fmt(a.peak, &[&tokens(act.session_peak)])),
-                                th,
-                                window,
-                            ))
-                            .child(card(
-                                a.week,
-                                &tokens(act.week),
-                                Some(fmt(a.last_week, &[&tokens(act.last_week)])),
-                                th,
-                                window,
-                            )),
-                    ),
-            )
-            .child(
-                block(th)
-                    .child(block_head(None, a.cost, a.cost_note.into(), th))
-                    .child(
-                        cards()
-                            .child(card(c.today, &usd(act.cost.today), None, th, window))
-                            .child(card(a.week, &usd(act.cost.week), None, th, window))
-                            .child(card(a.month, &usd(act.cost.month), None, th, window))
-                            .child(card(a.all_time, &usd(act.cost.all), None, th, window)),
-                    )
-                    .child(chart)
-                    .child(div().flex().flex_col().gap(px(6.0)).children(
-                        act.cost.models.iter().take(5).map(|(name, cost)| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(10.0))
-                                .child(
-                                    line(*name, 13.0, 400.0, th.fg)
-                                        .w(px(120.0))
-                                        .flex_none()
-                                        .truncate(),
-                                )
-                                .child(kit::bar(cost / top, 5.0, th.orange, th).flex_1())
-                                .child(
-                                    div()
-                                        .w(px(64.0))
-                                        .flex_none()
-                                        .flex()
-                                        .justify_end()
-                                        .child(line(usd(*cost), 13.0, 700.0, th.fg)),
-                                )
-                        }),
-                    )),
-            )
-            .child(
-                block(th)
-                    .child(block_head(
-                        Some(logo("codex.exe", "G", true)),
-                        "Codex",
-                        codex.plan.into(),
-                        th,
-                    ))
-                    .child(cards().child(limit(
-                        a.weekly,
-                        Some(codex.weekly),
-                        Some(format!("{day} {}", c.weekdays[weekday])),
-                        th,
-                        window,
-                    ))),
-            )
+            .children(u.claude.as_ref().map(|c| self.claude(c, th, window)))
+            .children(cost)
+            .children(u.codex.as_ref().map(|c| self.codex(c, th, window)))
     }
 }
 

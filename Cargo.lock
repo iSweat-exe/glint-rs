@@ -1741,9 +1741,11 @@ dependencies = [
  "glint-media",
  "glint-online",
  "glint-platform",
+ "glint-settings",
  "glint-system",
  "glint-ui",
  "gpui",
+ "log",
 ]
 
 [[package]]
@@ -1771,11 +1773,11 @@ dependencies = [
 name = "glint-settings-panel"
 version = "0.1.0"
 dependencies = [
- "glint-core",
  "glint-desktop",
  "glint-host",
  "glint-i18n",
  "glint-online",
+ "glint-platform",
  "glint-settings",
  "glint-system",
  "glint-ui",

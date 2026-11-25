@@ -36,16 +36,19 @@ impl SettingsPanel {
                     let st = st.clone();
                     let this = cx.entity().downgrade();
                     move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                        let before = st.read(cx).v.preset;
-                        st.update(cx, |s, cx| s.set(cx, |d| d.preset = Some(p)));
+                        let v = &st.read(cx).v;
+                        let before = (v.preset, v.slots.clone());
+                        st.update(cx, |s, cx| {
+                            s.set(cx, |d| {
+                                d.preset = Some(p);
+                                d.slots = Some(p.slots());
+                            })
+                        });
                         this.update(cx, |me, cx| {
                             me.undo = Some(before);
                             cx.notify();
                         })
                         .ok();
-                        glint_core::mock(format_args!(
-                            "apply the {p:?} layout (widgets not ported)"
-                        ));
                     }
                 };
                 div()
@@ -84,12 +87,18 @@ impl SettingsPanel {
                         .items_center()
                         .justify_between()
                         .child(ui::strong(tt.presets, 13.0, th.fg))
-                        .when_some(self.undo, |d, before| {
+                        .when_some(self.undo.clone(), |d, before| {
                             let undo = {
                                 let st = st.clone();
                                 let this = cx.entity().downgrade();
                                 move |_: &mut Window, cx: &mut App| {
-                                    st.update(cx, |s, cx| s.set(cx, |d| d.preset = before));
+                                    let (preset, slots) = before.clone();
+                                    st.update(cx, |s, cx| {
+                                        s.set(cx, |d| {
+                                            d.preset = preset;
+                                            d.slots = slots;
+                                        })
+                                    });
                                     this.update(cx, |me, cx| {
                                         me.undo = None;
                                         cx.notify();

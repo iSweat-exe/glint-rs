@@ -12,7 +12,9 @@ use glint_system::screen_time;
 
 /// screen-time: watch 24x34, label 12/700, value 23/700, chart.
 pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
-    let day = screen_time::today();
+    let day = screen_time::days()
+        .map(|h| h.today().clone())
+        .unwrap_or_default();
     let hours = day.hour_seconds();
     let max = (*hours.iter().max().unwrap_or(&1)).max(1) as f32;
     let accent = th.accent;

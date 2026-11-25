@@ -7,32 +7,37 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     App, BoxShadow, Context, Div, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Render, StatefulInteractiveElement, Styled, Window, canvas, div, hsla,
+    ParentElement, Render, StatefulInteractiveElement, Styled, Task, Window, canvas, div, hsla,
     linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, relative, rgb,
 };
 
 use crate::kit;
 use glint_host::Ctx;
 use glint_i18n::{fmt, t};
-use glint_media::playback::{self as media, Control, NowPlaying};
-use glint_ui::{self as ui, Theme, Type, line, tracked_lines};
+use glint_media::playback::{self as media, Control, NowPlaying, Player};
+use glint_ui::{self as ui, Fit, Photo, Theme, Type, line, tracked_lines};
 
 pub struct Panel {
     ctx: Ctx,
-    playing: Option<NowPlaying>,
-    players: Vec<NowPlaying>,
+    _tick: Task<()>,
 }
 
 impl Panel {
-    pub fn new(ctx: Ctx, _: &mut Context<Self>) -> Self {
-        Self {
-            ctx,
-            playing: media::now_playing(),
-            players: media::players(),
-        }
+    pub fn new(ctx: Ctx, cx: &mut Context<Self>) -> Self {
+        // The position moves on by itself.
+        let tick = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { ctx, _tick: tick }
     }
 }
 
@@ -43,14 +48,15 @@ fn time(s: u32) -> String {
     }
 }
 
-fn cover(np: &NowPlaying) -> Div {
+fn cover(np: &NowPlaying, th: &Theme) -> Div {
     div()
+        .relative()
         .size(px(184.0))
         .flex_none()
         .rounded(px(16.0))
         .bg(linear_gradient(
             135.0,
-            linear_color_stop(rgb(np.artwork), 0.0),
+            linear_color_stop(th.strong, 0.0),
             linear_color_stop(rgb(0x10131a), 1.0),
         ))
         .shadow(vec![BoxShadow {
@@ -64,6 +70,9 @@ fn cover(np: &NowPlaying) -> Div {
         .items_center()
         .justify_center()
         .child(ui::line("♪", 44.0, 400.0, hsla(0.0, 0.0, 1.0, 0.25)))
+        .when_some(np.artwork.clone(), |d, file| {
+            d.child(ui::photo(Photo::Bytes(file), Fit::Cover, 16.0))
+        })
 }
 
 /// A round control; off, it is faint and does nothing.
@@ -99,18 +108,18 @@ fn button(
 
 impl Panel {
     fn player(&self, np: &NowPlaying, th: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
-        let this = cx.entity().downgrade();
-        let frac = np.position_s as f32 / np.duration_s.max(1) as f32;
+        let position = np.position_s();
+        let frac = position as f32 / np.duration_s.max(1) as f32;
         let bar = Rc::new(Cell::new(gpui::Bounds::default()));
         let place = bar.clone();
         let duration = np.duration_s;
-        let skip = np.can_skip;
+        let seek = np.can_seek && duration > 0;
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(20.0))
-            .child(cover(np))
+            .child(cover(np, th))
             .child(
                 div()
                     .flex_1()
@@ -129,20 +138,20 @@ impl Panel {
                                 .rounded_full()
                                 .bg(th.hover)
                                 .when(np.playing, |d| d.child(kit::live_dot(th)))
-                                .child(line(np.app, 11.0, 700.0, th.dim)),
+                                .child(line(np.app.clone(), 11.0, 700.0, th.dim)),
                         ),
                     )
                     .child(tracked_lines(
-                        np.title,
+                        &np.title,
                         Type::new(22.0, 700.0, -0.02).leading(1.15),
                         312.0,
                         2,
                         th.fg,
                         window,
                     ))
-                    .child(line(np.artist, 15.0, 600.0, th.dim).truncate())
+                    .child(line(np.artist.clone(), 15.0, 600.0, th.dim).truncate())
                     .when(!np.album.is_empty(), |d| {
-                        d.child(line(np.album, 13.0, 400.0, th.faint).truncate())
+                        d.child(line(np.album.clone(), 13.0, 400.0, th.faint).truncate())
                     })
                     .child(
                         div()
@@ -152,7 +161,7 @@ impl Panel {
                             .h(px(6.0))
                             .rounded(px(3.0))
                             .bg(th.strong)
-                            .cursor_pointer()
+                            .when(seek, |d| d.cursor_pointer())
                             .child(
                                 canvas(move |b, _, _| place.set(b), |_, _, _, _| {})
                                     .absolute()
@@ -167,15 +176,14 @@ impl Panel {
                             )
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |p, e: &MouseDownEvent, _, cx| {
+                                cx.listener(move |_, e: &MouseDownEvent, _, cx| {
+                                    if !seek {
+                                        return;
+                                    }
                                     let b = bar.get();
                                     let at = f32::from(e.position.x - b.left())
                                         / f32::from(b.size.width).max(1.0);
-                                    let s = (at.clamp(0.0, 1.0) * duration as f32) as u32;
-                                    media::seek(s);
-                                    if let Some(np) = &mut p.playing {
-                                        np.position_s = s;
-                                    }
+                                    media::seek((at.clamp(0.0, 1.0) * duration as f32) as u32);
                                     cx.notify();
                                 }),
                             ),
@@ -184,9 +192,9 @@ impl Panel {
                         div()
                             .flex()
                             .justify_between()
-                            .child(line(time(np.position_s), 11.0, 600.0, th.dim))
+                            .child(line(time(position), 11.0, 600.0, th.dim))
                             .child(line(
-                                format!("-{}", time(np.duration_s.saturating_sub(np.position_s))),
+                                format!("-{}", time(np.duration_s.saturating_sub(position))),
                                 11.0,
                                 600.0,
                                 th.dim,
@@ -199,9 +207,13 @@ impl Panel {
                             .items_center()
                             .justify_center()
                             .gap(px(18.0))
-                            .child(button("media-previous", false, skip, th, |_, _| {
-                                media::control(Control::Previous)
-                            }))
+                            .child(button(
+                                "media-previous",
+                                false,
+                                np.can_skip_previous,
+                                th,
+                                |_, _| media::control(Control::Previous),
+                            ))
                             .child(button(
                                 if np.playing {
                                     "media-pause"
@@ -211,18 +223,9 @@ impl Panel {
                                 true,
                                 true,
                                 th,
-                                move |_, cx| {
-                                    media::control(Control::PlayPause);
-                                    this.update(cx, |p, cx| {
-                                        if let Some(np) = &mut p.playing {
-                                            np.playing = !np.playing;
-                                        }
-                                        cx.notify();
-                                    })
-                                    .ok();
-                                },
+                                |_, _| media::control(Control::PlayPause),
                             ))
-                            .child(button("media-next", false, skip, th, |_, _| {
+                            .child(button("media-next", false, np.can_skip_next, th, |_, _| {
                                 media::control(Control::Next)
                             })),
                     ),
@@ -230,20 +233,22 @@ impl Panel {
     }
 
     /// An app playing media; a click follows it only, or no longer.
-    fn source(&self, i: usize, np: &NowPlaying, on: bool, th: &Theme) -> impl IntoElement + use<> {
-        let shown = self.playing.as_ref().is_some_and(|p| p.app == np.app);
+    fn source(
+        &self,
+        i: usize,
+        np: &Player,
+        shown: bool,
+        on: bool,
+        th: &Theme,
+    ) -> impl IntoElement + use<> {
         let hover = if on {
             th.blue.opacity(0.22)
         } else {
             th.card_hover
         };
         let settings = self.ctx.settings.clone();
-        let key = np.app.to_lowercase();
-        let playing = self
-            .playing
-            .as_ref()
-            .filter(|_| shown)
-            .map_or(np.playing, |p| p.playing);
+        let key = np.key.clone();
+        let playing = np.playing;
         div()
             .id(("media-source", i))
             .w(px(255.0))
@@ -282,7 +287,7 @@ impl Panel {
                     .child(
                         div()
                             .flex()
-                            .child(line(np.app, 13.0, 700.0, th.fg))
+                            .child(line(np.app.clone(), 13.0, 700.0, th.fg))
                             .when(shown, |d| {
                                 d.child(line(t().media.shown, 13.0, 600.0, th.blue))
                             }),
@@ -326,8 +331,9 @@ impl Render for Panel {
             1 => m.only_this.to_string(),
             n => fmt(m.only_these, &[&n]),
         };
-        let player = match self.playing.clone() {
-            Some(np) => self.player(&np, th, window, cx),
+        let now = media::media().unwrap_or_default();
+        let player = match &now.playing {
+            Some(np) => self.player(np, th, window, cx),
             None => div()
                 .flex_none()
                 .flex()
@@ -395,16 +401,17 @@ impl Render for Panel {
                                 ))
                             }),
                     )
-                    .child(if self.players.is_empty() {
+                    .child(if now.players.is_empty() {
                         line(m.no_players, 12.0, 500.0, th.dim).into_any_element()
                     } else {
                         div()
                             .flex()
                             .flex_wrap()
                             .gap(px(6.0))
-                            .children(self.players.iter().enumerate().map(|(i, p)| {
-                                let on = sources.contains(&p.app.to_lowercase());
-                                self.source(i, p, on, th)
+                            .children(now.players.iter().enumerate().map(|(i, p)| {
+                                let on = sources.contains(&p.key);
+                                let shown = now.playing.as_ref().is_some_and(|np| np.app == p.app);
+                                self.source(i, p, shown, on, th)
                             }))
                             .into_any_element()
                     }),

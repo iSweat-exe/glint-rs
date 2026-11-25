@@ -8,8 +8,8 @@ use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
 
-use glint_i18n::{fmt, t};
-use glint_online::ai_usage;
+use glint_i18n::{fmt, percent, t};
+use glint_online::ai_usage::{self, Account};
 use glint_settings::{CLAUDE_CONSENT_VERSION, DockSettings};
 use glint_ui::{self as ui, Btn, Theme};
 
@@ -25,54 +25,68 @@ impl SettingsPanel {
     ) -> AnyElement {
         let tt = &t().s;
         let st = &self.ctx.settings;
+        let x = &t().x;
+        let connect = |cx: &Context<Self>| {
+            ui::button("claude-connect", tt.claude_connect, Btn::Secondary, th, {
+                let f = me(cx, |p, _: (), _| p.consent_open = true);
+                move |w, cx| f((), w, cx)
+            })
+            .into_any_element()
+        };
+        let sign_in = || {
+            ui::button(
+                "claude-sign-in",
+                tt.claude_sign_in,
+                Btn::Secondary,
+                th,
+                |_, _| ai_usage::sign_in(),
+            )
+            .into_any_element()
+        };
         let account = ai_usage::account();
-        let (status, control): (SharedString, AnyElement) = match account {
-            ai_usage::Account::SignedIn { plan } if s.claude_live => {
-                let u = ai_usage::claude();
-                (
-                    fmt(
+        let (status, control): (SharedString, AnyElement) = match account.as_deref() {
+            None => (x.loading.into(), div().into_any_element()),
+            Some(Account::SignedIn { plan }) if s.claude_live => {
+                let usage = ai_usage::usage();
+                let limits = usage
+                    .as_ref()
+                    .and_then(|u| u.claude.as_ref()?.limits.as_ref());
+                let used = |w: Option<&ai_usage::Window>| {
+                    w.map_or("—".to_string(), |w| percent((w.used * 100.0).round()))
+                };
+                let error = usage
+                    .as_ref()
+                    .and_then(|u| u.claude.as_ref()?.live_error.clone());
+                let status = match error {
+                    Some(e) => e,
+                    None => fmt(
                         tt.claude_usage,
                         &[
-                            &plan,
-                            &format!("{:.0} %", u.five_hour * 100.0),
-                            &format!("{:.0} %", u.weekly * 100.0),
+                            &plan.as_deref().unwrap_or("Claude"),
+                            &used(limits.map(|l| &l.five_hour)),
+                            &used(limits.and_then(|l| l.seven_day.as_ref())),
                         ],
-                    )
-                    .into(),
+                    ),
+                };
+                let set = on(st, |d, _: ()| d.claude_live = false);
+                (
+                    status.into(),
                     ui::button(
                         "claude-disconnect",
                         tt.claude_disconnect,
                         Btn::Secondary,
                         th,
-                        {
-                            let set = on(st, |d, _: ()| d.claude_live = false);
-                            move |w, cx| {
-                                ai_usage::set_live(false);
-                                set((), w, cx)
-                            }
-                        },
+                        move |w, cx| set((), w, cx),
                     )
                     .into_any_element(),
                 )
             }
-            ai_usage::Account::SignedIn { .. } => (
-                tt.claude_connect_to_show.into(),
-                ui::button("claude-connect", tt.claude_connect, Btn::Secondary, th, {
-                    let f = me(cx, |p, _: (), _| p.consent_open = true);
-                    move |w, cx| f((), w, cx)
-                })
-                .into_any_element(),
-            ),
-            _ => (
+            Some(Account::SignedIn { .. }) => (tt.claude_connect_to_show.into(), connect(cx)),
+            Some(Account::Expired) => (x.ai_expired.into(), sign_in()),
+            Some(Account::NotInstalled) => (x.ai_not_installed.into(), div().into_any_element()),
+            Some(Account::NotSignedIn) => (
                 format!("{} · {}", tt.claude_not_signed, tt.claude_sign_in_once).into(),
-                ui::button(
-                    "claude-sign-in",
-                    tt.claude_sign_in,
-                    Btn::Secondary,
-                    th,
-                    |_, _| ai_usage::sign_in(),
-                )
-                .into_any_element(),
+                sign_in(),
             ),
         };
         let mut rows = vec![ui::row("Claude Code", Some(status), th, control).into_any_element()];
@@ -84,7 +98,6 @@ impl SettingsPanel {
                 });
                 let close = me(cx, |p, _: (), _| p.consent_open = false);
                 move |w: &mut Window, cx: &mut App| {
-                    ai_usage::set_live(true);
                     set((), w, cx);
                     close((), w, cx);
                 }

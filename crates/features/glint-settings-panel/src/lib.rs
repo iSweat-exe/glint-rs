@@ -27,19 +27,12 @@ use glint_i18n::t;
 use glint_settings::{DockSettings, Preset};
 use glint_system::stats;
 use glint_ui::{self as ui};
-use glint_update as updates;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Appearance,
     Dock,
     General,
-}
-
-enum Update {
-    Idle,
-    Checking,
-    Done(updates::Check),
 }
 
 pub struct SettingsPanel {
@@ -49,9 +42,9 @@ pub struct SettingsPanel {
     consent_open: bool,
     startup: bool,
     /// The layout before the last one applied (Undo), once one was applied here.
-    undo: Option<Option<Preset>>,
-    update: Update,
+    undo: Option<(Option<Preset>, Option<Vec<String>>)>,
     stats: Option<stats::Stats>,
+    measuring: bool,
     config_note: Option<String>,
     scroll: ScrollHandle,
 }
@@ -71,8 +64,8 @@ impl SettingsPanel {
             consent_open: false,
             startup: autostart::get(),
             undo: None,
-            update: Update::Idle,
             stats: None,
+            measuring: false,
             config_note: None,
             scroll: ScrollHandle::new(),
         }

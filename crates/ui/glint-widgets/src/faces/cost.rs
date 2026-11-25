@@ -12,17 +12,23 @@ use glint_online::ai_usage;
 
 /// claude-cost, small: label, value 15/800, the month.
 pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
-    let u = ai_usage::claude();
+    let usage = ai_usage::usage();
+    let cost = usage.as_ref().and_then(|u| Some(&u.claude.as_ref()?.cost));
+    let money = |v: Option<f32>| match v {
+        Some(v) if v >= 1000.0 => format!("${:.1}K", v / 1000.0),
+        Some(v) if v >= 100.0 => format!("${v:.0}"),
+        Some(v) => format!("${v:.2}"),
+        None => "—".into(),
+    };
     base.flex_col()
         .justify_center()
         .gap(px(3.0))
         .child(ui::text(t().common.today, 10.0, th.dim).font_weight(FontWeight::SEMIBOLD))
         .child(
-            ui::text(format!("${:.2}", u.cost_today_usd), 15.0, th.fg)
-                .font_weight(FontWeight::EXTRA_BOLD),
+            ui::text(money(cost.map(|c| c.today)), 15.0, th.fg).font_weight(FontWeight::EXTRA_BOLD),
         )
         .child(ui::text(
-            format!("${:.0} mo", u.cost_today_usd * 31.0),
+            cost.map_or(String::new(), |c| format!("{} mo", money(Some(c.month)))),
             10.0,
             th.dim,
         ))

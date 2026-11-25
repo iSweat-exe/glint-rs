@@ -12,6 +12,9 @@ use glint_media::audio;
 
 /// audio-output, small: a 44 px ring (stroke 4, sys blue) around the speaker.
 pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
+    let output = audio::output();
+    let muted = output.as_ref().is_none_or(|o| o.muted);
+    let volume = output.map_or(0.0, |o| if o.muted { 0.0 } else { o.volume });
     base.justify_center()
         .child(
             div()
@@ -20,8 +23,12 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(ring(audio::master(), 4.0, th.strong, th.blue))
-                .child(ui::glyph("speaker", 16.0, th.fg)),
+                .child(ring(volume, 4.0, th.strong, th.blue))
+                .child(ui::glyph(
+                    if muted { "speaker-muted" } else { "speaker" },
+                    16.0,
+                    th.fg,
+                )),
         )
         .into_any_element()
 }

@@ -23,7 +23,8 @@ pub fn surface(th: &Theme) -> impl IntoElement {
 }
 
 /// A widget's face in the bar, over its tile.
-pub fn widget(w: BarWidget, th: &Theme, clock: &Entity<Clock>) -> AnyElement {
+/// `live`: its own buttons work.
+pub fn widget(w: BarWidget, live: bool, th: &Theme, clock: &Entity<Clock>) -> AnyElement {
     let base = div()
         .relative()
         .w(px(w.width()))
@@ -38,6 +39,6 @@ pub fn widget(w: BarWidget, th: &Theme, clock: &Entity<Clock>) -> AnyElement {
         BarWidget::Usage => app_usage::face(base, th),
         BarWidget::Today => base.child(clock.clone()).into_any_element(),
         BarWidget::Audio => audio_output::face(base, th),
-        BarWidget::Media => now_playing::face(base, th),
+        BarWidget::Media => now_playing::face(base, live, th),
     }
 }

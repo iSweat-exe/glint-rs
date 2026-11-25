@@ -12,4 +12,5 @@ mod model;
 pub mod storage;
 pub mod transfer;
 
+pub use glint_i18n::Language;
 pub use model::*;

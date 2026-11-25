@@ -128,6 +128,33 @@ impl Preset {
         Preset::Music,
         Preset::Monitor,
     ];
+
+    /// The bar's slots: the widgets the bar can hold, around the apps.
+    pub fn slots(self) -> Vec<String> {
+        let ids: &[&str] = match self {
+            Preset::Classic => &["apps", "separator", "tray"],
+            Preset::Essentials => &["today", "apps", "separator", "audio-output", "tray"],
+            Preset::Focus => &["today", "apps", "separator", "screen-time", "tray"],
+            Preset::Developer => &["apps", "separator", "claude-usage", "claude-cost", "tray"],
+            Preset::Music => &[
+                "today",
+                "apps",
+                "separator",
+                "now-playing",
+                "audio-output",
+                "tray",
+            ],
+            Preset::Monitor => &[
+                "wallpaper",
+                "apps",
+                "separator",
+                "screen-time",
+                "audio-output",
+                "tray",
+            ],
+        };
+        ids.iter().map(|s| s.to_string()).collect()
+    }
 }
 
 /// Clear Glass sliders (OLD/src/glass/settings.ts: ranges and defaults).

@@ -5,34 +5,29 @@
 //! Now Playing (extra large).
 
 use glint_i18n::t;
-use glint_ui::{self as ui, Theme};
+use glint_ui::{self as ui, Fit, Photo, Theme};
 use gpui::{
-    AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled, div, linear_color_stop,
-    linear_gradient, prelude::FluentBuilder as _, px, relative, rgb,
+    AnyElement, Div, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _, px, relative,
 };
 
-use glint_media::playback as media;
+use glint_media::playback::{self as media, Control};
 
 /// now-playing, extra large: art 48 (radius 11), title 12.5/650,
 /// subtitle 10.5/500, progress 3 px, the soft play button (32 px).
-pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
-    let np = media::now_playing();
-    let (title, artist, art, frac, playing) = match &np {
-        Some(n) => (
-            n.title.to_string(),
-            n.artist.to_string(),
-            Some(n.artwork),
-            n.position_s as f32 / n.duration_s.max(1) as f32,
-            n.playing,
-        ),
-        None => (
-            t().p.nothing_playing.to_string(),
-            String::new(),
-            None,
-            0.0,
-            false,
-        ),
+/// `live`: its button works (not in the edit mode).
+pub(super) fn face(base: Div, live: bool, th: &Theme) -> AnyElement {
+    let now = media::media().and_then(|m| m.playing.clone());
+    let (title, artist) = match &now {
+        Some(n) => (n.title.clone(), n.artist.clone()),
+        None => (t().p.nothing_playing.to_string(), String::new()),
     };
+    let frac = now
+        .as_ref()
+        .map_or(0.0, |n| n.position_s() as f32 / n.duration_s.max(1) as f32);
+    let playing = now.as_ref().is_some_and(|n| n.playing);
+    let art = now.as_ref().and_then(|n| n.artwork.clone());
+    let there = now.is_some();
     base.pl(px(8.0))
         .pr(px(10.0))
         .gap(px(10.0))
@@ -41,13 +36,10 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
                 .size(px(48.0))
                 .flex_none()
                 .rounded(px(11.0))
-                .map(|d| match art {
-                    Some(c) => d.bg(linear_gradient(
-                        135.0,
-                        linear_color_stop(rgb(c), 0.0),
-                        linear_color_stop(gpui::hsla(0.0, 0.0, 0.0, 0.6), 1.0),
-                    )),
-                    None => d.bg(th.strong),
+                .relative()
+                .bg(th.strong)
+                .when_some(art, |d, file| {
+                    d.child(ui::photo(Photo::Bytes(file), Fit::Cover, 11.0))
                 }),
         )
         .child(
@@ -74,11 +66,18 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
                         .h(px(3.0))
                         .rounded(px(2.0))
                         .bg(th.strong)
-                        .child(div().h_full().w(relative(frac)).rounded(px(2.0)).bg(th.fg)),
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(frac.clamp(0.0, 1.0)))
+                                .rounded(px(2.0))
+                                .bg(th.fg),
+                        ),
                 ),
         )
         .child(
             div()
+                .id("bar-play")
                 .size(px(32.0))
                 .flex_none()
                 .rounded_full()
@@ -90,7 +89,13 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
                     if playing { "pause" } else { "play" },
                     15.0,
                     th.fg,
-                )),
+                ))
+                .when(there && live, |d| {
+                    d.cursor_pointer().on_click(|_, _, cx| {
+                        cx.stop_propagation();
+                        media::control(Control::PlayPause);
+                    })
+                }),
         )
         .into_any_element()
 }

@@ -20,16 +20,19 @@ use crate::scrollbar;
 use glint_host::Ctx;
 use glint_i18n::{duration, fmt, percent, t};
 use glint_platform::time;
-use glint_system::screen_time::{self, APPS, AppTime, Day};
+use glint_system::screen_time::{self, AppInfo, AppTime, Day, History};
 use glint_ui::{self as ui, Theme, Type, line, tracked};
 
 pub struct Panel {
     ctx: Ctx,
+    /// The apps and the days, as they are now.
+    apps: Vec<AppInfo>,
     days: Vec<Day>,
     week: bool,
     /// The day shown.
     at: usize,
-    /// The only app shown in the chart.
+    /// The only app shown in the chart (its exe).
+    only_exe: Option<String>,
     only: Option<usize>,
     /// The bar under the pointer.
     hover: Option<(usize, Point<Pixels>)>,
@@ -40,17 +43,44 @@ pub struct Panel {
 
 impl Panel {
     pub fn new(ctx: Ctx, _: &mut Context<Self>) -> Self {
-        let days = screen_time::days();
-        Self {
+        let mut panel = Self {
             ctx,
-            at: days.len() - 1,
-            days,
+            at: usize::MAX,
+            apps: Vec::new(),
+            days: Vec::new(),
             week: false,
+            only_exe: None,
             only: None,
             hover: None,
             scroll: ScrollHandle::new(),
             grab: Rc::default(),
-        }
+        };
+        panel.refresh();
+        panel
+    }
+
+    /// Takes what was measured since.
+    fn refresh(&mut self) {
+        let Some(history) = screen_time::days() else {
+            return;
+        };
+        let History { apps, days } = (*history).clone();
+        self.at = self.at.min(days.len().saturating_sub(1));
+        self.only = self
+            .only_exe
+            .as_ref()
+            .and_then(|e| apps.iter().position(|a| a.exe == *e));
+        self.apps = apps;
+        self.days = days;
+    }
+
+    fn name(&self, app: usize) -> String {
+        self.apps.get(app).map_or(String::new(), |a| a.name.clone())
+    }
+
+    fn choose(&mut self, app: Option<usize>) {
+        self.only = app;
+        self.only_exe = app.and_then(|a| self.apps.get(a)).map(|a| a.exe.clone());
     }
 
     /// The weekday of a day (0 = Monday).
@@ -297,7 +327,7 @@ impl Panel {
         let compare = if let Some(app) = self.only {
             let share = percent((shown as f32 / v.total.max(1) as f32 * 100.0).round());
             let of = if self.week { u.share_week } else { u.share_day };
-            compare.child(text(format!("{}{}", APPS[app].name, fmt(of, &[&share]))))
+            compare.child(text(format!("{}{}", self.name(app), fmt(of, &[&share]))))
         } else if self.week {
             compare.child(text(fmt(u.daily_avg, &[&hm(v.avg)])))
         } else {
@@ -450,7 +480,7 @@ impl Panel {
     }
 
     fn legend(&self, v: &View, th: &Theme) -> Div {
-        let item = |app: Option<usize>, name: &'static str| {
+        let item = |app: Option<usize>, name: String| {
             div()
                 .flex()
                 .items_center()
@@ -469,8 +499,10 @@ impl Panel {
             .flex_wrap()
             .gap_x(px(14.0))
             .gap_y(px(4.0))
-            .children(v.top.iter().map(|a| item(Some(*a), APPS[*a].name)))
-            .when(v.apps.len() > 3, |d| d.child(item(None, t().usage.other)))
+            .children(v.top.iter().map(|a| item(Some(*a), self.name(*a))))
+            .when(v.apps.len() > 3, |d| {
+                d.child(item(None, t().usage.other.into()))
+            })
     }
 
     fn stats(&self, v: &View, th: &Theme) -> Div {
@@ -560,9 +592,14 @@ impl Panel {
                                 .gap(px(7.0))
                                 .child(div().size(px(8.0)).rounded_full().bg(color))
                                 .child(
-                                    line(app.map_or(u.other, |a| APPS[a].name), 12.0, 400.0, th.fg)
-                                        .flex_1()
-                                        .pr(px(14.0)),
+                                    line(
+                                        app.map_or(u.other.to_string(), |a| self.name(a)),
+                                        12.0,
+                                        400.0,
+                                        th.fg,
+                                    )
+                                    .flex_1()
+                                    .pr(px(14.0)),
                                 )
                                 .child(line(hm(*s), 12.0, 400.0, th.dim))
                         })),
@@ -578,7 +615,7 @@ impl Panel {
         th: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let info = APPS[app];
+        let info = self.apps[app].clone();
         let on = self.only == Some(app);
         let share = seconds as f32 / v.total.max(1) as f32 * 100.0;
         let share = if share < 1.0 {
@@ -586,13 +623,13 @@ impl Panel {
         } else {
             percent(share.round())
         };
-        let biggest = v.apps[0].1.max(1) as f32;
+        let biggest = v.apps.first().map_or(1, |a| a.1.max(1)) as f32;
         let color = if v.top.contains(&app) {
             Self::color(Some(app), v, th)
         } else {
             th.faint
         };
-        let path = glint_apps::path_of(info.exe).unwrap_or_default();
+        let path = glint_apps::icon_path(&info.exe, &info.path);
         let hover = th.card;
         div()
             .id(("usage-app", app))
@@ -606,7 +643,7 @@ impl Panel {
             .when(on, |d| d.bg(th.card_hover))
             .when(self.only.is_some() && !on, |d| d.opacity(0.5))
             .hover(move |s| s.bg(hover))
-            .child(ui::app_tile(&path, info.name, 28.0))
+            .child(ui::app_tile(&path, &info.name, 28.0))
             .child(
                 div()
                     .flex_1()
@@ -614,7 +651,7 @@ impl Panel {
                     .flex()
                     .flex_col()
                     .gap(px(5.0))
-                    .child(line(info.name, 13.0, 600.0, th.fg).truncate())
+                    .child(line(info.name.clone(), 13.0, 600.0, th.fg).truncate())
                     .child(kit::bar(seconds as f32 / biggest, 4.0, color, th)),
             )
             .child(
@@ -628,7 +665,7 @@ impl Panel {
                     .child(line(share, 11.0, 600.0, th.dim).line_height(px(11.0))),
             )
             .on_click(cx.listener(move |p, _, _, cx| {
-                p.only = if p.only == Some(app) { None } else { Some(app) };
+                p.choose((p.only != Some(app)).then_some(app));
                 cx.notify();
             }))
     }
@@ -660,7 +697,7 @@ impl Panel {
                                 let this = cx.entity().downgrade();
                                 move |_, cx| {
                                     this.update(cx, |p, cx| {
-                                        p.only = None;
+                                        p.choose(None);
                                         cx.notify();
                                     })
                                     .ok();
@@ -705,6 +742,15 @@ const LIST_H: f32 = 318.0;
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = &self.ctx.theme(cx);
+        self.refresh();
+        if self.days.iter().all(|d| d.seconds() == 0) {
+            let x = &t().x;
+            return kit::panel(th)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(ui::empty(x.usage_none, x.usage_none_why, th));
+        }
         let v = &self.data();
         let head = self.head(th, window, cx);
         let chart = self.chart(v, th, cx);

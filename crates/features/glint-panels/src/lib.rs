@@ -7,6 +7,7 @@
 //! glass) is glint-dock's.
 
 #![forbid(unsafe_code)]
+#![cfg(windows)]
 
 mod ai;
 mod audio;
@@ -50,7 +51,7 @@ pub fn panel(kind: PanelKind, ctx: &Ctx, cx: &mut App) -> AnyView {
     }
 }
 
-/// A widget panel's frame: padding, its title and the sample-data badge.
+/// A widget panel's frame: padding, its title.
 fn frame(kind: PanelKind, th: &Theme) -> gpui::Div {
     // Popover.module.css: body padding 14; title 13/600, centred.
     div()

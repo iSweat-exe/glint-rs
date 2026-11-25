@@ -34,3 +34,12 @@ pub fn path_of(exe: &str) -> Option<String> {
         .find(|a| a.matches.iter().any(|m| m == exe))
         .map(|a| a.path.clone())
 }
+
+/// Where to take an app's icon from: its known place, else where its exe was
+/// last seen.
+pub fn icon_path(exe: &str, seen: &str) -> String {
+    if !seen.is_empty() && std::path::Path::new(seen).is_file() {
+        return seen.to_string();
+    }
+    path_of(exe).unwrap_or_default()
+}
