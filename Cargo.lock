@@ -1693,6 +1693,11 @@ name = "glint-media"
 version = "0.1.0"
 dependencies = [
  "glint-core",
+ "glint-platform",
+ "log",
+ "parking_lot",
+ "windows 0.62.2",
+ "windows-future 0.3.2",
 ]
 
 [[package]]
@@ -1762,6 +1767,12 @@ name = "glint-system"
 version = "0.1.0"
 dependencies = [
  "glint-core",
+ "glint-platform",
+ "log",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "windows 0.62.2",
 ]
 
 [[package]]

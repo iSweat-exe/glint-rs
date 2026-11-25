@@ -4,9 +4,11 @@
 
 //! The PC and this process: hardware, usage, footprint, logs.
 
-#![forbid(unsafe_code)]
+#![cfg(windows)]
 
 pub mod diagnostics;
 pub mod hardware;
+pub mod processes;
 pub mod screen_time;
+mod sensors;
 pub mod stats;

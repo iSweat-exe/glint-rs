@@ -48,12 +48,11 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "c506354e
 # Same majors as GPUI's, so that the build holds one copy of each.
 image = { version = "0.25", default-features = false }
 windows = "0.62"
-windows-collections = "0.3"
 windows-future = "0.3"
 
 anyhow = "1"
 env_logger = "0.11"
-log = "0.4"
+log = { version = "0.4", features = ["std"] }
 parking_lot = "0.12"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }

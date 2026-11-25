@@ -4,7 +4,7 @@
 
 //! Sound: the volumes, and what is playing.
 
-#![forbid(unsafe_code)]
+#![cfg(windows)]
 
 pub mod audio;
 pub mod playback;
