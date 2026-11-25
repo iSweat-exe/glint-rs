@@ -53,6 +53,8 @@ pub struct Gallery {
 impl Gallery {
     pub fn new(ctx: Ctx, cx: &mut Context<Self>) -> Self {
         let field = cx.new(|cx| Field::new(t().gallery.search_widgets, cx).font_size(15.0));
+        // Those installed since.
+        apps::prepare_installed();
         let typed = cx.subscribe(&field, |g, field, _: &Changed, cx| {
             // A search goes through every widget.
             if matches!(g.page, Page::Category(_)) && !field.read(cx).text().trim().is_empty() {

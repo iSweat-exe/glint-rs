@@ -22,7 +22,7 @@ mod windows;
 pub use attention::{wants_attention, watch_attention};
 pub use find::{icon_path, path_of};
 pub use icons::AppIcon;
-pub use installed::installed_apps;
+pub use installed::{installed_apps, installed_listed, with_others};
 pub use launch::{activate, activate_path};
 pub use loader::{
     ask_icon, drop_untaken_icons, forget_icon, icons_version, prepare_installed, take_icon,

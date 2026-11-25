@@ -4,7 +4,7 @@
 
 //! Finding an app by its exe, for its icon.
 
-use crate::installed::INSTALLED;
+use crate::installed::installed_apps;
 
 /// Where the app with this exe (lowercase file name) is, as in `App::path`.
 pub fn path_of(exe: &str) -> Option<String> {
@@ -28,8 +28,7 @@ pub fn path_of(exe: &str) -> Option<String> {
     if std::path::Path::new(&known).is_file() {
         return Some(known);
     }
-    INSTALLED
-        .get()?
+    installed_apps()
         .iter()
         .find(|a| a.matches.iter().any(|m| m == exe))
         .map(|a| a.path.clone())

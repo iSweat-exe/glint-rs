@@ -4,7 +4,11 @@
 
 //! The launcher's ranking (OLD/src/lib/launcherSearch.ts): the start of the
 //! name matches best, then the start of a word in it, then initials, then any
-//! part, then the letters in order.
+//! part, then every word of the query, then one typo, then the letters in
+//! order.
+
+/// The most that letters in order are worth.
+pub const LAST_RESORT: f32 = 100.0;
 
 /// Lowercase, without accents.
 fn plain(s: &str) -> String {
@@ -58,11 +62,46 @@ fn score_one(q: &str, text: &str) -> f32 {
         450.0
     } else if let Some(at) = t.find(q) {
         (300.0 - at as f32).max(1.0)
+    } else if every_word(q, &t) {
+        200.0 - longer.min(50.0)
+    } else if words.iter().any(|w| typo(q, w)) {
+        140.0 - longer.min(30.0)
     } else if in_order(q, &t) {
-        100.0 - longer.min(90.0)
+        LAST_RESORT - longer.min(90.0)
     } else {
         0.0
     }
+}
+
+/// "studio visual" in "visual studio code".
+fn every_word(q: &str, t: &str) -> bool {
+    let mut words = q.split_whitespace().peekable();
+    words.peek().is_some() && q.contains(' ') && words.all(|w| t.contains(w))
+}
+
+/// One letter wrong, missing, added or swapped with the next, in what is typed
+/// of a word (of four letters at least).
+fn typo(q: &str, word: &str) -> bool {
+    let (q, w): (Vec<char>, Vec<char>) = (q.chars().collect(), word.chars().collect());
+    if q.len() < 4 || w.len() + 1 < q.len() {
+        return false;
+    }
+    // The first letter is seldom wrong, and would match anything.
+    if q[0] != w[0] {
+        return false;
+    }
+    let same = q.iter().zip(&w).take_while(|(a, b)| a == b).count();
+    let starts = |from: &[char], part: &[char]| from.starts_with(part);
+    let (rest, left) = (&q[same..], &w[same..]);
+    let swapped = rest.len() >= 2
+        && left.len() >= 2
+        && rest[0] == left[1]
+        && rest[1] == left[0]
+        && starts(&left[2..], &rest[2..]);
+    let wrong = !rest.is_empty() && !left.is_empty() && starts(&left[1..], &rest[1..]);
+    let added = !rest.is_empty() && starts(left, &rest[1..]);
+    let missing = !left.is_empty() && starts(&left[1..], rest);
+    swapped || wrong || added || missing
 }
 
 fn in_order(q: &str, t: &str) -> bool {
@@ -108,8 +147,50 @@ mod tests {
     }
 
     #[test]
+    fn one_typo_is_forgiven() {
+        for q in [
+            "discrod", "dicsord", "discorrd", "discrd", "discord", "dixcord",
+        ] {
+            assert!(score(q, "Discord", &[]) > 100.0, "{q}");
+        }
+        assert_eq!(best("discrod", &["Disk Cleanup", "Discord"]), "Discord");
+        assert!(!typo("disk", "word") && !typo("abc", "abd"));
+    }
+
+    #[test]
+    fn words_come_in_any_order() {
+        assert_eq!(
+            best("studio visual", &["Visual Studio Code", "Android Studio"]),
+            "Visual Studio Code"
+        );
+        assert_eq!(score("studio zzz", "Visual Studio", &[]), 0.0);
+    }
+
+    #[test]
     fn letters_in_order_are_the_last_resort() {
         assert!(score("ntpd", "Notepad", &[]) > 0.0);
         assert_eq!(score("xyz", "Notepad", &[]), 0.0);
+    }
+
+    /// `cargo test -p glint-launcher live -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live() {
+        glint_apps::prepare_installed();
+        while !glint_apps::installed_listed() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let running = glint_apps::running_unpinned(&glint_apps::running_now(), &[]);
+        let all = glint_apps::with_others(running);
+        println!("{} apps", all.len());
+        for q in ["Discord", "discrod", "dis", "code", "param", "term"] {
+            let mut found: Vec<_> = all
+                .iter()
+                .map(|a| (score(q, &a.name, &a.matches), &a.name))
+                .filter(|f| f.0 > 0.0)
+                .collect();
+            found.sort_by(|a, b| b.0.total_cmp(&a.0));
+            println!("{q}: {:?}", &found[..found.len().min(4)]);
+        }
     }
 }

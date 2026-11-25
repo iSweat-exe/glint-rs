@@ -17,12 +17,16 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 
 use crate::START;
 use crate::icons::{AppIcon, extract};
-use crate::installed::{INSTALLED, list_installed};
+use crate::installed;
 
 /// A failed icon is asked again after this long, then twice as long, up to
 /// the maximum: the shell may have none yet after a login or an install.
 const RETRY: Duration = Duration::from_secs(2);
 const RETRY_MAX: Duration = Duration::from_secs(60);
+/// Start's apps are not listed again before this.
+const LISTED: Duration = Duration::from_secs(15);
+/// Their list failed (the shell is not ready): listed again after this.
+const LIST_RETRY: Duration = Duration::from_secs(3);
 
 enum State {
     /// Asked for.
@@ -41,8 +45,10 @@ struct Queue {
     icons: HashMap<String, State>,
     /// Asked for, and the size it is drawn at (device px).
     asked: Vec<(String, u32)>,
-    /// Start's apps are to be listed.
-    list: bool,
+    /// When Start's apps are to be listed.
+    list: Option<Instant>,
+    /// When they last were.
+    listed: Option<Instant>,
 }
 
 impl Queue {
@@ -151,10 +157,16 @@ pub fn drop_untaken_icons() {
     loader().queue().drop_ready();
 }
 
-/// Lists Start's apps in the background (not their icons).
+/// Lists Start's apps in the background (not their icons), unless it was just
+/// done.
 pub fn prepare_installed() {
     let loader = loader();
-    loader.queue().list = true;
+    let mut queue = loader.queue();
+    if queue.listed.is_some_and(|at| at.elapsed() < LISTED) {
+        return;
+    }
+    queue.list.get_or_insert_with(Instant::now);
+    drop(queue);
     loader.work.notify_one();
 }
 
@@ -171,24 +183,44 @@ fn run(loader: &'static Loader) {
         let asked = {
             let mut queue = loader.queue();
             loop {
+                // Before the icons: a search waits for it.
+                let now = Instant::now();
+                if queue.list.is_some_and(|at| at <= now) {
+                    queue.list = None;
+                    break None;
+                }
                 if let Some(asked) = queue.asked.pop() {
                     break Some(asked);
                 }
-                if std::mem::take(&mut queue.list) {
-                    break None;
-                }
+                let wait = queue.list.map_or(RETRY_MAX, |at| at - now);
                 queue = loader
                     .work
-                    .wait(queue)
-                    .unwrap_or_else(PoisonError::into_inner);
+                    .wait_timeout(queue, wait)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
             }
         };
         match asked {
             Some((path, px)) => load(loader, path, px),
-            None => {
-                INSTALLED.get_or_init(list_installed);
+            None => list(loader),
+        }
+    }
+}
+
+fn list(loader: &Loader) {
+    let done = installed::refresh();
+    let mut queue = loader.queue();
+    match done {
+        Ok(changed) => {
+            queue.listed = Some(Instant::now());
+            drop(queue);
+            if changed {
                 loader.version.fetch_add(1, Ordering::Relaxed);
             }
+        }
+        Err(()) => {
+            log::warn!("apps: Start's list is empty, asked again");
+            queue.list = Some(Instant::now() + LIST_RETRY);
         }
     }
 }

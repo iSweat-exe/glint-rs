@@ -294,17 +294,18 @@ fn command(q: &str, installed: &[Installed]) -> Option<Command> {
 pub fn commands(f: &mut Face) -> AnyElement {
     let hint = tr("command", "commande");
     let (el, typed) = input(f, hint, 13.0, |q, _| {
-        let found = command(q, apps::installed_apps());
+        let found = command(q, &apps::installed_apps());
         if let Some(c) = &found {
             c.run();
         }
         found.is_some()
     });
     let th = f.th;
-    let found = (!typed.trim().is_empty()).then(|| match command(&typed, apps::installed_apps()) {
-        Some(c) => format!("→ {}", c.name()),
-        None => tr("no match", "aucun résultat").into(),
-    });
+    let found =
+        (!typed.trim().is_empty()).then(|| match command(&typed, &apps::installed_apps()) {
+            Some(c) => format!("→ {}", c.name()),
+            None => tr("no match", "aucun résultat").into(),
+        });
     let mono = "Cascadia Mono";
     kit::tile(th)
         .gap(zpx(8.0))

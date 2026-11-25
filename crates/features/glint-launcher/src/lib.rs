@@ -3,7 +3,8 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The launcher (Launcher.tsx, Launcher.module.css, Alt+Space): a search
-//! field over Start's apps, Glint's commands and panels. With an empty query,
+//! field over Start's apps, those of the dock and those running, Glint's
+//! commands and panels. With an empty query,
 //! eight apps, those kept in the dock first. The arrows choose, Enter opens,
 //! Escape closes.
 
@@ -30,6 +31,8 @@ pub struct Launcher {
     ctx: Ctx,
     field: Entity<Field>,
     selected: usize,
+    /// Apps that run and are not kept in the dock.
+    running: Vec<App>,
     _typed: Subscription,
 }
 
@@ -54,10 +57,13 @@ impl Launcher {
             l.selected = 0;
             cx.notify();
         });
+        // Those installed since.
+        apps::prepare_installed();
         Self {
             ctx,
             field,
             selected: 0,
+            running: apps::running_unpinned(&apps::running_now(), &[]),
             _typed: typed,
         }
     }
@@ -71,7 +77,11 @@ impl Launcher {
         let query = self.field.read(cx).text().trim();
         let settings = &self.ctx.settings.read(cx).v;
         // Those of the dock first: ties keep this order.
-        let (mut list, others): (Vec<&App>, Vec<&App>) = apps::installed_apps()
+        let pins = settings
+            .pinned_apps()
+            .map(|a| App::new(&a.name, a.path.clone(), a.matches.clone()));
+        let all = apps::with_others(pins.chain(self.running.iter().cloned()));
+        let (mut list, others): (Vec<&App>, Vec<&App>) = all
             .iter()
             .partition(|a| settings.holds(&a.path, &a.matches));
         list.extend(others);
@@ -110,6 +120,10 @@ impl Launcher {
             .collect();
         // Stable.
         ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Letters merely in order are for when nothing else is found.
+        if ranked.first().is_some_and(|f| f.0 > search::LAST_RESORT) {
+            ranked.retain(|f| f.0 > search::LAST_RESORT);
+        }
         ranked.into_iter().take(ROWS).map(|(_, f)| f).collect()
     }
 
@@ -213,6 +227,12 @@ impl Render for Launcher {
         }
         let found = self.found(cx);
         let typed = !self.field.read(cx).text().trim().is_empty();
+        // They are being listed, at launch.
+        let nothing = if apps::installed_listed() {
+            t().x.no_result
+        } else {
+            t().x.loading
+        };
         let in_dock = match found.first().map(|f| &f.what) {
             Some(What::App(a)) => {
                 let settings = &self.ctx.settings.read(cx).v;
@@ -269,7 +289,7 @@ impl Render for Launcher {
                         d.child(
                             div()
                                 .p(px(14.0))
-                                .child(ui::hint(t().x.no_result, &th).text_center()),
+                                .child(ui::hint(nothing, &th).text_center()),
                         )
                     })
                     .children(rows),
