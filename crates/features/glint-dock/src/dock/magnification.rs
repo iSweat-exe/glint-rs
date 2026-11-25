@@ -94,7 +94,7 @@ impl Dock {
     }
 
     /// The cursor, window px.
-    fn pointer(&self, window: &Window) -> Option<(f32, f32)> {
+    pub(super) fn pointer(&self, window: &Window) -> Option<(f32, f32)> {
         // GLINT_DOCK_POINTER=<x>: a cursor there, over the bar (development,
         // screenshots).
         if let Some(x) = self.fake_pointer {

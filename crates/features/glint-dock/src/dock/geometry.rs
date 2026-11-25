@@ -65,6 +65,9 @@ impl Dock {
 
     /// Where the bar's content starts, window px (the pill's, but at full width).
     pub(super) fn content_left(&self, window: &Window) -> f32 {
+        if self.overflow(window) > 0.0 {
+            return self.pill(window).x - self.scrolled(window);
+        }
         let (w, _) = Self::area(window);
         ((w - self.base_width() - self.magnifier.widening()) / 2.0)
             .round()

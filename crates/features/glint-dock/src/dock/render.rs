@@ -30,6 +30,7 @@ impl Render for Dock {
         let at = clock::next_vblank();
         self.menus.retain(|m| !m.grow.closed(at));
         let dy = self.slide.at(at);
+        self.step_scroll(at, window, cx);
         self.magnify(at, window, cx);
         let magnifying = !self.magnifier.settled();
         let animating = magnifying
@@ -64,7 +65,8 @@ impl Render for Dock {
             .enumerate()
             .map(|(i, m)| m.render(i, at, &th, self.hovered, &state, cx))
             .collect();
-        let slots: Vec<_> = self
+        let scrolls = self.view.is_some();
+        let mut slots: Vec<_> = self
             .layout
             .clone()
             .into_iter()
@@ -98,6 +100,11 @@ impl Render for Dock {
                     dock.open(MenuKind::Gallery, window, cx);
                 }))
         });
+
+        slots.extend(add.map(IntoElement::into_any_element));
+        if scrolls {
+            slots = self.scrolling_row(slots, window, &th);
+        }
 
         div()
             .size_full()
@@ -152,11 +159,18 @@ impl Render for Dock {
                         let x = f32::from(window.mouse_position().x);
                         dock.take_dragged(what, x, window, cx);
                     }))
-                    .children(slots)
-                    .children(add),
+                    .when(scrolls, |d| d.child(scroll::wheel_events(cx.entity())))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|dock, e: &gpui::MouseDownEvent, _, cx| {
+                            dock.press_bar(f32::from(e.position.x), cx)
+                        }),
+                    )
+                    .children(slots),
             )
             .children(menus)
             .children(self.drag.is_some().then(|| drag_events(cx.entity())))
+            .children(self.pan.is_some().then(|| scroll::pan_events(cx.entity())))
     }
 }
 

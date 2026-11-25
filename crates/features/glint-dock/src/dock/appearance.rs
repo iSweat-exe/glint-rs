@@ -56,6 +56,11 @@ impl Dock {
         }
         let layout = layout::slots(&s);
         if layout != self.layout {
+            // A widget just added, or resized, comes in view.
+            let new = layout.iter().find(|s| !self.layout.contains(s));
+            if let Some(Slot::Widget(w)) = new {
+                self.reveal = Some(Item::Widget(*w));
+            }
             self.layout = layout;
             if self.drag.is_none() {
                 self.shifts.clear();

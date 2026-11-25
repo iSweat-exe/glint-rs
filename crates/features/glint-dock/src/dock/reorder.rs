@@ -188,6 +188,22 @@ impl Dock {
         cx.notify();
     }
 
+    /// An item is being dragged.
+    pub(super) fn dragging(&self) -> bool {
+        self.drag.is_some_and(|d| d.active)
+    }
+
+    /// The bar scrolled `by` px under the dragged item, which stays at the
+    /// cursor (`x`).
+    pub(super) fn drag_scrolled(&mut self, by: f32, x: f32, cx: &mut Context<Self>) {
+        if self.dragging() {
+            if let Some(d) = &mut self.drag {
+                d.grab -= by;
+            }
+            self.drag_to(x, cx);
+        }
+    }
+
     /// Released: the item settles at its new place, kept in the settings.
     pub(super) fn drop_item(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.drag.take() else { return };

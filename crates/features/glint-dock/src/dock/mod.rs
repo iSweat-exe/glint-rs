@@ -29,6 +29,7 @@ mod magnification;
 mod menu_control;
 mod render;
 mod reorder;
+mod scroll;
 mod visibility;
 mod wiggle;
 
@@ -39,6 +40,7 @@ use std::time::{Duration, Instant};
 use glint_apps::AppWindow;
 use glint_desktop::shell::{self, Edge};
 use glint_geometry::motion::{RISE, RISE_TIME, SINK, SINK_TIME, Shape, Slide};
+use glint_geometry::scroll::Scroll;
 use glint_glass as glass;
 use glint_glass::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};
 use glint_host::{Ctx, DockHost, Dragged, MenuKind, Settings};
@@ -62,6 +64,7 @@ use layout::{ADD_SLOT, Slot};
 use magnification::{Magnifier, lift};
 use render::APPS_GRIP;
 use reorder::{Drag, List, Shifts};
+use scroll::{Pan, View};
 
 /// The taskbar is hidden and the dock placed by then, at launch.
 const SETTLED: Duration = Duration::from_millis(1500);
@@ -206,6 +209,16 @@ pub struct Dock {
     hidden: bool,
     last_over: Instant,
     peek: bool,
+    /// The content's scroll (more items than the screen has room for), when it
+    /// was last moved, and when the wheel last did.
+    scroll: Scroll,
+    scroll_last: Option<Instant>,
+    wheeled: Instant,
+    /// What is seen of it; none when all of it is.
+    view: Option<View>,
+    /// An item to bring in view.
+    reveal: Option<Item>,
+    pan: Option<Pan>,
     /// When the widgets are to be drawn again.
     again: Option<Instant>,
     /// The widget whose settings are open (its slot's id).
@@ -340,6 +353,12 @@ impl Dock {
             hidden: false,
             last_over: Instant::now(),
             peek: std::env::var("GLINT_DOCK_PEEK").map_or(true, |v| v != "0"),
+            scroll: Scroll::default(),
+            scroll_last: None,
+            wheeled: now,
+            view: None,
+            reveal: None,
+            pan: None,
             again: None,
             widget: String::new(),
             dropped: now,

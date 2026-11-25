@@ -51,6 +51,7 @@ impl Dock {
         self.slide_to(0.0, cx);
         self.take_keyboard(window, cx);
         self.at_key = self.bar_items().first().copied();
+        self.reveal = self.at_key;
         cx.notify();
     }
 
@@ -103,6 +104,7 @@ impl Dock {
                     _ => last,
                 };
                 self.at_key = items.get(to).copied();
+                self.reveal = self.at_key;
             }
             "enter" | "space" if self.at_key.is_some() => {
                 if let Some(item) = self.at_key {

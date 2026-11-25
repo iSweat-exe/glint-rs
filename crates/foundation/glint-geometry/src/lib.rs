@@ -10,3 +10,4 @@
 pub mod corner;
 pub mod magnify;
 pub mod motion;
+pub mod scroll;

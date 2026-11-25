@@ -164,11 +164,17 @@ impl Dock {
             x += wx;
             y += wy;
         }
+        let opacity = if dragged {
+            1.0
+        } else {
+            self.edge_opacity(list, index)
+        };
         let el = div()
             .relative()
             .flex_none()
             .left(px(x))
             .top(px(y))
+            .when(opacity < 1.0, |d| d.opacity(opacity))
             .when(self.editing && id != Slot::Apps.id(), |d| {
                 d.map(|d| {
                     if dragged {
@@ -207,6 +213,14 @@ impl Dock {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        // Out of view: its room only.
+        if !self.slot_seen(index) && !self.is_dragged(List::Slots, index) {
+            return div()
+                .flex_none()
+                .w(px(self.slot_width(slot)))
+                .h(px(self.m.unit))
+                .into_any_element();
+        }
         let el = self.slot_content(index, slot, at, th, window, cx);
         self.movable(List::Slots, index, slot.id(), at, el, cx)
     }

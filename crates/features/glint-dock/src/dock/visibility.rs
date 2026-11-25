@@ -60,6 +60,14 @@ impl Dock {
             }
         }
         self.redraw_for_data(window);
+        // Something dragged to an edge scrolls the bar.
+        if self.edge_waits(window, cx) {
+            cx.notify();
+        }
+        // A press the bar never heard the end of.
+        if self.pan.is_some() && !win::mouse_button_down() {
+            self.pan = None;
+        }
         // A clock's minute, something that moves.
         if !self.hidden && self.again.is_some_and(|at| at <= now) {
             self.again = None;

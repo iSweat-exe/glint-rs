@@ -56,7 +56,7 @@ cargo xtask layers         # dependencies between layers
 ## State
 
 Real: the layout (saved), pins, folders, window previews, attention badges,
-bar size and position, hiding under windows, following the screen, reserving
+bar size and position, scrolling when the bar is full, hiding under windows, following the screen, reserving
 space, the launcher, the gallery, the widgets of `OLD` (81, in every size, with
 their settings, several of each), the 13 panels, Settings, export and import.
 Only the gallery's cards are examples: what is not set up says how to set it up.

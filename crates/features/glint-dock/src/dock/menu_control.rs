@@ -26,7 +26,10 @@ impl Dock {
             _ => None,
         });
         let anchor = match from {
-            Some(w) => self.anchor(Item::Widget(w)),
+            Some(w) => {
+                self.reveal = Some(Item::Widget(w));
+                self.anchor(Item::Widget(w))
+            }
             None => Self::area(window).0 / 2.0,
         };
         self.toggle_menu(kind, anchor, window, cx);
@@ -173,10 +176,12 @@ impl Dock {
                 None => {
                     let state = self.menu_state();
                     let size = menus::size(kind, &state, self.content_size(kind, cx));
+                    let pill = self.pill(window);
                     let place = menus::Place {
-                        anchor,
+                        // Of an item the bar may have scrolled out.
+                        anchor: anchor.clamp(pill.x, pill.x + pill.w),
                         area: Self::area(window),
-                        pill: self.pill(window),
+                        pill,
                         top: self.top,
                     };
                     let mut menu = Menu::open(kind, size, place, now);
