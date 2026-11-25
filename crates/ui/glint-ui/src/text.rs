@@ -4,7 +4,6 @@
 
 //! Text, icons and badges.
 
-use glint_i18n::t;
 use gpui::{Div, FontWeight, Hsla, ParentElement, SharedString, Styled, div, px, relative};
 
 use crate::Theme;
@@ -51,21 +50,27 @@ pub fn hint(s: impl Into<SharedString>, th: &Theme) -> Div {
     text(s, 12.0, th.dim).line_height(relative(1.4))
 }
 
-/// A panel's title, with the "Sample data" badge every mock wears.
+/// A panel's title.
 pub fn panel_header(title: impl Into<SharedString>, th: &Theme) -> Div {
     div()
-        .relative()
         .flex()
         .justify_center()
         .py(px(2.0))
         .child(strong(title, 13.0, th.fg))
-        .child(
-            div()
-                .absolute()
-                .right_0()
-                .top_0()
-                .child(badge(t().sample, th)),
-        )
+}
+
+/// What a panel shows when it has nothing to: what is missing, and why.
+pub fn empty(title: impl Into<SharedString>, why: impl Into<SharedString>, th: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .px(px(16.0))
+        .py(px(18.0))
+        .child(strong(title, 14.0, th.fg).text_center())
+        .child(hint(why, th).text_center())
 }
 
 pub fn badge(s: impl Into<SharedString>, th: &Theme) -> Div {

@@ -57,6 +57,7 @@ parking_lot = "0.12"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+unicode-segmentation = "1"
 
 # Same as Zed's workspace (a git dependency does not inherit its patches).
 [patch.crates-io]

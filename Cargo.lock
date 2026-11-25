@@ -1801,13 +1801,17 @@ name = "glint-ui"
 version = "0.1.0"
 dependencies = [
  "glint-apps",
+ "glint-core",
  "glint-desktop",
  "glint-geometry",
  "glint-i18n",
+ "glint-platform",
  "glint-settings",
  "gpui",
  "image",
  "log",
+ "parking_lot",
+ "unicode-segmentation",
 ]
 
 [[package]]

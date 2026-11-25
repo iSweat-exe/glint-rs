@@ -7,6 +7,7 @@
 //! `Settings::set`), and observers redraw.
 
 mod button;
+mod field;
 mod segmented;
 mod slider;
 mod toggle;
@@ -16,6 +17,7 @@ use std::rc::Rc;
 use gpui::{App, Window};
 
 pub use button::{Btn, button, close_button, icon_button, swatch};
+pub use field::{Changed, Field};
 pub use segmented::segmented;
 pub use slider::{Range, slider, thin_slider};
 pub use toggle::toggle;

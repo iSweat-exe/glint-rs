@@ -31,6 +31,17 @@ pub fn duration(min: u32) -> String {
     }
 }
 
+/// How long ago, in minutes: "just now", "5 min ago", "3 h ago".
+pub fn ago(min: u32) -> String {
+    let t = t();
+    match min {
+        0 => t.x.ago_now.into(),
+        1..60 => fmt(t.common.minutes_ago, &[&min]),
+        60..1440 => fmt(t.x.ago_hours, &[&(min / 60)]),
+        _ => fmt(t.x.ago_days, &[&(min / 1440)]),
+    }
+}
+
 /// "46%".
 pub fn percent(n: impl std::fmt::Display) -> String {
     fmt(t().common.percent, &[&n])

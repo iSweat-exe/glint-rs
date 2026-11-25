@@ -19,7 +19,7 @@ mod strings;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-pub use format::{duration, fmt, percent};
+pub use format::{ago, duration, fmt, percent};
 pub use glint_platform::locale::system_is_french;
 pub use language::Language;
 pub use strings::*;

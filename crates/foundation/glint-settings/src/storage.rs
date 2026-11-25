@@ -26,10 +26,12 @@ pub fn load() -> DockSettings {
 }
 
 fn parse(json: &str) -> DockSettings {
-    serde_json::from_str(json).unwrap_or_else(|e| {
+    let mut settings = serde_json::from_str(json).unwrap_or_else(|e| {
         log::warn!("settings: unreadable, defaults used: {e}");
         DockSettings::default()
-    })
+    });
+    settings.sanitize();
+    settings
 }
 
 /// Saves the settings. A failure is logged: the dock keeps working.

@@ -77,15 +77,15 @@ fn rgba(hex: u32, a: f32) -> Hsla {
 
 impl Theme {
     pub fn new(s: &DockSettings, glass: bool) -> Self {
+        let light = s.dock_style == DockStyle::White;
         let accent_rgb = if s.accent_from_wallpaper {
-            accent::wallpaper_accent().unwrap_or(s.accent.rgb())
+            accent::wallpaper_accent(light).unwrap_or(s.accent.rgb())
         } else {
             s.accent.rgb()
         };
         let accent: Hsla = rgb(accent_rgb).into();
         let w = |a: f32| hsla(0.0, 0.0, 1.0, a);
         let k = |a: f32| hsla(0.0, 0.0, 0.0, a);
-        let light = s.dock_style == DockStyle::White;
         if light {
             return Self {
                 fg: k(0.85),

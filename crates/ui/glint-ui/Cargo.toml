@@ -21,10 +21,14 @@ workspace = true
 [dependencies]
 glint-apps.workspace = true
 glint-desktop.workspace = true
+glint-core.workspace = true
 glint-geometry.workspace = true
 glint-i18n.workspace = true
+glint-platform.workspace = true
 glint-settings.workspace = true
 
 gpui.workspace = true
 image.workspace = true
 log.workspace = true
+parking_lot.workspace = true
+unicode-segmentation.workspace = true

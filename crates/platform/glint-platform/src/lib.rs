@@ -7,6 +7,7 @@
 
 #![cfg(windows)]
 
+pub mod dialog;
 pub mod frame_clock;
 pub mod http;
 mod input;

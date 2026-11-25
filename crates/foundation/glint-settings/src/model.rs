@@ -178,6 +178,60 @@ impl Default for Magnification {
     }
 }
 
+/// An app kept in the dock.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinnedApp {
+    pub name: String,
+    /// An .exe, a .lnk, or `shell:AppsFolder\\<id>`; `start:` for Start.
+    pub path: String,
+    /// Exe file names (lowercase) whose windows are this app's.
+    #[serde(default)]
+    pub matches: Vec<String>,
+}
+
+/// Apps behind one icon.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub apps: Vec<PinnedApp>,
+}
+
+/// What the apps' part of the dock holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Pin {
+    App(PinnedApp),
+    Folder(Folder),
+}
+
+impl Pin {
+    /// What it is moved and removed by.
+    pub fn id(&self) -> &str {
+        match self {
+            Pin::App(a) => &a.path,
+            Pin::Folder(f) => &f.id,
+        }
+    }
+
+    /// The apps it holds.
+    pub fn apps(&self) -> &[PinnedApp] {
+        match self {
+            Pin::App(a) => std::slice::from_ref(a),
+            Pin::Folder(f) => &f.apps,
+        }
+    }
+}
+
+/// Where the weather is asked for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DockSettings {
@@ -188,10 +242,10 @@ pub struct DockSettings {
     pub accent: Accent,
     /// The last layout applied (Settings › Dock), for its Undo.
     pub preset: Option<Preset>,
-    /// The order of the bar's slots (their ids), once the user moved one.
-    pub slot_order: Vec<String>,
-    /// The order of the pinned apps (their paths), once the user moved one.
-    pub app_order: Vec<String>,
+    /// What the bar holds, left to right (ids); none: the first-run layout.
+    pub slots: Option<Vec<String>>,
+    /// The apps kept in the dock, in order; none: the first-run ones.
+    pub pins: Option<Vec<Pin>>,
     pub bar_size: BarSize,
     pub position: Position,
     pub magnification: Magnification,
@@ -203,10 +257,14 @@ pub struct DockSettings {
     pub claude_live: bool,
     /// The consent version accepted (CLAUDE_CONSENT_VERSION = 1), 0 = none.
     pub claude_consent: u32,
-    pub weather_location: Option<String>,
+    pub weather_place: Option<Place>,
     pub media_sources: Vec<String>,
     /// The clock panel's cities (IANA zones).
     pub world_clocks: Vec<String>,
+    pub osu_user: String,
+    pub posthog_project: String,
+    /// PostHog's European servers.
+    pub posthog_eu: bool,
     pub onboarded: bool,
 }
 
@@ -219,8 +277,8 @@ impl Default for DockSettings {
             accent_from_wallpaper: false,
             accent: Accent::Blue,
             preset: None,
-            slot_order: Vec::new(),
-            app_order: Vec::new(),
+            slots: None,
+            pins: None,
             bar_size: BarSize::Normal,
             position: Position::Bottom,
             magnification: Magnification::default(),
@@ -231,12 +289,43 @@ impl Default for DockSettings {
             follow_screen: true,
             claude_live: false,
             claude_consent: 0,
-            weather_location: None,
+            weather_place: None,
             media_sources: Vec::new(),
             world_clocks: ["America/New_York", "Europe/London", "Asia/Tokyo"]
                 .map(String::from)
                 .to_vec(),
+            osu_user: String::new(),
+            posthog_project: String::new(),
+            posthog_eu: false,
             onboarded: false,
+        }
+    }
+}
+
+impl DockSettings {
+    /// The user agreed to Glint reading Claude Code's sign-in.
+    pub fn claude_consented(&self) -> bool {
+        self.claude_consent >= CLAUDE_CONSENT_VERSION
+    }
+
+    /// Puts back in their range the values a file may hold.
+    pub fn sanitize(&mut self) {
+        let within = |v: &mut f32, min: f32, max: f32, default: f32| {
+            *v = if v.is_finite() {
+                v.clamp(min, max)
+            } else {
+                default
+            };
+        };
+        let d = Glass::default();
+        within(&mut self.glass.tint, 0.0, 1.0, d.tint);
+        within(&mut self.glass.refraction, 0.0, 2.0, d.refraction);
+        within(&mut self.glass.frost, 0.0, 8.0, d.frost);
+        within(&mut self.glass.fringe, 0.0, 0.2, d.fringe);
+        within(&mut self.glass.rim, 0.0, 1.0, d.rim);
+        within(&mut self.magnification.size, 1.2, 2.0, 1.6);
+        if !self.claude_consented() {
+            self.claude_live = false;
         }
     }
 }
