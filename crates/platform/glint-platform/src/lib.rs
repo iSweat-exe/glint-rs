@@ -8,13 +8,19 @@
 #![cfg(windows)]
 
 pub mod frame_clock;
+pub mod http;
 mod input;
 pub mod locale;
 mod monitor;
+pub mod process;
 mod region;
+pub mod registry;
+pub mod secrets;
 pub mod taskbar;
+pub mod text;
 pub mod time;
 mod window;
+pub mod winrt;
 
 pub use input::{animations_enabled, cursor, mouse_button_down};
 pub use monitor::{Monitor, monitor_at, monitor_by_handle};

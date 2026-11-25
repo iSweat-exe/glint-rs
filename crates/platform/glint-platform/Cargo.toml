@@ -21,9 +21,23 @@ workspace = true
 [dependencies]
 glint-geometry.workspace = true
 
+log.workspace = true
+windows-future.workspace = true
+
 [dependencies.windows]
 workspace = true
 features = [
+    "Foundation",
+    "Storage_Streams",
+    "Web_Http",
+    "Web_Http_Filters",
+    "Web_Http_Headers",
+    "Win32_Security_Credentials",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
