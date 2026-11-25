@@ -14,6 +14,8 @@ use glint_platform::{http, secrets};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
+use crate::social::{NO_KEY, json_of};
+
 /// The secrets, as the Credential Manager names them.
 pub const OSU_ID: &str = "osu.client_id";
 pub const OSU_SECRET: &str = "osu.client_secret";
@@ -82,6 +84,10 @@ pub fn keys_changed() {
     *TOKEN.lock() = None;
     OSU.clear();
     POSTHOG.clear();
+    crate::osu::keys_changed();
+    crate::posthog::keys_changed();
+    crate::social::keys_changed();
+    crate::steam::keys_changed();
 }
 
 fn config() -> Config {
@@ -115,18 +121,13 @@ pub fn posthog_error() -> Option<String> {
     POSTHOG.error()
 }
 
-fn json_of(r: http::Request) -> Result<Value, String> {
-    let text = r.header("Accept", "application/json").text()?;
-    serde_json::from_str(&text).map_err(|_| "unexpected answer".into())
-}
-
 /// The client's id, its token, until when.
 static TOKEN: Mutex<Option<(String, String, Instant)>> = Mutex::new(None);
 
 /// An app token, kept until shortly before it expires.
-fn osu_token() -> Result<String, String> {
-    let id = secrets::get_filled(OSU_ID).ok_or("not connected")?;
-    let secret = secrets::get_filled(OSU_SECRET).ok_or("not connected")?;
+pub(crate) fn osu_token() -> Result<String, String> {
+    let id = secrets::get_filled(OSU_ID).ok_or(NO_KEY)?;
+    let secret = secrets::get_filled(OSU_SECRET).ok_or(NO_KEY)?;
     if !id.chars().all(|c| c.is_ascii_digit()) {
         return Err("the client ID is a number".into());
     }
@@ -148,7 +149,7 @@ fn osu_token() -> Result<String, String> {
 }
 
 /// osu! names: letters, digits, spaces, `-_[]`.
-fn osu_user(user: &str) -> Result<&str, String> {
+pub(crate) fn osu_user(user: &str) -> Result<&str, String> {
     let ok = !user.is_empty()
         && user.len() <= 32
         && user

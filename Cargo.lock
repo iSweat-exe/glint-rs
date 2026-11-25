@@ -1515,6 +1515,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-controls"
+version = "0.1.0"
+dependencies = [
+ "glint-core",
+ "glint-platform",
+ "log",
+ "parking_lot",
+ "windows 0.62.2",
+ "windows-collections 0.3.2",
+ "windows-future 0.3.2",
+]
+
+[[package]]
 name = "glint-core"
 version = "0.1.0"
 dependencies = [
@@ -1545,6 +1558,7 @@ dependencies = [
  "glint-gallery",
  "glint-geometry",
  "glint-glass",
+ "glint-home",
  "glint-host",
  "glint-i18n",
  "glint-launcher",
@@ -1755,14 +1769,22 @@ dependencies = [
 name = "glint-widgets"
 version = "0.1.0"
 dependencies = [
+ "glint-apps",
+ "glint-clipboard",
+ "glint-controls",
+ "glint-core",
+ "glint-desktop",
+ "glint-home",
  "glint-host",
  "glint-i18n",
  "glint-media",
  "glint-online",
  "glint-platform",
+ "glint-settings",
  "glint-system",
  "glint-ui",
  "gpui",
+ "log",
 ]
 
 [[package]]

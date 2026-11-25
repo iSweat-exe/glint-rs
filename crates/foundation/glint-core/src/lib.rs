@@ -9,4 +9,5 @@
 
 pub mod feed;
 pub mod paths;
+pub mod polls;
 pub mod product;
