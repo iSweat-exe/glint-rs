@@ -69,8 +69,9 @@ impl Render for Dock {
             .clone()
             .into_iter()
             .enumerate()
-            .map(|(i, s)| self.slot(i, s, at, &th, cx))
+            .map(|(i, s)| self.slot(i, s, at, &th, window, cx))
             .collect();
+        self.again = glint_widgets::next_redraw();
         let add = self.editing.then(|| {
             div()
                 .id("add-widgets")

@@ -26,7 +26,6 @@ impl Dock {
 
     pub(super) fn slot_width(&self, s: Slot) -> f32 {
         match s {
-            Slot::Wallpaper | Slot::Tray => self.m.unit,
             // The grip of the edit mode adds 14 px.
             Slot::Apps => {
                 self.apps.len() as f32 * self.m.app_slot

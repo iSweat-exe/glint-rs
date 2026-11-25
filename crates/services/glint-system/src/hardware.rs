@@ -37,6 +37,10 @@ pub struct Snapshot {
     pub net_up_kbps: f32,
     /// The Windows drive first.
     pub disks: Vec<Disk>,
+    /// The last samples, the newest last: the CPU (0..1), the download and
+    /// the upload (KB per second).
+    pub cpu_history: Vec<f32>,
+    pub net_history: Vec<(f32, f32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,8 +95,17 @@ fn read() -> Result<Snapshot, String> {
         .map(|g| g.read(&sensors));
     let (memory_used_gb, memory_total_gb) = memory().ok_or("memory: no answer")?;
     let (net_down_kbps, net_up_kbps) = network();
+    let cpu = cpu();
+    let (cpu_history, net_history) = {
+        type History = (Vec<f32>, Vec<(f32, f32)>);
+        static HISTORY: Mutex<History> = Mutex::new((Vec::new(), Vec::new()));
+        let mut h = HISTORY.lock();
+        push(&mut h.0, cpu, 24);
+        push(&mut h.1, (net_down_kbps, net_up_kbps), 40);
+        h.clone()
+    };
     Ok(Snapshot {
-        cpu: cpu(),
+        cpu,
         cpu_name: cpu_name(),
         cpu_temp,
         memory_used_gb,
@@ -102,7 +115,17 @@ fn read() -> Result<Snapshot, String> {
         net_down_kbps,
         net_up_kbps,
         disks: disks(),
+        cpu_history,
+        net_history,
     })
+}
+
+/// Keeps the last `n` values.
+fn push<T>(list: &mut Vec<T>, value: T, n: usize) {
+    list.push(value);
+    if list.len() > n {
+        list.remove(0);
+    }
 }
 
 pub(crate) fn ticks(t: FILETIME) -> u64 {

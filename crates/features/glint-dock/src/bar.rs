@@ -2,17 +2,15 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! What the bar shows besides widgets: the wallpaper, the apps and folders,
-//! separators and the tray chevron.
+//! What the bar shows besides widgets: the apps and folders, separators.
 
 use std::time::Instant;
 
 use glint_apps::App;
-use glint_desktop::wallpaper;
 use glint_settings::{Pin, PinnedApp};
-use glint_ui::{self as ui, Fit, Photo, Theme, paint, zoomed, zpx};
-use glint_widgets::metrics::{APP_ICON, ITEM_R, UNIT};
-use glint_widgets::{BarWidget, surface};
+use glint_ui::{self as ui, Theme, paint, zoomed, zpx};
+use glint_widgets::Instance;
+use glint_widgets::metrics::{APP_ICON, UNIT};
 use gpui::{AnyElement, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder as _, px};
 
 /// DockItemView.tsx `SEPARATOR_WIDTH`.
@@ -21,10 +19,8 @@ const SEPARATOR: f32 = 8.0;
 /// Something of the bar that opens or does something (its anchor and hover).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Item {
-    Wallpaper,
     App(usize),
-    Widget(BarWidget),
-    Tray,
+    Widget(Instance),
 }
 
 /// An app of the bar, or a folder of them.
@@ -79,20 +75,6 @@ pub fn bar_apps(pins: &[Pin]) -> Vec<BarApp> {
 
 pub fn separator_width(k: f32) -> f32 {
     SEPARATOR * k
-}
-
-/// The wallpaper widget: the picture in use, edge to edge in its tile.
-pub fn wallpaper(th: &Theme) -> AnyElement {
-    let picture = wallpaper::desktop().and_then(|d| d.picture.clone());
-    div()
-        .relative()
-        .size(zpx(UNIT))
-        .rounded(zpx(ITEM_R))
-        .bg(th.strong)
-        .when_some(picture, |d, (path, at)| {
-            d.child(ui::photo(Photo::File(path, at), Fit::Cover, zoomed(ITEM_R)))
-        })
-        .into_any_element()
 }
 
 /// How far an icon bounces `since` it asked for attention (px up).
@@ -208,19 +190,6 @@ pub fn separator(th: &Theme) -> AnyElement {
                 .rounded(px(1.0))
                 .bg(th.line),
         )
-        .into_any_element()
-}
-
-/// The tray widget: its chevron (20 px, stroke 2), secondary, on its tile.
-pub fn chevron(th: &Theme) -> AnyElement {
-    div()
-        .relative()
-        .size(zpx(UNIT))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(surface(th))
-        .child(ui::glyph("tray-chevron", 20.0, th.dim))
         .into_any_element()
 }
 

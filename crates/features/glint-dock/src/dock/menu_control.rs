@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use crate::folder::{self, FolderView};
 use crate::preview::{self, Previews};
+use crate::widget_settings::{self, WidgetSettings};
 
 use super::*;
 
@@ -15,21 +16,45 @@ impl Dock {
     /// Opens `kind` (or closes it if it is open): over the item that opens
     /// it (the tray, a widget), else over the dock's middle.
     pub fn open(&mut self, kind: MenuKind, window: &mut Window, cx: &mut Context<Self>) {
-        let anchor = match kind {
-            MenuKind::Tray => self.anchor(Item::Tray),
-            MenuKind::Panel(PanelKind::Wallpaper) if self.layout.contains(&Slot::Wallpaper) => {
-                self.anchor(Item::Wallpaper)
-            }
-            MenuKind::Panel(k) => match BarWidget::DEFAULT
-                .iter()
-                .find(|w| w.panel() == k && self.layout.contains(&Slot::Widget(**w)))
-            {
-                Some(w) => self.anchor(Item::Widget(*w)),
-                None => Self::area(window).0 / 2.0,
-            },
-            _ => Self::area(window).0 / 2.0,
+        let opens = |w: &Instance| match kind {
+            MenuKind::Tray => w.widget.id == "tray",
+            MenuKind::Panel(k) => w.widget.panel == Some(k),
+            _ => false,
+        };
+        let from = self.layout.iter().find_map(|s| match s {
+            Slot::Widget(w) if opens(w) => Some(*w),
+            _ => None,
+        });
+        let anchor = match from {
+            Some(w) => self.anchor(Item::Widget(w)),
+            None => Self::area(window).0 / 2.0,
         };
         self.toggle_menu(kind, anchor, window, cx);
+    }
+
+    /// Opens the settings of a widget, over it (or closes them).
+    pub(super) fn open_settings_of(
+        &mut self,
+        slot: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Those of a widget in a stack are the stack's.
+        let slot = slot.split(':').next().unwrap_or(slot);
+        let at = self.layout.iter().find_map(|s| match s {
+            Slot::Widget(w) if w.key == slot => Some(*w),
+            _ => None,
+        });
+        let Some(at) = at.filter(|w| !w.widget.fields.is_empty()) else {
+            return;
+        };
+        if self.open_menu() == Some(MenuKind::Widget) && self.widget == slot {
+            self.close_menus(cx);
+            return;
+        }
+        self.widget = slot.to_string();
+        let anchor = self.anchor(Item::Widget(at));
+        self.toggle_menu(MenuKind::Widget, anchor, window, cx);
     }
 
     pub(super) fn ctx(&self, cx: &mut Context<Self>) -> Ctx {
@@ -59,6 +84,11 @@ impl Dock {
                 })
                 .into()
             }
+            MenuKind::Widget => {
+                let slot = self.widget.clone();
+                glint_host::view(&ctx, cx, move |ctx, cx| WidgetSettings::new(ctx, &slot, cx))
+                    .into()
+            }
             MenuKind::Preview => {
                 let (windows, ui, thumbs) = (
                     self.previewed.clone(),
@@ -83,6 +113,7 @@ impl Dock {
                 .folder(&self.folder)
                 .map_or((0.0, 0.0), folder::size),
             MenuKind::Preview => preview::size(&self.previewed),
+            MenuKind::Widget => widget_settings::size(&self.widget, &self.settings.read(cx).v),
             MenuKind::Tray => {
                 let icons = glint_desktop::tray::items().map_or(8, |i| i.len().max(1));
                 let rows = icons.div_ceil(4).min(6) as f32;
@@ -122,7 +153,7 @@ impl Dock {
         // These always open anew, where they are asked.
         let anew = matches!(
             kind,
-            MenuKind::Context | MenuKind::Preview | MenuKind::Folder
+            MenuKind::Context | MenuKind::Preview | MenuKind::Folder | MenuKind::Widget
         );
         let again = !anew && self.open_menu() == Some(kind);
         for m in &mut self.menus {
@@ -265,10 +296,29 @@ impl Dock {
                 self.at_key = None;
                 self.close_menus(cx);
             }
-            _ if self.editing => {}
-            Item::Wallpaper => self.open(MenuKind::Panel(PanelKind::Wallpaper), window, cx),
-            Item::Widget(w) => self.open(MenuKind::Panel(w.panel()), window, cx),
-            Item::Tray => self.open(MenuKind::Tray, window, cx),
+            Item::Widget(w) if self.editing => {
+                // The next size, unless this press ended a drag.
+                if self.dropped.elapsed() > Duration::from_millis(250) {
+                    let (slot, size) = (w.key, w.next_size().id());
+                    self.shifts.clear();
+                    self.change(cx, |d| d.set_widget_size(slot, size));
+                }
+            }
+            Item::Widget(w) => {
+                let shown = match w.widget.id {
+                    // A stack opens the panel of the page it shows.
+                    "smart-stack" => {
+                        glint_widgets::stack_page(&w, &self.settings.read(cx).v).unwrap_or(w.widget)
+                    }
+                    _ => w.widget,
+                };
+                let anchor = self.anchor(item);
+                if shown.id == "tray" {
+                    self.toggle_menu(MenuKind::Tray, anchor, window, cx);
+                } else if let Some(panel) = shown.panel {
+                    self.toggle_menu(MenuKind::Panel(panel), anchor, window, cx);
+                }
+            }
         }
     }
 

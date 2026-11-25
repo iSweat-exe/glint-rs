@@ -180,7 +180,7 @@ pub fn size(kind: MenuKind, state: &State, content: (f32, f32)) -> (f32, f32) {
         MenuKind::Settings => SETTINGS_SIZE,
         MenuKind::Gallery => GALLERY_SIZE,
         MenuKind::Launcher => (LAUNCHER_W, glint_launcher::Launcher::height()),
-        MenuKind::Folder | MenuKind::Preview => content,
+        MenuKind::Folder | MenuKind::Preview | MenuKind::Widget => content,
     }
 }
 
@@ -252,7 +252,9 @@ impl Menu {
             }
             _ => {
                 let r = match kind {
-                    MenuKind::Tray | MenuKind::Folder | MenuKind::Preview => CARD_R,
+                    MenuKind::Tray | MenuKind::Folder | MenuKind::Preview | MenuKind::Widget => {
+                        CARD_R
+                    }
                     _ => PANEL_R,
                 };
                 // Never larger than the room.
@@ -323,7 +325,11 @@ impl Menu {
     /// Panels are the same pane as the bar in the opaque styles (GlassLayer.tsx).
     fn tint(&self, th: &Theme) -> gpui::Hsla {
         match self.kind {
-            MenuKind::Panel(_) | MenuKind::Tray | MenuKind::Folder | MenuKind::Preview
+            MenuKind::Panel(_)
+            | MenuKind::Tray
+            | MenuKind::Folder
+            | MenuKind::Preview
+            | MenuKind::Widget
                 if th.pill.a > 0.9 =>
             {
                 th.pill

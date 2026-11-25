@@ -41,12 +41,12 @@ use glint_desktop::shell::{self, Edge};
 use glint_geometry::motion::{RISE, RISE_TIME, SINK, SINK_TIME, Shape, Slide};
 use glint_glass as glass;
 use glint_glass::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};
-use glint_host::{Ctx, DockHost, Dragged, MenuKind, PanelKind, Settings};
+use glint_host::{Ctx, DockHost, Dragged, MenuKind, Settings};
 use glint_platform::{self as win, HWND, POINT, RECT, frame_clock as clock};
 use glint_settings::{BarSize, DockSettings, Glass, Pin, Position};
 use glint_ui::{Theme, paint};
 use glint_widgets::metrics::Metrics;
-use glint_widgets::{BarWidget, Clock, widget};
+use glint_widgets::{Instance, widget};
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, Role, StatefulInteractiveElement, Styled, Task, WeakEntity, Window,
@@ -206,7 +206,12 @@ pub struct Dock {
     hidden: bool,
     last_over: Instant,
     peek: bool,
-    clock: Entity<Clock>,
+    /// When the widgets are to be drawn again.
+    again: Option<Instant>,
+    /// The widget whose settings are open (its slot's id).
+    widget: String,
+    /// When an item was last dropped: the press that ends a drag is no click.
+    dropped: Instant,
     settings: Entity<Settings>,
     /// The settings last applied (to apply only what changed).
     applied: Option<DockSettings>,
@@ -335,7 +340,9 @@ impl Dock {
             hidden: false,
             last_over: Instant::now(),
             peek: std::env::var("GLINT_DOCK_PEEK").map_or(true, |v| v != "0"),
-            clock: cx.new(Clock::new),
+            again: None,
+            widget: String::new(),
+            dropped: now,
             settings,
             applied: None,
             _poll: poll,
@@ -343,7 +350,6 @@ impl Dock {
         // Rises into place.
         dock.slide = Slide::still(dock.away());
         glass::set_slide(dock.slide);
-        dock.clock.update(cx, |c, _| c.k = m.k);
         dock.apply_settings(cx);
         // Start's apps (their names), in the background.
         glint_apps::prepare_installed();
@@ -395,6 +401,24 @@ impl DockHost for Host {
     fn edit(&self, cx: &mut App) {
         self.0
             .update(cx, |dock, cx| dock.set_editing(true, cx))
+            .ok();
+    }
+
+    fn widget_settings(&self, slot: &str, window: &mut Window, cx: &mut App) {
+        self.0
+            .update(cx, |dock, cx| dock.open_settings_of(slot, window, cx))
+            .ok();
+    }
+
+    fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
+        self.0
+            .update(cx, |dock, cx| dock.take_keyboard(window, cx))
+            .ok();
+    }
+
+    fn give_keyboard_back(&self, cx: &mut App) {
+        self.0
+            .update(cx, |dock, cx| dock.give_keyboard_back(cx))
             .ok();
     }
 }

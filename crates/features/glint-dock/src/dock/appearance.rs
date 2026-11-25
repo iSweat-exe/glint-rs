@@ -42,10 +42,6 @@ impl Dock {
         let top = s.position == Position::Top;
         if m != self.m || top != self.top {
             self.m = m;
-            self.clock.update(cx, |c, cx| {
-                c.k = m.k;
-                cx.notify();
-            });
             // Their places were those of the bar before.
             self.close_menus(cx);
             if top != self.top {

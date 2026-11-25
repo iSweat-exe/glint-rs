@@ -2,20 +2,18 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The dock's widgets: the catalog of the gallery, their metrics, and the
-//! faces of those the bar can hold.
+//! The dock's widgets: their catalog, their metrics, and what each draws, in
+//! the bar and in the gallery (OLD/src/widgets).
 
 #![forbid(unsafe_code)]
 
-mod bar_widget;
 pub mod catalog;
-mod clock;
+pub mod face;
 mod faces;
+mod kit;
 pub mod metrics;
+mod model;
 
-pub use bar_widget::BarWidget;
-pub use clock::Clock;
-pub use faces::{surface, widget};
-
-/// The Claude app, whose icon the usage widget shows.
-pub const CLAUDE_APP: &str = "shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude";
+pub use face::next_redraw;
+pub use faces::{stack_page, surface, widget};
+pub use model::{Category, Field, Instance, Kind, Size, T, Widget, set_value, value};

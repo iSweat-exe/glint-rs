@@ -12,5 +12,6 @@ mod dock;
 mod folder;
 mod menus;
 mod preview;
+mod widget_settings;
 
 pub use dock::open;

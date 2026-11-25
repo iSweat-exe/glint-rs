@@ -38,12 +38,7 @@ impl SettingsPanel {
                     move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
                         let v = &st.read(cx).v;
                         let before = (v.preset, v.slots.clone());
-                        st.update(cx, |s, cx| {
-                            s.set(cx, |d| {
-                                d.preset = Some(p);
-                                d.slots = Some(p.slots());
-                            })
-                        });
+                        st.update(cx, |s, cx| s.set(cx, |d| p.apply(d)));
                         this.update(cx, |me, cx| {
                             me.undo = Some(before);
                             cx.notify();

@@ -19,12 +19,20 @@ doctest = false
 workspace = true
 
 [dependencies]
+glint-apps.workspace = true
+glint-clipboard.workspace = true
+glint-controls.workspace = true
+glint-core.workspace = true
+glint-desktop.workspace = true
+glint-home.workspace = true
 glint-host.workspace = true
 glint-i18n.workspace = true
 glint-media.workspace = true
 glint-online.workspace = true
 glint-platform.workspace = true
+glint-settings.workspace = true
 glint-system.workspace = true
 glint-ui.workspace = true
 
 gpui.workspace = true
+log.workspace = true

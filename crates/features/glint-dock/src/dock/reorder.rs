@@ -193,6 +193,9 @@ impl Dock {
         let Some(drag) = self.drag.take() else { return };
         cx.notify();
         let row = self.row(drag.list);
+        if drag.active {
+            self.dropped = Instant::now();
+        }
         if !drag.active || drag.from >= row.widths.len() || drag.over >= row.widths.len() {
             return;
         }

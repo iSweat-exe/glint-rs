@@ -172,7 +172,7 @@ fn body(f: &Forecast, th: &Theme) -> Vec<gpui::AnyElement> {
             .flex()
             .items_center()
             .gap(px(14.0))
-            .child(ui::picture(f.sky.icon(), 44.0))
+            .child(ui::picture(f.sky.icon(f.day), 44.0))
             .child(
                 div()
                     .flex_1()
@@ -209,7 +209,7 @@ fn body(f: &Forecast, th: &Theme) -> Vec<gpui::AnyElement> {
         div()
             .flex()
             .gap(px(6.0))
-            .children(f.hourly.iter().map(|(h, temp, sky)| {
+            .children(f.hourly.iter().skip(1).take(6).map(|h| {
                 div()
                     .flex_1()
                     .py(px(8.0))
@@ -219,9 +219,9 @@ fn body(f: &Forecast, th: &Theme) -> Vec<gpui::AnyElement> {
                     .flex_col()
                     .items_center()
                     .gap(px(4.0))
-                    .child(ui::text(format!("{h}h"), 11.0, th.dim))
-                    .child(ui::picture(sky.icon(), 18.0))
-                    .child(ui::text(format!("{temp:.0}°"), 12.0, th.fg))
+                    .child(ui::text(format!("{}h", h.hour), 11.0, th.dim))
+                    .child(ui::picture(h.sky.icon(h.day), 18.0))
+                    .child(ui::text(format!("{:.0}°", h.temp), 12.0, th.fg))
             }))
             .into_any_element(),
         ui::text(p.next_days, 12.0, th.dim).into_any_element(),
@@ -229,11 +229,12 @@ fn body(f: &Forecast, th: &Theme) -> Vec<gpui::AnyElement> {
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .children(f.daily.iter().map(|(d, lo, hi, sky)| {
-                let name = if *d == 0 {
+            .children(f.daily.iter().take(5).enumerate().map(|(i, d)| {
+                let (lo, hi) = (d.low, d.high);
+                let name = if i == 0 {
                     c.today.to_string()
                 } else {
-                    c.weekdays[((wd as i32 + d) % 7) as usize].to_string()
+                    c.weekdays[(wd as usize + i) % 7].to_string()
                 };
                 div()
                     .h(px(28.0))
@@ -241,7 +242,7 @@ fn body(f: &Forecast, th: &Theme) -> Vec<gpui::AnyElement> {
                     .items_center()
                     .gap(px(10.0))
                     .child(ui::text(name, 12.5, th.fg).w(px(84.0)))
-                    .child(ui::picture(sky.icon(), 16.0))
+                    .child(ui::picture(d.sky.icon(true), 16.0))
                     .child(ui::text(format!("{lo:.0}°"), 12.0, th.dim).w(px(30.0)))
                     .child(
                         div()

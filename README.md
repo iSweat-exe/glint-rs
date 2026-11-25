@@ -57,12 +57,14 @@ cargo xtask layers         # dependencies between layers
 
 Real: the layout (saved), pins, folders, window previews, attention badges,
 bar size and position, hiding under windows, following the screen, reserving
-space, the launcher, the gallery, the 13 panels, Settings, export and import.
-Nothing shows sample data: what is not set up says how to set it up.
+space, the launcher, the gallery, the widgets of `OLD` (81, in every size, with
+their settings, several of each), the 13 panels, Settings, export and import.
+Only the gallery's cards are examples: what is not set up says how to set it up.
 
-Not ported: the other widgets of `OLD` (the gallery dims them), Philips Hue,
-updates and the installer, German, Spanish and Italian. `TODO(port)` names the
-file to port.
+Not ported: the widgets `OLD` only announced, the charts' bubbles under the
+cursor, Gmail, Search Console and DataFast's data (`OLD` had none either),
+Philips Hue, updates and the installer, German, Spanish and Italian.
+`TODO(port)` names the file to port.
 
 | Where | What |
 | --- | --- |

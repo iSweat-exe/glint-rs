@@ -19,23 +19,34 @@ use windows::Devices::Geolocation::{GeolocationAccessStatus, Geolocator, Positio
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sky {
     Clear,
+    MostlyClear,
     PartlyCloudy,
     Cloudy,
+    Fog,
+    Drizzle,
     Rain,
+    HeavyRain,
     Snow,
     Storm,
 }
 
 impl Sky {
     /// Its icon in assets/icons (WeatherIcon.tsx, multicolour).
-    pub fn icon(self) -> &'static str {
-        match self {
-            Sky::Clear => "weather-clear",
-            Sky::PartlyCloudy => "weather-partly-cloudy",
-            Sky::Cloudy => "weather-cloudy",
-            Sky::Rain => "weather-rain",
-            Sky::Snow => "weather-snow",
-            Sky::Storm => "weather-storm",
+    pub fn icon(self, day: bool) -> &'static str {
+        match (self, day) {
+            (Sky::Clear, true) => "weather-clear",
+            (Sky::Clear, false) => "weather-clear-night",
+            (Sky::MostlyClear, true) => "weather-mostly-clear",
+            (Sky::MostlyClear, false) => "weather-mostly-clear-night",
+            (Sky::PartlyCloudy, true) => "weather-partly-cloudy",
+            (Sky::PartlyCloudy, false) => "weather-partly-cloudy-night",
+            (Sky::Cloudy, _) => "weather-cloudy",
+            (Sky::Fog, _) => "weather-fog",
+            (Sky::Drizzle, _) => "weather-drizzle",
+            (Sky::Rain, _) => "weather-rain",
+            (Sky::HeavyRain, _) => "weather-heavy-rain",
+            (Sky::Snow, _) => "weather-snow",
+            (Sky::Storm, _) => "weather-storm",
         }
     }
 
@@ -43,8 +54,12 @@ impl Sky {
     fn of_code(code: i64) -> Sky {
         match code {
             0 => Sky::Clear,
-            1 | 2 => Sky::PartlyCloudy,
-            51..=67 | 80..=82 => Sky::Rain,
+            1 => Sky::MostlyClear,
+            2 => Sky::PartlyCloudy,
+            45 | 48 => Sky::Fog,
+            51..=57 => Sky::Drizzle,
+            65 | 67 | 82 => Sky::HeavyRain,
+            61..=66 | 80 | 81 => Sky::Rain,
             71..=77 | 85 | 86 => Sky::Snow,
             95.. => Sky::Storm,
             _ => Sky::Cloudy,
@@ -74,15 +89,41 @@ pub struct Forecast {
     pub temp: f32,
     pub feels_like: f32,
     pub sky: Sky,
+    /// The sun is up.
+    pub day: bool,
     pub humidity: u32,
     pub wind_kmh: f32,
+    pub uv: f32,
+    /// Of today.
+    pub high: f32,
+    pub low: f32,
+    /// The place's time, minutes since midnight.
+    pub now: u32,
     /// "07:59".
     pub sunrise: String,
     pub sunset: String,
-    /// (hour, temp, sky), from the next hour.
-    pub hourly: Vec<(u32, f32, Sky)>,
-    /// (days from today, min, max, sky).
-    pub daily: Vec<(i32, f32, f32, Sky)>,
+    /// From this hour.
+    pub hourly: Vec<Hour>,
+    /// From today.
+    pub daily: Vec<Day>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hour {
+    /// 0..24.
+    pub hour: u32,
+    pub temp: f32,
+    pub sky: Sky,
+    pub day: bool,
+    /// Chance of rain, percent.
+    pub rain: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Day {
+    pub low: f32,
+    pub high: f32,
+    pub sky: Sky,
 }
 
 static FEED: Feed<Forecast> = Feed::new("weather", Duration::from_secs(900), || {
@@ -90,9 +131,9 @@ static FEED: Feed<Forecast> = Feed::new("weather", Duration::from_secs(900), || 
     let round = |v: f64| (v * 100.0).round() / 100.0;
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}\
-         &current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code\
-         &hourly=temperature_2m,weather_code\
-         &daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset\
+         &current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day\
+         &hourly=temperature_2m,weather_code,is_day,precipitation_probability\
+         &daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max\
          &timezone=auto&forecast_days=7",
         round(place.lat),
         round(place.lon)
@@ -207,6 +248,12 @@ struct Current {
     relative_humidity_2m: f32,
     wind_speed_10m: f32,
     weather_code: i64,
+    #[serde(default = "one")]
+    is_day: i64,
+}
+
+fn one() -> i64 {
+    1
 }
 
 #[derive(Deserialize)]
@@ -214,6 +261,10 @@ struct Hourly {
     time: Vec<String>,
     temperature_2m: Vec<Option<f32>>,
     weather_code: Vec<Option<i64>>,
+    #[serde(default)]
+    is_day: Vec<Option<i64>>,
+    #[serde(default)]
+    precipitation_probability: Vec<Option<f32>>,
 }
 
 #[derive(Deserialize)]
@@ -223,10 +274,11 @@ struct Daily {
     temperature_2m_min: Vec<Option<f32>>,
     sunrise: Vec<String>,
     sunset: Vec<String>,
+    #[serde(default)]
+    uv_index_max: Vec<Option<f32>>,
 }
 
-const HOURS: usize = 6;
-const DAYS: usize = 5;
+const HOURS: usize = 24;
 
 fn parse(json: &str, city: String) -> Result<Forecast, String> {
     let a: Answer = serde_json::from_str(json).map_err(|_| "unexpected answer")?;
@@ -243,40 +295,56 @@ fn parse(json: &str, city: String) -> Result<Forecast, String> {
         .iter()
         .position(|t| t.get(..13) == a.current.time.get(..13))
         .unwrap_or(0);
-    let hourly = (now + 1..a.hourly.time.len())
+    let hourly: Vec<Hour> = (now..a.hourly.time.len())
         .take(HOURS)
         .filter_map(|i| {
-            let hour = a.hourly.time[i].get(11..13)?.parse().ok()?;
-            let temp = (*a.hourly.temperature_2m.get(i)?)?;
-            Some((
-                hour,
-                temp,
-                sky(a.hourly.weather_code.get(i).copied().flatten()),
-            ))
+            Some(Hour {
+                hour: a.hourly.time[i].get(11..13)?.parse().ok()?,
+                temp: (*a.hourly.temperature_2m.get(i)?)?,
+                sky: sky(a.hourly.weather_code.get(i).copied().flatten()),
+                day: a.hourly.is_day.get(i).copied().flatten() != Some(0),
+                rain: a
+                    .hourly
+                    .precipitation_probability
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(0.0) as u32,
+            })
         })
         .collect();
-    let daily = (0..a.daily.temperature_2m_max.len())
-        .take(DAYS)
+    let daily: Vec<Day> = (0..a.daily.temperature_2m_max.len())
         .filter_map(|i| {
-            let (low, high) = (
-                (*a.daily.temperature_2m_min.get(i)?)?,
-                a.daily.temperature_2m_max[i]?,
-            );
-            Some((
-                i as i32,
-                low,
-                high,
-                sky(a.daily.weather_code.get(i).copied().flatten()),
-            ))
+            Some(Day {
+                low: (*a.daily.temperature_2m_min.get(i)?)?,
+                high: a.daily.temperature_2m_max[i]?,
+                sky: sky(a.daily.weather_code.get(i).copied().flatten()),
+            })
         })
         .collect();
+    let temp = a.current.temperature_2m;
+    let minutes = |s: &str| {
+        let (h, m) = s.get(11..16)?.split_once(':')?;
+        Some(h.parse::<u32>().ok()? * 60 + m.parse::<u32>().ok()?)
+    };
     Ok(Forecast {
         city,
-        temp: a.current.temperature_2m,
+        temp,
         feels_like: a.current.apparent_temperature,
         sky: Sky::of_code(a.current.weather_code),
+        day: a.current.is_day != 0,
         humidity: a.current.relative_humidity_2m.round() as u32,
         wind_kmh: a.current.wind_speed_10m,
+        uv: a
+            .daily
+            .uv_index_max
+            .first()
+            .copied()
+            .flatten()
+            .unwrap_or(0.0),
+        high: daily.first().map_or(temp, |d| d.high),
+        low: daily.first().map_or(temp, |d| d.low),
+        now: minutes(&a.current.time).unwrap_or(0),
         sunrise: hhmm(a.daily.sunrise.first()),
         sunset: hhmm(a.daily.sunset.first()),
         hourly,
@@ -300,8 +368,15 @@ mod tests {
         }"#;
         let f = parse(json, "Paris".into()).unwrap();
         assert_eq!((f.sky, f.humidity), (Sky::Rain, 78));
-        assert_eq!(f.hourly, [(15, 10.0, Sky::Snow)]);
-        assert_eq!(f.daily, [(0, 4.0, 11.0, Sky::Storm)]);
+        let hours: Vec<_> = f.hourly.iter().map(|h| (h.hour, h.temp, h.sky)).collect();
+        assert_eq!(
+            hours,
+            [(14, 9.0, Sky::MostlyClear), (15, 10.0, Sky::Snow)],
+            "this hour first"
+        );
+        let d = f.daily[0];
+        assert_eq!((d.low, d.high, d.sky), (4.0, 11.0, Sky::Storm));
+        assert_eq!((f.high, f.now, f.day), (11.0, 14 * 60 + 15, true));
         assert_eq!((f.sunrise.as_str(), f.sunset.as_str()), ("08:13", "16:57"));
         assert!(parse("{}", String::new()).is_err());
     }

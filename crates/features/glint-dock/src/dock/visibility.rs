@@ -60,6 +60,11 @@ impl Dock {
             }
         }
         self.redraw_for_data(window);
+        // A clock's minute, something that moves.
+        if !self.hidden && self.again.is_some_and(|at| at <= now) {
+            self.again = None;
+            cx.notify();
+        }
         if self.glass_failed.load(Ordering::SeqCst) && self.glass.is_some() {
             self.glass = None; // gives the dock window back, destroys the glass window
             cx.notify();

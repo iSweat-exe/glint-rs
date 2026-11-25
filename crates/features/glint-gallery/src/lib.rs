@@ -4,29 +4,33 @@
 
 //! The widget gallery (Gallery.tsx, Gallery.module.css): a sidebar (search,
 //! "Apps & Dock", "All Widgets", the 12 categories) and the widgets, grouped
-//! by category under "All Widgets". A card adds its widget to the bar (a
-//! click, or dragging it there) when the bar can hold it; the others open
-//! their panel, or are still to come. A card is the placeholder skeleton of
-//! the widget at its default size (zoomed 1.34, as the gallery shows widgets).
+//! by category under "All Widgets". A card is an example of its widget at its
+//! default size (zoomed 1.34); a click, or dragging it there, adds it to the
+//! bar.
 
 #![cfg(windows)]
 #![forbid(unsafe_code)]
 
+use std::time::Duration;
+
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, div, prelude::FluentBuilder as _, px,
+    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use glint_apps as apps;
-use glint_host::{Ctx, Dragged, MenuKind, Settings};
+use glint_host::{Ctx, Dragged, Settings};
 use glint_i18n::t;
 use glint_settings::PinnedApp;
 use glint_ui::{self as ui, Btn, Changed, Field, Theme};
-use glint_widgets::catalog::{Category, WIDGETS, Widget};
+use glint_widgets::catalog::WIDGETS;
+use glint_widgets::{Category, Instance, Widget};
 
 /// tokens.ts `galleryZoom`.
 const ZOOM: f32 = 1.34;
+/// How long a card says that its widget was added.
+const ADDED: Duration = Duration::from_millis(1200);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -40,6 +44,9 @@ pub struct Gallery {
     page: Page,
     field: Entity<Field>,
     scroll: ScrollHandle,
+    /// The widget just added.
+    added: Option<&'static str>,
+    _added: Option<Task<()>>,
     _typed: Subscription,
 }
 
@@ -58,6 +65,8 @@ impl Gallery {
             page: Page::All,
             field,
             scroll: ScrollHandle::new(),
+            added: None,
+            _added: None,
             _typed: typed,
         }
     }
@@ -71,15 +80,6 @@ impl Gallery {
 fn matches(query: &str, text: &str) -> bool {
     let text = text.to_lowercase();
     query.split_whitespace().all(|w| text.contains(w))
-}
-
-/// The catalog's id -> the bar's slot, for those it can hold.
-fn slot_of(id: &str) -> Option<&'static str> {
-    Some(match id {
-        "wallpaper-gallery" => "wallpaper",
-        "tray" => "tray",
-        _ => glint_widgets::BarWidget::of_id(id)?.id(),
-    })
 }
 
 /// What follows the cursor while it is dragged.
@@ -118,7 +118,7 @@ fn category_icon(c: Option<Category>, size: f32) -> AnyElement {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = self.ctx.theme(cx);
         let g = &t().gallery;
         let query = self.query(cx);
@@ -136,7 +136,7 @@ impl Render for Gallery {
         };
         let content = match self.page {
             Page::AppsDock => self.apps_dock(&query, &th, cx),
-            page => self.widgets(page, &query, &th, cx),
+            page => self.widgets(page, &query, &th, window, cx),
         };
         let in_bar = self
             .ctx
@@ -296,6 +296,7 @@ impl Gallery {
         page: Page,
         query: &str,
         th: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let g = &t().gallery;
@@ -305,10 +306,9 @@ impl Gallery {
         };
         let mut out = Vec::new();
         for (n, c) in categories.into_iter().enumerate() {
-            let list: Vec<Widget> = WIDGETS
+            let list: Vec<&'static Widget> = WIDGETS
                 .iter()
                 .filter(|w| w.category == c && shown(w, page, query))
-                .copied()
                 .collect();
             if list.is_empty() && !query.is_empty() {
                 continue;
@@ -331,12 +331,11 @@ impl Gallery {
                 group = group.child(ui::hint(g.coming_soon, th));
             } else {
                 group = group.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_end()
-                        .gap(px(22.0))
-                        .children(list.into_iter().map(|w| self.card(w, th, cx))),
+                    div().flex().flex_wrap().items_end().gap(px(22.0)).children(
+                        list.into_iter()
+                            .map(|w| self.card(w, th, window, cx))
+                            .collect::<Vec<_>>(),
+                    ),
                 );
             }
             out.push(group.into_any_element());
@@ -347,129 +346,68 @@ impl Gallery {
         out
     }
 
-    /// A widget's card: its placeholder (PlaceholderPreview.tsx) at its
-    /// default size, zoomed 1.34, its name under it (13/500, 9 px gap).
-    fn card(&self, w: Widget, th: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let host = self.ctx.host.clone();
-        let settings = self.ctx.settings.clone();
-        let slot = slot_of(w.id);
-        let there = slot.is_some_and(|s| settings.read(cx).v.has_slot(s));
-        let active = slot.is_some() || w.panel.is_some();
-        let index = WIDGETS.iter().position(|x| x.id == w.id).unwrap_or(0);
-        let z = |v: f32| px(v * ZOOM);
-        let bone = |width: f32, thin: bool| {
-            div()
-                .w(z(width))
-                .h(z(if thin { 6.0 } else { 8.0 }))
-                .rounded(z(4.0))
-                .bg(th.strong)
-        };
-        let lines = |a: f32, b: f32| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(z(7.0))
-                .child(bone(a, false))
-                .child(bone(b, true))
-        };
-        let skeleton = match w.units {
-            1 => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(z(38.0)).rounded(z(10.0)).bg(th.strong)),
-            2 => div()
-                .size_full()
-                .px(z(12.0))
-                .flex()
-                .items_center()
-                .gap(z(10.0))
-                .child(
-                    div()
-                        .size(z(34.0))
-                        .flex_none()
-                        .rounded(z(9.0))
-                        .bg(th.strong),
-                )
-                .child(lines(52.0, 34.0)),
-            u => div()
-                .size_full()
-                .pl(z(13.0))
-                .pr(z(14.0))
-                .flex()
-                .items_center()
-                .gap(z(12.0))
-                .child(
-                    div()
-                        .size(z(34.0))
-                        .flex_none()
-                        .rounded(z(9.0))
-                        .bg(th.strong),
-                )
-                .child(
-                    div()
-                        .w(gpui::relative(0.34))
-                        .flex_none()
-                        .child(lines(48.0, 30.0)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .h(z(38.0))
-                        .pl(z(12.0))
-                        .border_l_1()
-                        .border_color(th.separator)
-                        .flex()
-                        .flex_col()
-                        .justify_center()
-                        .gap(z(6.0))
-                        .child(bone(if u >= 5 { 120.0 } else { 56.0 }, false))
-                        .child(bone(if u >= 5 { 90.0 } else { 40.0 }, true)),
-                ),
-        };
-        let width = glint_widgets::metrics::width(w.units) * ZOOM;
+    /// A widget's card: an example of it, its name under it (13/500, 9 px gap).
+    fn card(
+        &self,
+        w: &'static Widget,
+        th: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let face = ui::zoom(ZOOM, || {
+            glint_widgets::widget(
+                Instance::sample(w),
+                (false, true),
+                th,
+                &self.ctx,
+                window,
+                cx,
+            )
+        });
+        let added = self.added == Some(w.id);
         div()
-            .id(("widget-card", index))
+            .id(w.id)
             .flex()
             .flex_col()
             .items_center()
             .gap(px(9.0))
-            .when(active, |d| d.cursor_pointer())
-            .when(!active, |d| d.opacity(0.45))
+            .role(gpui::Role::Button)
+            .aria_label(SharedString::from(w.name.get()))
             .child(
                 div()
-                    .w(px(width))
-                    .h(px(64.0 * ZOOM))
-                    .rounded(px(18.0 * ZOOM))
-                    .bg(th.fill)
-                    .border(px(0.5))
-                    .border_color(th.surface_stroke)
                     .relative()
-                    .when(active, |d| d.hover(|s| s.opacity(0.9)))
-                    .when_some(slot, |d, _| d.child(mark(there, th)))
-                    .child(skeleton),
+                    .rounded(px(18.0 * ZOOM))
+                    .hover(|s| s.opacity(0.9))
+                    .child(face)
+                    .when(added, |d| d.child(check(th))),
             )
             .child(
-                ui::text(w.name, 13.0, th.dim)
+                ui::text(w.name.get(), 13.0, th.dim)
                     .font_weight(FontWeight::MEDIUM)
                     .whitespace_nowrap(),
             )
-            .map(|d| match (slot, w.panel) {
-                // The bar can hold it: a click adds it, so does dragging it there.
-                (Some(slot), _) if !there => d
-                    .on_click(move |_, _, cx| {
-                        settings.update(cx, |s, cx| s.set(cx, |d| d.add_slot(slot, None)));
-                    })
-                    .on_drag(Dragged::Slot(slot.into()), move |_, _, _, cx| {
-                        cx.new(|_| Ghost(w.name.into()))
-                    }),
-                (_, Some(kind)) => d.on_click(move |_, window, cx| {
-                    host.open(MenuKind::Panel(kind), window, cx);
-                }),
-                _ => d,
+            .on_click(cx.listener(move |g, _, _, cx| g.add(w.id, cx)))
+            .on_drag(Dragged::Slot(w.id.into()), move |_, _, _, cx| {
+                cx.new(|_| Ghost(w.name.get().into()))
             })
             .into_any_element()
+    }
+
+    /// Adds a widget to the bar; its card says so for a moment.
+    fn add(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.ctx
+            .settings
+            .update(cx, |s, cx| s.set(cx, |d| d.add_slot(id, None)));
+        self.added = Some(id);
+        self._added = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ADDED).await;
+            this.update(cx, |g, cx| {
+                g.added = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     /// AppsPanel: tool cards (radius 20, 14/16 px of padding, a 46 px glyph
@@ -624,32 +562,41 @@ fn change(
     move |_, cx| settings.update(cx, |s, cx| s.set(cx, &f))
 }
 
-/// A widget the page and the search show.
+/// A widget the page and the search show. It is searched in both languages.
 fn shown(w: &Widget, page: Page, query: &str) -> bool {
     let of_page = match page {
         Page::Category(c) => w.category == c,
         _ => true,
     };
-    of_page && matches(query, &format!("{} {} {}", w.name, w.category.name(), w.id))
+    let text = || {
+        format!(
+            "{} {} {} {} {} {} {} {}",
+            w.name.0,
+            w.name.1,
+            w.about.0,
+            w.about.1,
+            w.words.0,
+            w.words.1,
+            w.category.name(),
+            w.id
+        )
+    };
+    of_page && (query.is_empty() || matches(query, &text()))
 }
 
-/// On a card the bar can hold: "+", or a check once it is there.
-fn mark(there: bool, th: &Theme) -> impl IntoElement {
+/// On a card whose widget was just added (`.added`).
+fn check(th: &Theme) -> impl IntoElement {
     div()
         .absolute()
-        .top(px(8.0))
-        .right(px(8.0))
-        .size(px(20.0))
+        .top(px(-6.0))
+        .right(px(-6.0))
+        .size(px(22.0))
         .rounded_full()
-        .bg(if there { th.strong } else { th.accent })
+        .bg(th.green)
         .flex()
         .items_center()
         .justify_center()
-        .child(ui::glyph(
-            if there { "check-bold" } else { "plus-small" },
-            11.0,
-            gpui::white(),
-        ))
+        .child(ui::glyph("check-bold", 12.0, gpui::white()))
 }
 
 /// The search field (`.search`): 46 px, a pill on `--c-field`, the 17 px
@@ -681,9 +628,10 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_s_widgets_are_in_the_catalog() {
-        let known = WIDGETS.iter().filter_map(|w| slot_of(w.id)).count();
-        // The bar's six, the wallpaper and the tray.
-        assert_eq!(known, 8);
+    fn widgets_are_found_in_both_languages() {
+        let found = |q: &str| WIDGETS.iter().filter(|w| shown(w, Page::All, q)).count();
+        assert!(found("battery") >= 5 && found("batterie") >= 5);
+        assert_eq!(found(""), WIDGETS.len());
+        assert_eq!(found("zzzz"), 0);
     }
 }

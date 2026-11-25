@@ -301,7 +301,7 @@ impl Panel {
                 "Claude",
                 u.top_model
                     .as_ref()
-                    .map_or(String::new(), |m| fmt(a.mostly, &[m])),
+                    .map_or(String::new(), |m| fmt(a.mostly, &[&m.0])),
                 th,
             ))
             .child(

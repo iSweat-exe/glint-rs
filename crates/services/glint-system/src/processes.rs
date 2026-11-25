@@ -35,10 +35,17 @@ pub struct Process {
 /// How many are kept.
 const TOP: usize = 5;
 
-static FEED: Feed<Vec<Process>> = Feed::new("processes", Duration::from_secs(2), read);
+/// The apps using the most.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Top {
+    /// The busiest first (those with the most memory, when none is busy).
+    pub cpu: Vec<Process>,
+    pub memory: Vec<Process>,
+}
 
-/// The busiest apps (those with the most memory, when none is busy).
-pub fn top() -> Option<Arc<Vec<Process>>> {
+static FEED: Feed<Top> = Feed::new("processes", Duration::from_secs(2), read);
+
+pub fn top() -> Option<Arc<Top>> {
     FEED.get()
 }
 
@@ -73,7 +80,7 @@ pub(crate) fn cores() -> f64 {
 /// When, and each process's exe and CPU time then.
 type Sample = (Instant, HashMap<u32, (String, u64)>);
 
-fn read() -> Result<Vec<Process>, String> {
+fn read() -> Result<Top, String> {
     static PREVIOUS: Mutex<Option<Sample>> = Mutex::new(None);
     let mut previous = PREVIOUS.lock();
     // An old sample would average over the time nothing was shown.
@@ -100,18 +107,25 @@ fn read() -> Result<Vec<Process>, String> {
     }
     *previous = Some(now);
     let mut apps: Vec<_> = apps.into_values().collect();
+    let keep = |apps: &[(String, f64, u64)]| {
+        apps.iter()
+            .take(TOP)
+            .map(|(path, cpu, bytes)| Process {
+                name: process::display_name(path),
+                cpu: (*cpu as f32).min(1.0),
+                memory_mb: *bytes as f32 / 1024.0 / 1024.0,
+                path: path.clone(),
+            })
+            .collect()
+    };
     // To the whole percent, then by memory: rows at rest do not jump.
     apps.sort_by_key(|(_, cpu, bytes)| std::cmp::Reverse(((cpu * 100.0).round() as u64, *bytes)));
-    Ok(apps
-        .into_iter()
-        .take(TOP)
-        .map(|(path, cpu, bytes)| Process {
-            name: process::display_name(&path),
-            cpu: (cpu as f32).min(1.0),
-            memory_mb: bytes as f32 / 1024.0 / 1024.0,
-            path,
-        })
-        .collect())
+    let cpu = keep(&apps);
+    apps.sort_by_key(|(_, _, bytes)| std::cmp::Reverse(*bytes));
+    Ok(Top {
+        cpu,
+        memory: keep(&apps),
+    })
 }
 
 /// Every process now, and its memory.
@@ -142,8 +156,12 @@ mod tests {
     #[test]
     fn this_pc_runs_something() {
         let top = read().unwrap();
-        assert_eq!(top.len(), TOP);
-        assert!(top.iter().all(|p| !p.name.is_empty() && p.memory_mb > 0.0));
-        assert!(top.windows(2).all(|w| w[0].cpu + 0.011 >= w[1].cpu));
+        assert_eq!(top.cpu.len(), TOP);
+        assert!(
+            top.memory
+                .iter()
+                .all(|p| !p.name.is_empty() && p.memory_mb > 0.0)
+        );
+        assert!(top.cpu.windows(2).all(|w| w[0].cpu + 0.011 >= w[1].cpu));
     }
 }

@@ -125,22 +125,33 @@ impl Render for Panel {
                 })),
         )
         .child(ui::text(p.processes, 12.0, th.dim))
-        .child(div().flex().flex_col().gap(px(2.0)).children(
-            processes::top().iter().flat_map(|l| l.iter()).map(|pr| {
-                div()
-                    .h(px(22.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        ui::text(pr.name.clone(), 12.0, th.fg)
-                            .flex_1()
-                            .min_w_0()
-                            .truncate(),
-                    )
-                    .child(ui::text(format!("{:.0} %", pr.cpu * 100.0), 11.5, th.dim).w(px(40.0)))
-                    .child(ui::text(format!("{:.0} MB", pr.memory_mb), 11.5, th.dim).w(px(64.0)))
-            }),
-        ))
+        .child(
+            div().flex().flex_col().gap(px(2.0)).children(
+                processes::top()
+                    .iter()
+                    .flat_map(|l| l.cpu.iter())
+                    .map(|pr| {
+                        div()
+                            .h(px(22.0))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                ui::text(pr.name.clone(), 12.0, th.fg)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate(),
+                            )
+                            .child(
+                                ui::text(format!("{:.0} %", pr.cpu * 100.0), 11.5, th.dim)
+                                    .w(px(40.0)),
+                            )
+                            .child(
+                                ui::text(format!("{:.0} MB", pr.memory_mb), 11.5, th.dim)
+                                    .w(px(64.0)),
+                            )
+                    }),
+            ),
+        )
     }
 }

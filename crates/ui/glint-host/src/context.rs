@@ -21,6 +21,11 @@ pub trait DockHost {
     fn close_menus(&self, cx: &mut App);
     /// Enters or leaves the edit mode.
     fn edit(&self, cx: &mut App);
+    /// Opens the settings of a widget of the bar (its slot's id).
+    fn widget_settings(&self, slot: &str, window: &mut Window, cx: &mut App);
+    /// The keyboard comes to the bar (a widget's field), and goes back.
+    fn take_keyboard(&self, window: &mut Window, cx: &mut App);
+    fn give_keyboard_back(&self, cx: &mut App);
 }
 
 /// What is dragged from the gallery to the dock.

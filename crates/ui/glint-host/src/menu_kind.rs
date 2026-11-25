@@ -27,6 +27,8 @@ pub enum MenuKind {
     Folder,
     /// The live previews of an app's windows, above its icon.
     Preview,
+    /// A widget's settings, above it.
+    Widget,
 }
 
 impl MenuKind {
@@ -79,6 +81,7 @@ impl MenuKind {
             MenuKind::Gallery => t.gallery.title,
             MenuKind::Folder => t.gallery.folder,
             MenuKind::Preview => t.dock,
+            MenuKind::Widget => t.settings,
         }
     }
 }

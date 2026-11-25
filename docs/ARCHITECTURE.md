@@ -78,7 +78,8 @@ platform may use each other (`glint-i18n` reads Windows' language,
 ## Adding things
 
 - **A widget**: its entry in `glint-widgets/src/catalog.rs`, its face in
-  `glint-widgets/src/faces/`, its variant in `bar_widget.rs`.
+  `glint-widgets/src/faces/` (a function of the same name, which also draws the
+  gallery's example).
 - **A live value**: a `Feed` in the service, a `get` in the view's render.
 - **A panel**: its variant in `glint-host/src/panel_kind.rs` (title, size) and
   `menu_kind.rs`, its title in `glint-i18n`, its view in `glint-panels`.

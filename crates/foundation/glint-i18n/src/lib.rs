@@ -40,11 +40,15 @@ pub fn set_language(lang: Language) {
     );
 }
 
-pub fn t() -> &'static Strings {
+/// The interface is in French (else in English).
+pub fn is_french() -> bool {
     match CHOSEN.load(Ordering::Relaxed) {
-        1 => &EN,
-        2 => &FR,
-        _ if system_is_french() => &FR,
-        _ => &EN,
+        1 => false,
+        2 => true,
+        _ => system_is_french(),
     }
+}
+
+pub fn t() -> &'static Strings {
+    if is_french() { &FR } else { &EN }
 }

@@ -5,38 +5,32 @@
 //! What the bar holds.
 
 use glint_settings::DockSettings;
-use glint_widgets::BarWidget;
+use glint_widgets::Instance;
 
 /// What the bar holds, left to right.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Slot {
-    Wallpaper,
     /// The apps cluster (pinned, then running).
     Apps,
     Separator,
-    Widget(BarWidget),
-    Tray,
+    Widget(Instance),
 }
 
 impl Slot {
     /// Its key in the settings.
     pub(super) fn id(self) -> &'static str {
         match self {
-            Slot::Wallpaper => "wallpaper",
             Slot::Apps => "apps",
             Slot::Separator => glint_settings::SEPARATOR,
-            Slot::Widget(w) => w.id(),
-            Slot::Tray => "tray",
+            Slot::Widget(w) => w.key,
         }
     }
 
-    fn of_id(id: &str) -> Option<Slot> {
+    fn of_id(id: &str, settings: &DockSettings) -> Option<Slot> {
         Some(match id {
-            "wallpaper" => Slot::Wallpaper,
             "apps" => Slot::Apps,
             glint_settings::SEPARATOR => Slot::Separator,
-            "tray" => Slot::Tray,
-            _ => Slot::Widget(BarWidget::of_id(id)?),
+            _ => Slot::Widget(Instance::of_slot(id, settings)?),
         })
     }
 }
@@ -46,7 +40,7 @@ pub(super) fn slots(settings: &DockSettings) -> Vec<Slot> {
     settings
         .bar_slots()
         .iter()
-        .filter_map(|id| Slot::of_id(id))
+        .filter_map(|id| Slot::of_id(id, settings))
         .collect()
 }
 
@@ -70,10 +64,7 @@ mod tests {
             slots: Some(vec!["today".into(), "no-such".into()]),
             ..DockSettings::default()
         };
-        assert_eq!(
-            slots(&s),
-            [Slot::Apps, Slot::Widget(BarWidget::Today)],
-            "and the apps are always there"
-        );
+        let got: Vec<&str> = slots(&s).into_iter().map(Slot::id).collect();
+        assert_eq!(got, ["apps", "today"], "and the apps are always there");
     }
 }

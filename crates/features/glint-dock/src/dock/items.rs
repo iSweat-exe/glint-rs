@@ -31,6 +31,8 @@ enum Mark {
     Minus,
     /// Keep in dock: "+" (10 px).
     Plus,
+    /// The widget's settings.
+    Gear,
 }
 
 /// A round 20 px badge on an item's corner in the edit mode (remove at the
@@ -66,6 +68,7 @@ fn badge(
                     .bg(gpui::white()),
             ),
             Mark::Plus => d.child(glint_ui::glyph("plus-small", 10.0, gpui::white())),
+            Mark::Gear => d.child(glint_ui::glyph("gear", 12.0, gpui::white())),
         })
         // A press on a badge is not a drag of its item.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -75,6 +78,8 @@ fn badge(
         })
 }
 
+/// The gear's place: top -6, left -6.
+const GEAR_AT: (f32, Option<f32>, Option<f32>) = (-6.0, Some(-6.0), None);
 /// The remove badge's place: top -6, right -6.
 const REMOVE_AT: (f32, Option<f32>, Option<f32>) = (-6.0, None, Some(-6.0));
 impl Dock {
@@ -199,9 +204,10 @@ impl Dock {
         slot: Slot,
         at: Instant,
         th: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let el = self.slot_content(index, slot, at, th, cx);
+        let el = self.slot_content(index, slot, at, th, window, cx);
         self.movable(List::Slots, index, slot.id(), at, el, cx)
     }
 
@@ -273,6 +279,7 @@ impl Dock {
         slot: Slot,
         at: Instant,
         th: &Theme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         // The badges of an item go while it is dragged.
@@ -287,45 +294,39 @@ impl Dock {
                     d.child(self.remove_badge(index, (-2.0, None, Some(-12.0)), th, cx))
                 })
                 .into_any_element(),
-            Slot::Wallpaper => self
-                .item(
-                    ("slot", index),
-                    Item::Wallpaper,
-                    self.m.unit,
-                    glint_ui::zoom(self.m.k, || bar::wallpaper(th)),
-                    th,
-                    cx,
-                )
-                .when(editing, |d| {
-                    d.child(self.remove_badge(index, REMOVE_AT, th, cx))
-                })
-                .into_any_element(),
-            Slot::Tray => self
-                .item(
-                    ("slot", index),
-                    Item::Tray,
-                    self.m.unit,
-                    glint_ui::zoom(self.m.k, || bar::chevron(th)),
-                    th,
-                    cx,
-                )
-                .when(editing, |d| {
-                    d.child(self.remove_badge(index, REMOVE_AT, th, cx))
-                })
-                .into_any_element(),
-            Slot::Widget(w) => self
-                .item(
+            Slot::Widget(w) => {
+                let ctx = self.ctx(cx);
+                let live = !self.editing;
+                let face =
+                    glint_ui::zoom(self.m.k, || widget(w, (live, false), th, &ctx, window, cx));
+                let gear = editing && !w.widget.fields.is_empty();
+                let this = cx.entity().downgrade();
+                self.item(
                     ("slot", index),
                     Item::Widget(w),
                     w.width() * self.m.k,
-                    glint_ui::zoom(self.m.k, || widget(w, !self.editing, th, &self.clock)),
+                    face,
                     th,
                     cx,
                 )
                 .when(editing, |d| {
                     d.child(self.remove_badge(index, REMOVE_AT, th, cx))
                 })
-                .into_any_element(),
+                .when(gear, |d| {
+                    let grey = gpui::hsla(0.67, 0.03, 0.49, 0.9);
+                    d.child(badge(
+                        ("gear", index),
+                        Mark::Gear,
+                        grey,
+                        GEAR_AT,
+                        move |window, cx| {
+                            this.update(cx, |dock, cx| dock.open_settings_of(w.key, window, cx))
+                                .ok();
+                        },
+                    ))
+                })
+                .into_any_element()
+            }
             Slot::Apps => {
                 let apps: Vec<gpui::AnyElement> = self
                     .apps

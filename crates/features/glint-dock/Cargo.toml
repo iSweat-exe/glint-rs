@@ -25,6 +25,7 @@ glint-desktop.workspace = true
 glint-gallery.workspace = true
 glint-geometry.workspace = true
 glint-glass.workspace = true
+glint-home.workspace = true
 glint-host.workspace = true
 glint-i18n.workspace = true
 glint-launcher.workspace = true

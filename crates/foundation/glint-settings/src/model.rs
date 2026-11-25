@@ -5,6 +5,8 @@
 //! The settings' keys, their values and defaults.
 
 use glint_i18n::Language;
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -129,31 +131,62 @@ impl Preset {
         Preset::Monitor,
     ];
 
-    /// The bar's slots: the widgets the bar can hold, around the apps.
+    /// The widgets before and after the apps, at their size.
+    fn widgets(self) -> [&'static [(&'static str, &'static str)]; 2] {
+        match self {
+            Preset::Classic => [&[], &[]],
+            Preset::Essentials => [
+                &[("clock-weather", "small")],
+                &[("weather-status", "small"), ("battery", "small")],
+            ],
+            Preset::Focus => [
+                &[("calendar", "large")],
+                &[
+                    ("pomodoro", "medium"),
+                    ("day-progress", "medium"),
+                    ("clock-weather", "small"),
+                ],
+            ],
+            Preset::Developer => [
+                &[("github-activity", "large")],
+                &[("ai-limits", "large"), ("cpu", "small"), ("ram", "small")],
+            ],
+            Preset::Music => [
+                &[("now-playing-compact", "large")],
+                &[("weather-status", "small"), ("clock-weather", "small")],
+            ],
+            Preset::Monitor => [
+                &[],
+                &[
+                    ("cpu", "small"),
+                    ("ram", "small"),
+                    ("temperature", "large"),
+                    ("network", "large"),
+                    ("storage", "medium"),
+                ],
+            ],
+        }
+    }
+
+    /// The bar's slots: its widgets around the apps, the tray at the end.
     pub fn slots(self) -> Vec<String> {
-        let ids: &[&str] = match self {
-            Preset::Classic => &["apps", "separator", "tray"],
-            Preset::Essentials => &["today", "apps", "separator", "audio-output", "tray"],
-            Preset::Focus => &["today", "apps", "separator", "screen-time", "tray"],
-            Preset::Developer => &["apps", "separator", "claude-usage", "claude-cost", "tray"],
-            Preset::Music => &[
-                "today",
-                "apps",
-                "separator",
-                "now-playing",
-                "audio-output",
-                "tray",
-            ],
-            Preset::Monitor => &[
-                "wallpaper",
-                "apps",
-                "separator",
-                "screen-time",
-                "audio-output",
-                "tray",
-            ],
-        };
-        ids.iter().map(|s| s.to_string()).collect()
+        let [before, after] = self.widgets();
+        let ids = |w: &'static [(&str, &str)]| w.iter().map(|w| w.0);
+        ids(before)
+            .chain([APPS, SEPARATOR])
+            .chain(ids(after))
+            .chain(["tray"])
+            .map(String::from)
+            .collect()
+    }
+
+    /// Puts its widgets in the bar.
+    pub fn apply(self, settings: &mut DockSettings) {
+        settings.preset = Some(self);
+        settings.slots = Some(self.slots());
+        for (id, size) in self.widgets().into_iter().flatten() {
+            settings.set_widget_size(id, size);
+        }
     }
 }
 
@@ -259,6 +292,25 @@ pub struct Place {
     pub lon: f64,
 }
 
+/// A setting of a widget.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Value {
+    Bool(bool),
+    Number(f64),
+    Text(String),
+    List(Vec<String>),
+}
+
+/// A widget of the bar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WidgetSettings {
+    /// None: its size at first.
+    pub size: Option<String>,
+    pub values: BTreeMap<String, Value>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DockSettings {
@@ -271,6 +323,10 @@ pub struct DockSettings {
     pub preset: Option<Preset>,
     /// What the bar holds, left to right (ids); none: the first-run layout.
     pub slots: Option<Vec<String>>,
+    /// The widgets' sizes and settings, by their slot's id.
+    pub widgets: BTreeMap<String, WidgetSettings>,
+    /// The accounts the widgets of a service share ("github.user").
+    pub shared: BTreeMap<String, Value>,
     /// The apps kept in the dock, in order; none: the first-run ones.
     pub pins: Option<Vec<Pin>>,
     pub bar_size: BarSize,
@@ -305,6 +361,15 @@ impl Default for DockSettings {
             accent: Accent::Blue,
             preset: None,
             slots: None,
+            // As small as in the first bars, whose settings had no sizes.
+            widgets: ["claude-cost", "audio-output"]
+                .map(|id| {
+                    let size = Some("small".to_string());
+                    let values = BTreeMap::new();
+                    (id.to_string(), WidgetSettings { size, values })
+                })
+                .into(),
+            shared: BTreeMap::new(),
             pins: None,
             bar_size: BarSize::Normal,
             position: Position::Bottom,
@@ -363,25 +428,69 @@ impl DockSettings {
         self.bar_slots().iter().any(|s| s == id)
     }
 
-    /// Adds a slot: at `at`, else before the tray at the end. Only separators
-    /// may be there twice.
+    /// Adds a slot: at `at`, else before the tray at the end. The apps, the
+    /// wallpaper and the tray are there once; a second widget gets an id of
+    /// its own ("cpu#2").
     pub fn add_slot(&mut self, id: &str, at: Option<usize>) {
-        if id != SEPARATOR && self.has_slot(id) {
-            return;
+        let mut id = id.to_string();
+        if id != SEPARATOR && self.has_slot(&id) {
+            if [APPS, "wallpaper", "tray"].contains(&id.as_str()) {
+                return;
+            }
+            let base = id.clone();
+            let free = (2..).find(|n| !self.has_slot(&format!("{base}#{n}")));
+            id = format!("{base}#{}", free.unwrap_or_default());
         }
         let mut slots = self.bar_slots();
         let end = match slots.last() {
             Some(last) if last == "tray" => slots.len() - 1,
             _ => slots.len(),
         };
-        slots.insert(at.unwrap_or(end).min(slots.len()), id.into());
+        slots.insert(at.unwrap_or(end).min(slots.len()), id);
         self.slots = Some(slots);
+    }
+
+    /// A setting the widgets of a service share. The accounts the panels use
+    /// too have settings of their own.
+    pub fn shared_value(&self, name: &str) -> Option<Value> {
+        match name {
+            "osu.user" => Some(Value::Text(self.osu_user.clone())),
+            "posthog.project" => Some(Value::Text(self.posthog_project.clone())),
+            "posthog.host" => Some(Value::Text(
+                if self.posthog_eu { "eu" } else { "us" }.into(),
+            )),
+            _ => self.shared.get(name).cloned(),
+        }
+    }
+
+    pub fn set_shared(&mut self, name: &str, value: Value) {
+        match (name, &value) {
+            ("osu.user", Value::Text(t)) => self.osu_user = t.clone(),
+            ("posthog.project", Value::Text(t)) => self.posthog_project = t.clone(),
+            ("posthog.host", Value::Text(t)) => self.posthog_eu = t == "eu",
+            _ => {
+                self.shared.insert(name.into(), value);
+            }
+        }
+    }
+
+    pub fn set_widget_value(&mut self, slot: &str, key: &str, value: Value) {
+        let w = self.widgets.entry(slot.into()).or_default();
+        w.values.insert(key.into(), value);
+    }
+
+    pub fn set_widget_size(&mut self, slot: &str, size: &str) {
+        self.widgets.entry(slot.into()).or_default().size = Some(size.into());
     }
 
     pub fn remove_slot(&mut self, at: usize) {
         let mut slots = self.bar_slots();
         if slots.get(at).is_some_and(|s| s != APPS) {
-            slots.remove(at);
+            // Its settings go with it.
+            let gone = slots.remove(at);
+            if gone != SEPARATOR {
+                self.widgets.remove(&gone);
+            }
             self.slots = Some(slots);
         }
     }
@@ -562,7 +671,7 @@ mod tests {
             ..DockSettings::default()
         };
         s.add_slot("today", None);
-        s.add_slot("today", None);
+        s.add_slot("tray", None);
         s.add_slot(SEPARATOR, Some(0));
         s.add_slot(SEPARATOR, None);
         assert_eq!(
@@ -573,6 +682,27 @@ mod tests {
         assert!(s.has_slot("apps"), "the apps stay");
         s.remove_slot(0);
         assert_eq!(s.bar_slots()[0], "apps");
+    }
+
+    #[test]
+    fn a_second_widget_has_its_own_id_and_settings() {
+        let mut s = DockSettings {
+            slots: Some(vec!["apps".into()]),
+            widgets: BTreeMap::new(),
+            ..DockSettings::default()
+        };
+        for _ in 0..3 {
+            s.add_slot("cpu", None);
+        }
+        assert_eq!(s.bar_slots(), ["apps", "cpu", "cpu#2", "cpu#3"]);
+        s.set_widget_size("cpu#2", "medium");
+        s.set_widget_value("cpu#2", "a", Value::List(vec!["x".into()]));
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<DockSettings>(&json).unwrap(), s);
+        s.remove_slot(2);
+        assert!(s.widgets.is_empty(), "they go with it");
+        s.add_slot("cpu", None);
+        assert_eq!(s.bar_slots()[3], "cpu#2");
     }
 
     #[test]

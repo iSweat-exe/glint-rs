@@ -72,8 +72,8 @@ pub struct Claude {
     pub limits: Option<Limits>,
     /// Why the live limits could not be read.
     pub live_error: Option<String>,
-    /// The model used the most this week.
-    pub top_model: Option<String>,
+    /// The model used the most this week, and its tokens.
+    pub top_model: Option<(String, u64)>,
     /// Tokens: of the current 5-hour session, of the biggest of the last two weeks.
     pub session: u64,
     pub session_resets: Option<i64>,
@@ -234,7 +234,7 @@ fn summary(entries: &[Entry], cost: Cost, now: i64) -> Claude {
         top_model: models
             .into_iter()
             .max_by_key(|m| m.1)
-            .map(|m| model_label(m.0)),
+            .map(|m| (model_label(m.0), m.1)),
         session: current.map_or(0, |b| b.2),
         session_resets: current.map(|b| b.1),
         session_peak: blocks.iter().map(|b| b.2).max().unwrap_or(0),

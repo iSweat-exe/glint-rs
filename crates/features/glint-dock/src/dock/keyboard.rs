@@ -59,11 +59,9 @@ impl Dock {
         self.layout
             .iter()
             .flat_map(|s| match s {
-                Slot::Wallpaper => vec![Item::Wallpaper],
                 Slot::Apps => (0..self.apps.len()).map(Item::App).collect(),
                 Slot::Separator => vec![],
                 Slot::Widget(w) => vec![Item::Widget(*w)],
-                Slot::Tray => vec![Item::Tray],
             })
             .collect()
     }
