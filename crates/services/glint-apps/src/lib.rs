@@ -5,10 +5,11 @@
 //! Apps: the first-run pins, Start's "All apps", the apps with a window
 //! open, their icons, launching them. Ported from OLD/src-tauri/src/apps.rs
 //! (`default_pins`, `installed_apps`, `app_icon`, `app_activate`), without
-//! its icons' disk cache and window previews.
+//! its icons' disk cache.
 
 #![cfg(windows)]
 
+mod attention;
 mod find;
 mod icons;
 mod installed;
@@ -16,7 +17,9 @@ mod launch;
 mod loader;
 mod pins;
 mod running;
+mod windows;
 
+pub use attention::{wants_attention, watch_attention};
 pub use find::{icon_path, path_of};
 pub use icons::AppIcon;
 pub use installed::installed_apps;
@@ -24,8 +27,9 @@ pub use launch::{activate, activate_path};
 pub use loader::{
     ask_icon, drop_untaken_icons, forget_icon, icons_version, prepare_installed, take_icon,
 };
-pub use pins::pinned;
-pub use running::running_unpinned;
+pub use pins::{default_pins, marked};
+pub use running::{running_now, running_unpinned};
+pub use windows::{AppWindow, Preview, close_window, focus_window, windows_of};
 
 /// The Start button's path (the Tauri app's `START_MENU`).
 pub const START: &str = "start:";
@@ -54,9 +58,10 @@ fn file_key(path: &str) -> String {
 }
 
 impl App {
-    fn new(name: &str, path: String, mut matches: Vec<String>) -> Self {
-        if path.to_lowercase().ends_with(".exe") {
-            matches.push(file_key(&path));
+    pub fn new(name: &str, path: String, mut matches: Vec<String>) -> Self {
+        let key = file_key(&path);
+        if key.ends_with(".exe") && !matches.contains(&key) {
+            matches.push(key);
         }
         Self {
             name: name.to_string(),

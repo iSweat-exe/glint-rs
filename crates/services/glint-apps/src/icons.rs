@@ -384,8 +384,8 @@ mod tests {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         }
-        let mut apps = crate::running_unpinned();
-        apps.extend(crate::pinned());
+        let mut apps = crate::running_unpinned(&crate::running_now(), &[]);
+        apps.extend(crate::default_pins());
         let running = apps.len();
         apps.extend(list_installed());
         for (i, app) in apps.iter().enumerate().filter(|(_, a)| a.path != START) {

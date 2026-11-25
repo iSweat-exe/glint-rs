@@ -4,8 +4,8 @@
 
 //! Audio output (small): the volume ring.
 
-use glint_ui::{self as ui, Theme};
-use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, div, px};
+use glint_ui::{self as ui, Theme, zpx};
+use gpui::{AnyElement, Div, IntoElement, ParentElement, Styled, div};
 
 use super::ring::ring;
 use glint_media::audio;
@@ -19,11 +19,11 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
         .child(
             div()
                 .relative()
-                .size(px(44.0))
+                .size(zpx(44.0))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(ring(volume, 4.0, th.strong, th.blue))
+                .child(ring(volume, ui::zoomed(4.0), th.strong, th.blue))
                 .child(ui::glyph(
                     if muted { "speaker-muted" } else { "speaker" },
                     16.0,

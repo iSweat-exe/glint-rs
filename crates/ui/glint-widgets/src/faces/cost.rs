@@ -5,8 +5,8 @@
 //! Claude cost (small): today's cost.
 
 use glint_i18n::t;
-use glint_ui::{self as ui, Theme};
-use gpui::{AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled, px};
+use glint_ui::{self as ui, Theme, zpx};
+use gpui::{AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled};
 
 use glint_online::ai_usage;
 
@@ -22,7 +22,7 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
     };
     base.flex_col()
         .justify_center()
-        .gap(px(3.0))
+        .gap(zpx(3.0))
         .child(ui::text(t().common.today, 10.0, th.dim).font_weight(FontWeight::SEMIBOLD))
         .child(
             ui::text(money(cost.map(|c| c.today)), 15.0, th.fg).font_weight(FontWeight::EXTRA_BOLD),

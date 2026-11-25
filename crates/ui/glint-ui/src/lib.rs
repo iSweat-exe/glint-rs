@@ -16,6 +16,7 @@ mod photo;
 mod text;
 mod theme;
 mod tracked;
+mod zoom;
 
 pub use app_tile::{app_tile, drop_unseen_icons, icons_frame};
 pub use controls::*;
@@ -24,3 +25,4 @@ pub use photo::{Fit, Photo, drop_unseen_photos, photo};
 pub use text::*;
 pub use theme::Theme;
 pub use tracked::*;
+pub use zoom::{zoom, zoomed, zpx};

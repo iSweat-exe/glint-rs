@@ -6,7 +6,7 @@
 
 use gpui::{Div, FontWeight, Hsla, ParentElement, SharedString, Styled, div, px, relative};
 
-use crate::Theme;
+use crate::{Theme, zpx};
 
 pub const ICON_FONT: &str = "Segoe MDL2 Assets";
 
@@ -16,7 +16,7 @@ pub const FONT: &str = "Inter";
 pub fn icon(glyph: &'static str, size: f32, color: Hsla) -> Div {
     div()
         .font_family(ICON_FONT)
-        .text_size(px(size))
+        .text_size(zpx(size))
         .text_color(color)
         .child(glyph)
 }
@@ -25,7 +25,7 @@ pub fn icon(glyph: &'static str, size: f32, color: Hsla) -> Div {
 pub fn glyph(name: &str, size: f32, color: Hsla) -> gpui::Svg {
     gpui::svg()
         .path(SharedString::from(format!("icons/{name}.svg")))
-        .size(px(size))
+        .size(zpx(size))
         .flex_none()
         .text_color(color)
 }
@@ -33,12 +33,12 @@ pub fn glyph(name: &str, size: f32, color: Hsla) -> gpui::Svg {
 /// An icon of `assets/icons` in its own colours (gradient tiles, logos).
 pub fn picture(name: &str, size: f32) -> gpui::Img {
     gpui::img(SharedString::from(format!("icons/{name}.svg")))
-        .size(px(size))
+        .size(zpx(size))
         .flex_none()
 }
 
 pub fn text(s: impl Into<SharedString>, size: f32, color: Hsla) -> Div {
-    div().text_size(px(size)).text_color(color).child(s.into())
+    div().text_size(zpx(size)).text_color(color).child(s.into())
 }
 
 pub fn strong(s: impl Into<SharedString>, size: f32, color: Hsla) -> Div {

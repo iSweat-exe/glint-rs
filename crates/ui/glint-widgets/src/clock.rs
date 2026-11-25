@@ -10,15 +10,17 @@ use std::time::Duration;
 
 use gpui::{
     Context, FontWeight, IntoElement, ParentElement, Render, Role, SharedString, Styled, Task,
-    Window, div, prelude::*, px, relative, rgb,
+    Window, div, prelude::*, relative, rgb,
 };
 
 use glint_i18n::t;
 use glint_online::weather;
 use glint_platform::time::{local_now, until_next_minute};
-use glint_ui as ui;
+use glint_ui::{self as ui, zoom, zpx};
 
 pub struct Clock {
+    /// The bar's scale.
+    pub k: f32,
     _tick: Task<()>,
 }
 
@@ -33,12 +35,21 @@ impl Clock {
                 }
             }
         });
-        Self { _tick: tick }
+        Self {
+            k: 1.0,
+            _tick: tick,
+        }
     }
 }
 
 impl Render for Clock {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        zoom(self.k, today)
+    }
+}
+
+fn today() -> impl IntoElement + use<> {
+    {
         let (_, mo, d, wd, h, mi) = local_now();
         let c = &t().common;
         let weekday = c.weekdays_long[wd as usize].to_uppercase();
@@ -50,7 +61,7 @@ impl Render for Clock {
             .role(Role::Label)
             .aria_label(SharedString::from(format!("{weekday} {d} {month} {time}")))
             .size_full()
-            .px(px(16.0))
+            .px(zpx(16.0))
             .flex()
             .items_center()
             .child(
@@ -60,14 +71,14 @@ impl Render for Clock {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(px(10.0))
+                            .text_size(zpx(10.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgb(0xff4245))
                             .child(weekday),
                     )
                     .child(
                         div()
-                            .text_size(px(19.0))
+                            .text_size(zpx(19.0))
                             .font_weight(FontWeight::BOLD)
                             .line_height(relative(1.1))
                             .child(format!("{month} {d}")),
@@ -75,8 +86,8 @@ impl Render for Clock {
             )
             .child(
                 div()
-                    .mx(px(14.0))
-                    .w(px(1.0))
+                    .mx(zpx(14.0))
+                    .w(zpx(1.0))
                     .h(relative(0.66))
                     .bg(gpui::hsla(0.0, 0.0, 0.5, 0.35)),
             )
@@ -88,7 +99,7 @@ impl Render for Clock {
                     .items_end()
                     .child(
                         div()
-                            .text_size(px(17.0))
+                            .text_size(zpx(17.0))
                             .font_weight(FontWeight::BOLD)
                             .child(time),
                     )
@@ -97,8 +108,8 @@ impl Render for Clock {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap(px(4.0))
-                                .text_size(px(12.0))
+                                .gap(zpx(4.0))
+                                .text_size(zpx(12.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .opacity(0.65)
                                 .child(ui::picture(f.sky.icon(), 14.0))

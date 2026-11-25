@@ -11,15 +11,15 @@ mod now_playing;
 mod ring;
 mod session;
 
-use glint_ui::{Theme, paint};
-use gpui::{AnyElement, Entity, IntoElement, ParentElement, Styled, div, px};
+use glint_ui::{Theme, paint, zoomed, zpx};
+use gpui::{AnyElement, Entity, IntoElement, ParentElement, Styled, div};
 
 use crate::metrics::{ITEM_R, UNIT};
 use crate::{BarWidget, Clock};
 
 /// The tile under a widget: its fill and its hairline.
 pub fn surface(th: &Theme) -> impl IntoElement {
-    paint::continuous(ITEM_R, th.surface, Some(th.surface_stroke))
+    paint::continuous(zoomed(ITEM_R), th.surface, Some(th.surface_stroke))
 }
 
 /// A widget's face in the bar, over its tile.
@@ -27,8 +27,8 @@ pub fn surface(th: &Theme) -> impl IntoElement {
 pub fn widget(w: BarWidget, live: bool, th: &Theme, clock: &Entity<Clock>) -> AnyElement {
     let base = div()
         .relative()
-        .w(px(w.width()))
-        .h(px(UNIT))
+        .w(zpx(w.width()))
+        .h(zpx(UNIT))
         .flex()
         .items_center()
         .overflow_hidden()

@@ -19,7 +19,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PWSTR, w};
 
 use crate::installed::installed_name;
-use crate::pins::default_pins;
 use crate::{App, file_key};
 
 /// Processes with windows that are not apps a dock shows.
@@ -34,15 +33,19 @@ const IGNORED: &[&str] = &[
     "lockapp.exe",
 ];
 
+/// The apps with a window open, by exe (lowercase file name).
+pub type Running = HashMap<String, RunningApp>;
+
 /// An app with a window open.
-pub(crate) struct Running {
-    pub(crate) hwnd: HWND,
-    pub(crate) exe: String,
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunningApp {
+    hwnd: isize,
+    exe: String,
     /// The id of a packaged (Store) app.
     id: Option<String>,
 }
 
-impl Running {
+impl RunningApp {
     /// What the app is started by: a packaged app by its id, which outlives
     /// its updates (its exe's folder carries the version).
     pub(crate) fn path(&self) -> String {
@@ -54,10 +57,9 @@ impl Running {
 }
 
 /// Apps with a window open that are not pinned (`RunningApps.tsx`).
-pub fn running_unpinned() -> Vec<App> {
-    let pinned: Vec<String> = default_pins().into_iter().flat_map(|a| a.matches).collect();
-    let mut out: Vec<App> = running()
-        .into_iter()
+pub fn running_unpinned(running: &Running, pinned: &[String]) -> Vec<App> {
+    let mut out: Vec<App> = running
+        .iter()
         .filter(|(key, _)| !pinned.contains(key) && !IGNORED.contains(&key.as_str()))
         .map(|(key, r)| {
             let path = r.path();
@@ -67,7 +69,7 @@ pub fn running_unpinned() -> Vec<App> {
                     .next()
                     .map_or(String::new(), |c| c.to_uppercase().chain(chars).collect())
             });
-            let mut a = App::new(&name, path, vec![key]);
+            let mut a = App::new(&name, path, vec![key.clone()]);
             a.pinned = false;
             a.running = true;
             a
@@ -79,16 +81,19 @@ pub fn running_unpinned() -> Vec<App> {
     out
 }
 
-/// Exe file name -> app, for every window a taskbar would show.
-pub(crate) fn running() -> HashMap<String, Running> {
+/// What runs now, for every window a taskbar would show.
+pub fn running_now() -> Running {
     let mut out = HashMap::new();
     for hwnd in windows() {
         let Some(owner) = app_window(hwnd) else {
             continue;
         };
         if let Some((exe, id)) = process_of(owner) {
-            out.entry(file_key(&exe))
-                .or_insert(Running { hwnd, exe, id });
+            out.entry(file_key(&exe)).or_insert(RunningApp {
+                hwnd: hwnd.0 as isize,
+                exe,
+                id,
+            });
         }
     }
     out
@@ -167,18 +172,31 @@ fn process_of(hwnd: HWND) -> Option<(String, Option<String>)> {
     }
 }
 
+/// Every app window, front first, and its exe (lowercase file name).
+pub(crate) fn all_windows() -> Vec<(HWND, String)> {
+    windows()
+        .into_iter()
+        .filter_map(|h| Some((h, window_key(h)?)))
+        .collect()
+}
+
+/// The exe (lowercase file name) of the app a window belongs to.
+pub(crate) fn window_key(hwnd: HWND) -> Option<String> {
+    let (exe, _) = process_of(app_window(hwnd)?)?;
+    Some(file_key(&exe))
+}
+
 pub(crate) fn window_of(app: &App) -> Option<HWND> {
-    windows().into_iter().find(|hwnd| {
-        app_window(*hwnd)
-            .and_then(process_of)
-            .is_some_and(|(exe, _)| app.matches.contains(&file_key(&exe)))
-    })
+    all_windows()
+        .into_iter()
+        .find(|(_, key)| app.matches.contains(key))
+        .map(|w| w.0)
 }
 
 /// The window of the app started by `path`, if one is open.
 pub(crate) fn window_of_path(path: &str) -> Option<HWND> {
-    running()
+    running_now()
         .into_values()
         .find(|r| r.exe.eq_ignore_ascii_case(path) || r.path().eq_ignore_ascii_case(path))
-        .map(|r| r.hwnd)
+        .map(|r| HWND(r.hwnd as *mut _))
 }

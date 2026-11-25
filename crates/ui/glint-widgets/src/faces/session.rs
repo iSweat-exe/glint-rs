@@ -5,8 +5,8 @@
 //! Claude usage (large): the 5-hour session.
 
 use glint_i18n::duration;
-use glint_ui::{self as ui, Theme};
-use gpui::{AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled, div, px, relative};
+use glint_ui::{self as ui, Theme, zpx};
+use gpui::{AnyElement, Div, FontWeight, IntoElement, ParentElement, Styled, div, relative};
 
 use crate::CLAUDE_APP;
 use crate::metrics::APP_ICON;
@@ -42,12 +42,12 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
     } else {
         th.green
     };
-    base.pl(px(9.0))
-        .pr(px(13.0))
-        .gap(px(12.0))
+    base.pl(zpx(9.0))
+        .pr(zpx(13.0))
+        .gap(zpx(12.0))
         .child(
             div()
-                .rounded(px(12.0))
+                .rounded(zpx(12.0))
                 .overflow_hidden()
                 .child(ui::app_tile(CLAUDE_APP, "Claude", APP_ICON)),
         )
@@ -57,7 +57,7 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(3.0))
+                .gap(zpx(3.0))
                 .child(
                     div()
                         .flex()
@@ -78,11 +78,11 @@ pub(super) fn face(base: Div, th: &Theme) -> AnyElement {
                     .font_weight(FontWeight(750.0)),
                 )
                 .child(
-                    div().h(px(6.0)).rounded(px(3.0)).bg(th.strong).child(
+                    div().h(zpx(6.0)).rounded(zpx(3.0)).bg(th.strong).child(
                         div()
                             .h_full()
                             .w(relative(frac.clamp(0.0, 1.0)))
-                            .rounded(px(3.0))
+                            .rounded(zpx(3.0))
                             .bg(bar),
                     ),
                 ),

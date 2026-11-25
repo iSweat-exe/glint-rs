@@ -1563,8 +1563,10 @@ dependencies = [
 name = "glint-apps"
 version = "0.1.0"
 dependencies = [
+ "glint-core",
  "image",
  "log",
+ "parking_lot",
  "windows 0.62.2",
 ]
 

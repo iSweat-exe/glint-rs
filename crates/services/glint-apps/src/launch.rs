@@ -11,33 +11,34 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    IsIconic, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
 };
 use windows::core::PCWSTR;
 
 use crate::running::window_of;
 use crate::{App, START, wide};
 
-/// Click on an app: Start opens Start; a running app comes to the front;
-/// otherwise it starts. On a thread of its own: `ShellExecuteW` may pump
-/// messages, which would draw the dock in the middle of a GPUI update.
-pub fn activate(app: &App) {
+/// Click on an app: Start opens Start; an app in front (its window `front`)
+/// is minimized; a running one comes to the front; otherwise it starts. On a
+/// thread of its own: `ShellExecuteW` may pump messages, which would draw the
+/// dock in the middle of a GPUI update.
+pub fn activate(app: &App, front: Option<isize>) {
     let app = app.clone();
     std::thread::spawn(move || {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         }
-        activate_now(&app);
+        activate_now(&app, front);
     });
 }
 
 /// `activate`, by an exe's path (a tray icon's app): its window comes to the
 /// front, or it is started again, which makes it show one.
 pub fn activate_path(path: &str) {
-    activate(&App::new("", path.to_string(), vec![]));
+    activate(&App::new("", path.to_string(), vec![]), None);
 }
 
-fn activate_now(app: &App) {
+fn activate_now(app: &App, front: Option<isize>) {
     unsafe {
         if app.path == START {
             let key = |flags| INPUT {
@@ -57,6 +58,10 @@ fn activate_now(app: &App) {
             return;
         }
         if let Some(hwnd) = window_of(app) {
+            if front == Some(hwnd.0 as isize) && !IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                return;
+            }
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }

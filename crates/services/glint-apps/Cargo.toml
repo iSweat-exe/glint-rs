@@ -19,8 +19,11 @@ doctest = false
 workspace = true
 
 [dependencies]
+glint-core.workspace = true
+
 image.workspace = true
 log.workspace = true
+parking_lot.workspace = true
 
 [dependencies.windows]
 workspace = true

@@ -2,13 +2,13 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The apps pinned in the dock.
+//! The apps pinned in the dock at first.
 
-use crate::running::running;
+use crate::running::Running;
 use crate::{App, START};
 
 /// First-run pins: Start and common apps that exist on this PC (`default_pins`).
-pub(crate) fn default_pins() -> Vec<App> {
+pub fn default_pins() -> Vec<App> {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
     let (local, pf, pf86, windir) = (
         env("LOCALAPPDATA"),
@@ -61,15 +61,10 @@ pub(crate) fn default_pins() -> Vec<App> {
     out
 }
 
-/// The apps pinned in the dock, in order, with the running ones marked.
-/// TODO(port): the pins the user arranged (layout model), not the first-run ones.
-pub fn pinned() -> Vec<App> {
-    let running = running();
-    default_pins()
-        .into_iter()
-        .map(|mut a| {
-            a.running = a.matches.iter().any(|m| running.contains_key(m));
-            a
-        })
-        .collect()
+/// The apps, those with a window open marked.
+pub fn marked(mut apps: Vec<App>, running: &Running) -> Vec<App> {
+    for a in &mut apps {
+        a.running = a.matches.iter().any(|m| running.contains_key(m));
+    }
+    apps
 }

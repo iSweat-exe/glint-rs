@@ -8,11 +8,7 @@
 
 pub const UNIT: f32 = 64.0;
 pub const GAP: f32 = 8.0;
-pub const PAD: f32 = 8.0;
-pub const APP_SLOT: f32 = 52.0;
 pub const APP_ICON: f32 = 46.0;
-pub const HEIGHT: f32 = 80.0;
-pub const RADIUS: f32 = 26.0;
 /// A widget's tile (`--r-item`).
 pub const ITEM_R: f32 = 18.0;
 
@@ -20,4 +16,40 @@ pub const ITEM_R: f32 = 18.0;
 pub fn width(units: u32) -> f32 {
     let n = units as f32;
     n * UNIT + (n - 1.0) * GAP
+}
+
+/// The bar's metrics at a size (Settings › Dock): `normal` as above; `small`
+/// at 75 %; `full` from edge to edge, against the screen's, square.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Metrics {
+    /// What everything in the bar is multiplied by.
+    pub k: f32,
+    pub full: bool,
+    pub unit: f32,
+    pub gap: f32,
+    pub pad: f32,
+    pub app_slot: f32,
+    pub app_icon: f32,
+    pub height: f32,
+    pub radius: f32,
+    /// Between the bar and the screen's edge.
+    pub margin: f32,
+}
+
+impl Metrics {
+    pub fn new(small: bool, full: bool) -> Self {
+        let k = if small { 0.75 } else { 1.0 };
+        Self {
+            k,
+            full,
+            unit: UNIT * k,
+            gap: GAP * k,
+            pad: 8.0 * k,
+            app_slot: 52.0 * k,
+            app_icon: APP_ICON * k,
+            height: 80.0 * k,
+            radius: if full { 0.0 } else { 26.0 * k },
+            margin: if full { 0.0 } else { 8.0 },
+        }
+    }
 }

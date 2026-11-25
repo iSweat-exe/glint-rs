@@ -13,26 +13,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::PCWSTR;
 
-use crate::pins::default_pins;
 use crate::{App, file_key, wide};
 
 pub(crate) static INSTALLED: OnceLock<Vec<App>> = OnceLock::new();
 
 /// Everything in Start > All apps, by name (empty until `prepare_installed` did).
-pub fn installed_apps() -> Vec<App> {
-    let pins: Vec<String> = default_pins().into_iter().flat_map(|a| a.matches).collect();
-    INSTALLED
-        .get()
-        .map(|v| {
-            v.iter()
-                .cloned()
-                .map(|mut a| {
-                    a.pinned = a.matches.iter().any(|m| pins.contains(m));
-                    a
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+pub fn installed_apps() -> &'static [App] {
+    INSTALLED.get().map_or(&[], Vec::as_slice)
 }
 
 /// The name Start gives to the app started by `path`, once listed.

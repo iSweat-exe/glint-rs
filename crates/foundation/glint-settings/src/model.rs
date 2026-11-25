@@ -329,7 +329,165 @@ impl Default for DockSettings {
     }
 }
 
+/// The first-run bar.
+pub const DEFAULT_SLOTS: [&str; 10] = [
+    "wallpaper",
+    "apps",
+    "separator",
+    "claude-usage",
+    "claude-cost",
+    "screen-time",
+    "today",
+    "audio-output",
+    "now-playing",
+    "tray",
+];
+
+pub const SEPARATOR: &str = "separator";
+const APPS: &str = "apps";
+
 impl DockSettings {
+    /// What the bar holds, left to right. The apps are always there.
+    pub fn bar_slots(&self) -> Vec<String> {
+        let mut slots = self
+            .slots
+            .clone()
+            .unwrap_or_else(|| DEFAULT_SLOTS.map(String::from).to_vec());
+        if !slots.iter().any(|s| s == APPS) {
+            slots.insert(0, APPS.into());
+        }
+        slots
+    }
+
+    pub fn has_slot(&self, id: &str) -> bool {
+        self.bar_slots().iter().any(|s| s == id)
+    }
+
+    /// Adds a slot: at `at`, else before the tray at the end. Only separators
+    /// may be there twice.
+    pub fn add_slot(&mut self, id: &str, at: Option<usize>) {
+        if id != SEPARATOR && self.has_slot(id) {
+            return;
+        }
+        let mut slots = self.bar_slots();
+        let end = match slots.last() {
+            Some(last) if last == "tray" => slots.len() - 1,
+            _ => slots.len(),
+        };
+        slots.insert(at.unwrap_or(end).min(slots.len()), id.into());
+        self.slots = Some(slots);
+    }
+
+    pub fn remove_slot(&mut self, at: usize) {
+        let mut slots = self.bar_slots();
+        if slots.get(at).is_some_and(|s| s != APPS) {
+            slots.remove(at);
+            self.slots = Some(slots);
+        }
+    }
+
+    /// The apps kept in the dock, in folders or not.
+    pub fn pinned_apps(&self) -> impl Iterator<Item = &PinnedApp> {
+        self.pins.iter().flatten().flat_map(Pin::apps)
+    }
+
+    pub fn is_pinned(&self, path: &str) -> bool {
+        self.pinned_apps()
+            .any(|a| a.path.eq_ignore_ascii_case(path))
+    }
+
+    /// Keeps an app in the dock: at `at`, else last.
+    pub fn pin(&mut self, app: PinnedApp, at: Option<usize>) {
+        if self.is_pinned(&app.path) {
+            return;
+        }
+        let pins = self.pins.get_or_insert_default();
+        let at = at.unwrap_or(pins.len()).min(pins.len());
+        pins.insert(at, Pin::App(app));
+    }
+
+    /// Takes a pin out of the dock; a folder's apps stay, where it was.
+    pub fn unpin(&mut self, id: &str) {
+        let Some(pins) = &mut self.pins else { return };
+        let Some(at) = pins.iter().position(|p| p.id() == id) else {
+            return;
+        };
+        if let Pin::Folder(f) = pins.remove(at) {
+            for (i, a) in f.apps.into_iter().enumerate() {
+                pins.insert(at + i, Pin::App(a));
+            }
+        }
+    }
+
+    /// Adds an empty folder, last.
+    pub fn add_folder(&mut self, name: &str) {
+        let pins = self.pins.get_or_insert_default();
+        let id = (1..)
+            .map(|n| format!("folder:{n}"))
+            .find(|id| pins.iter().all(|p| p.id() != id))
+            .unwrap_or_default();
+        pins.push(Pin::Folder(Folder {
+            id,
+            name: name.into(),
+            apps: Vec::new(),
+        }));
+    }
+
+    pub fn folder(&self, id: &str) -> Option<&Folder> {
+        self.pins.iter().flatten().find_map(|p| match p {
+            Pin::Folder(f) if f.id == id => Some(f),
+            _ => None,
+        })
+    }
+
+    pub fn rename_folder(&mut self, id: &str, name: &str) {
+        if let Some(f) = self.folder_mut(id) {
+            f.name = name.into();
+        }
+    }
+
+    fn folder_mut(&mut self, id: &str) -> Option<&mut Folder> {
+        self.pins.iter_mut().flatten().find_map(|p| match p {
+            Pin::Folder(f) if f.id == id => Some(f),
+            _ => None,
+        })
+    }
+
+    /// Moves a pinned app into a folder.
+    pub fn move_into_folder(&mut self, path: &str, folder: &str) {
+        if self.folder(folder).is_none() {
+            return;
+        }
+        let Some(pins) = &mut self.pins else { return };
+        let Some(at) = pins
+            .iter()
+            .position(|p| matches!(p, Pin::App(a) if a.path == path))
+        else {
+            return;
+        };
+        if let Pin::App(a) = pins.remove(at)
+            && let Some(f) = self.folder_mut(folder)
+        {
+            f.apps.push(a);
+        }
+    }
+
+    /// Takes an app out of a folder, next to it.
+    pub fn take_from_folder(&mut self, path: &str, folder: &str) {
+        let Some(f) = self.folder_mut(folder) else {
+            return;
+        };
+        let Some(i) = f.apps.iter().position(|a| a.path == path) else {
+            return;
+        };
+        let app = f.apps.remove(i);
+        if let Some(pins) = &mut self.pins
+            && let Some(at) = pins.iter().position(|p| p.id() == folder)
+        {
+            pins.insert(at + 1, Pin::App(app));
+        }
+    }
+
     /// The user agreed to Glint reading Claude Code's sign-in.
     pub fn claude_consented(&self) -> bool {
         self.claude_consent >= CLAUDE_CONSENT_VERSION
@@ -358,3 +516,72 @@ impl DockSettings {
 }
 
 pub const CLAUDE_CONSENT_VERSION: u32 = 1;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(path: &str) -> PinnedApp {
+        PinnedApp {
+            name: path.into(),
+            path: path.into(),
+            matches: Vec::new(),
+        }
+    }
+
+    fn ids(s: &DockSettings) -> Vec<&str> {
+        s.pins.iter().flatten().map(Pin::id).collect()
+    }
+
+    #[test]
+    fn slots_are_added_once_before_the_tray() {
+        let mut s = DockSettings {
+            slots: Some(vec!["apps".into(), "tray".into()]),
+            ..DockSettings::default()
+        };
+        s.add_slot("today", None);
+        s.add_slot("today", None);
+        s.add_slot(SEPARATOR, Some(0));
+        s.add_slot(SEPARATOR, None);
+        assert_eq!(
+            s.bar_slots(),
+            ["separator", "apps", "today", "separator", "tray"]
+        );
+        s.remove_slot(1);
+        assert!(s.has_slot("apps"), "the apps stay");
+        s.remove_slot(0);
+        assert_eq!(s.bar_slots()[0], "apps");
+    }
+
+    #[test]
+    fn apps_go_in_and_out_of_folders() {
+        let mut s = DockSettings::default();
+        for p in ["a", "b", "c"] {
+            s.pin(app(p), None);
+        }
+        s.pin(app("A"), None);
+        s.add_folder("Work");
+        assert_eq!(ids(&s), ["a", "b", "c", "folder:1"]);
+        s.move_into_folder("b", "folder:1");
+        s.move_into_folder("a", "folder:1");
+        assert_eq!(ids(&s), ["c", "folder:1"]);
+        assert!(s.is_pinned("b"));
+        s.take_from_folder("b", "folder:1");
+        assert_eq!(ids(&s), ["c", "folder:1", "b"]);
+        s.rename_folder("folder:1", "Play");
+        assert_eq!(s.folder("folder:1").unwrap().name, "Play");
+        s.unpin("folder:1");
+        assert_eq!(ids(&s), ["c", "a", "b"], "a folder leaves its apps");
+        s.unpin("c");
+        assert_eq!(ids(&s), ["a", "b"]);
+    }
+
+    #[test]
+    fn pins_survive_the_file() {
+        let mut s = DockSettings::default();
+        s.pin(app("a"), None);
+        s.add_folder("F");
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<DockSettings>(&json).unwrap(), s);
+    }
+}

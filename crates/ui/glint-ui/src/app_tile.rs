@@ -17,12 +17,18 @@ use gpui::{
 };
 
 use crate::theme::WHITE;
-use crate::{picture, strong};
+use crate::{picture, strong, zoom, zoomed};
 
 /// An app's icon (AppIcon.tsx): the shell's icon once extracted, Windows'
 /// logo for Start (34/46 of the lens), else the grey letter tile (40/46,
 /// radius 22.5 %).
 pub fn app_tile(path: &str, name: &str, side: f32) -> gpui::AnyElement {
+    let side = zoomed(side);
+    // What is inside is sized from the side, already scaled.
+    zoom(1.0, || app_tile_at(path, name, side))
+}
+
+fn app_tile_at(path: &str, name: &str, side: f32) -> gpui::AnyElement {
     if path == glint_apps::START {
         return div()
             .size(px(side))
