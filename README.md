@@ -43,6 +43,7 @@ cargo xtask layers         # dependencies between layers
 | | |
 | --- | --- |
 | `GLINT_DOCK_PEEK=0` | the dock stays up |
+| `GLINT_SECOND=1` | runs next to another Glint (without the tray listener) |
 | `GLINT_DOCK_EDIT=1` | the edit mode at launch |
 | `GLINT_DOCK_POINTER=<x>` | a cursor at that x over the bar, for the magnification |
 | `GLINT_DOCK_OPEN=…` | a menu open at launch: `settings`, `settings/dock`, `settings/general`, `gallery`, `launcher`, `tray`, `menu`, `panel:<kind>` (calendar, screen-time, media, clock, weather, system, osu, ai, wallpaper, audio, clipboard, home, posthog) |
@@ -50,11 +51,25 @@ cargo xtask layers         # dependencies between layers
 | `GLINT_GLASS_GPU=0` | frames through the CPU instead of shared GPU textures |
 | `GLINT_GLASS_FPS=30` | capture rate cap (0 = every refresh; default 60) |
 | `GLINT_GLASS_DEBUG=1` | tints the pixels the glass draws magenta |
-| `RUST_LOG=debug` | more logs (console, debug builds) |
+| `RUST_LOG=debug` | more logs (`glint.log`, and the console in debug builds) |
 
 ## State
 
-The apps are real. The other services return sample data until they are
-ported from `OLD`: each has a `TODO(port)` naming the file to port. Not done
-either: saving the layout, drag and drop, reserving screen space, multiple
-screens, keyboard input in the menus.
+Real: the layout (saved), pins, folders, window previews, attention badges,
+bar size and position, hiding under windows, following the screen, reserving
+space, the launcher, the gallery, the 13 panels, Settings, export and import.
+Nothing shows sample data: what is not set up says how to set it up.
+
+Not ported: the other widgets of `OLD` (the gallery dims them), Philips Hue,
+updates and the installer, German, Spanish and Italian. `TODO(port)` names the
+file to port.
+
+Known: Open-Meteo's servers are refused by `Windows.Web.Http` on some PCs
+(`0x80072F8F`, seen when Windows checks certificate revocation), so the weather
+stays empty there.
+
+| Where | What |
+| --- | --- |
+| `%APPDATA%\Glint\settings.json` | the settings and the layout |
+| `%LOCALAPPDATA%\Glint\data` | logs, screen time, pinned clips (encrypted), wallpapers |
+| Credential Manager, `Glint/…` | keys, tokens, private calendar links |

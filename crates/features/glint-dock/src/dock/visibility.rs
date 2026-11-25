@@ -100,6 +100,7 @@ impl Dock {
             // A drag from the gallery goes out of it.
             let outside = win::mouse_button_down() && !on_shapes && !cx.has_active_drag();
             if outside || away {
+                log::debug!("dock: menu closed (outside {outside}, away {away})");
                 self.close_menus(cx);
             }
             self.last_over = now;

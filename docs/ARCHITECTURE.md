@@ -28,22 +28,22 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | Crate | Holds |
 | --- | --- |
 | **foundation** | |
-| `glint-core` | the product's identity, its folders on disk |
+| `glint-core` | the product's identity, its folders on disk, live data (`feed`) |
 | `glint-geometry` | Apple's continuous corners, motion curves (`Slide`, `Grow`, `Shape`) |
 | `glint-i18n` | languages and texts; a missing text does not compile |
-| `glint-settings` | the settings model and its file |
+| `glint-settings` | the settings and layout model, its file, export and import |
 | **platform** | |
-| `glint-platform` | monitors, windows, regions, input, time, the vblank clock |
+| `glint-platform` | monitors, windows, regions, input, time, the vblank clock, HTTP, secrets, registry, processes, pictures, dialogs |
 | `glint-glass` | the Clear Glass: capture, renderer, shaders, the glass window |
 | **services** | |
-| `glint-apps` | pinned, running and installed apps, icons, launching (ported) |
-| `glint-clipboard` | clipboard history |
-| `glint-desktop` | taskbar, tray, wallpaper, accent, start-up, system actions |
-| `glint-home` | Home Assistant, Philips Hue |
+| `glint-apps` | pinned, running and installed apps, icons, launching, previews, attention |
+| `glint-clipboard` | clipboard history, encrypted pins |
+| `glint-desktop` | taskbar, app bar, tray, wallpaper, accent, start-up |
+| `glint-home` | Home Assistant |
 | `glint-media` | volumes, playback |
 | `glint-online` | weather, calendars, accounts, AI usage |
 | `glint-system` | hardware, app usage, footprint, logs |
-| `glint-update` | updates of Glint |
+| `glint-update` | updates of Glint (to come) |
 | **ui** | |
 | `glint-assets` | fonts and icons, embedded |
 | `glint-ui` | theme, text, layouts, controls |
@@ -65,6 +65,11 @@ platform may use each other (`glint-i18n` reads Windows' language,
 - **Services know nothing of the interface.** They return plain data; the
   interface turns it into GPUI types (for example the icons, in
   `glint-ui/src/app_tile.rs`).
+- **Live data** is a `Feed`: views ask it while they render, it reads on its
+  own thread while something asks, and the dock draws again when
+  `feed::version` changes. Nothing is read while the dock is away.
+- **The layout is the settings.** The dock changes `DockSettings` (slots,
+  pins); what it shows follows.
 - **Views do not know the dock.** They get a `Ctx` and ask through `DockHost`.
 - **Dependencies** are declared once, in the root `Cargo.toml`. Permissive
   licenses only: `deny.toml`.
@@ -74,6 +79,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 
 - **A widget**: its entry in `glint-widgets/src/catalog.rs`, its face in
   `glint-widgets/src/faces/`, its variant in `bar_widget.rs`.
+- **A live value**: a `Feed` in the service, a `get` in the view's render.
 - **A panel**: its variant in `glint-host/src/panel_kind.rs` (title, size) and
   `menu_kind.rs`, its title in `glint-i18n`, its view in `glint-panels`.
 - **A service**: a module of the crate of its domain, or a new crate in
