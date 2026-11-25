@@ -64,10 +64,6 @@ Not ported: the other widgets of `OLD` (the gallery dims them), Philips Hue,
 updates and the installer, German, Spanish and Italian. `TODO(port)` names the
 file to port.
 
-Known: Open-Meteo's servers are refused by `Windows.Web.Http` on some PCs
-(`0x80072F8F`, seen when Windows checks certificate revocation), so the weather
-stays empty there.
-
 | Where | What |
 | --- | --- |
 | `%APPDATA%\Glint\settings.json` | the settings and the layout |

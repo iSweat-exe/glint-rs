@@ -132,6 +132,9 @@ impl Request {
             let _ = headers.TryAppendWithoutValidation(&HSTRING::from(k), &HSTRING::from(v));
         };
         set("User-Agent", AGENT);
+        // Not `deflate`: Windows fails on the zlib form some servers send
+        // (Open-Meteo), with an error (0x80072F8F) that reads as a TLS one.
+        set("Accept-Encoding", "gzip");
         for (k, v) in &self.headers {
             set(k, v);
         }
