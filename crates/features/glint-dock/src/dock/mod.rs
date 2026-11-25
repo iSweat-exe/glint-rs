@@ -81,6 +81,8 @@ const SETTLE: Duration = Duration::from_millis(80);
 const NEAR: i32 = 18;
 /// Pushing another screen's edge for this long calls the dock there.
 const SUMMON: Duration = Duration::from_millis(280);
+/// The window in front may still change for this long after a menu opened.
+const SETTLING: Duration = Duration::from_millis(700);
 /// Resting on an app for this long shows its windows.
 const PREVIEW_DWELL: Duration = Duration::from_millis(520);
 /// Time to cross from the icon to its previews.
@@ -167,6 +169,9 @@ pub struct Dock {
     /// The item of the bar the keyboard is on.
     at_key: Option<Item>,
     keyboard_lost: u32,
+    /// When the open menu opened, and whether the keyboard came to it.
+    menu_opened: Instant,
+    menu_fronted: bool,
     /// The folder shown.
     folder: String,
     /// The app the right-click menu is about.
@@ -254,8 +259,6 @@ impl Dock {
 
         let settings = cx.new(|_| Settings::load());
         cx.observe(&settings, |dock: &mut Dock, _, cx| {
-            dock.slide = Slide::still(dock.away());
-            dock.clock.update(cx, |c, _| c.k = dock.m.k);
             dock.apply_settings(cx);
             cx.notify();
         })
@@ -300,6 +303,8 @@ impl Dock {
             keyboard_from: 0,
             at_key: None,
             keyboard_lost: 0,
+            menu_opened: now,
+            menu_fronted: false,
             folder: String::new(),
             menu_app: None,
             previewed: Vec::new(),
@@ -335,11 +340,14 @@ impl Dock {
             applied: None,
             _poll: poll,
         };
+        // Rises into place.
+        dock.slide = Slide::still(dock.away());
+        glass::set_slide(dock.slide);
+        dock.clock.update(cx, |c, _| c.k = m.k);
         dock.apply_settings(cx);
         // Start's apps (their names), in the background.
         glint_apps::prepare_installed();
         glint_apps::watch_attention();
-        glint_desktop::tray::start();
         glint_system::screen_time::start();
         dock.place_glass(window);
         dock.update_region(window, Instant::now());

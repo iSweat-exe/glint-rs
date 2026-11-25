@@ -396,9 +396,31 @@ impl DockSettings {
             .any(|a| a.path.eq_ignore_ascii_case(path))
     }
 
+    /// This app is kept in the dock, under this path or another (an exe, its
+    /// Start shortcut): the same exes are the same app.
+    pub fn holds(&self, path: &str, matches: &[String]) -> bool {
+        self.pinned_apps().any(|a| {
+            a.path.eq_ignore_ascii_case(path) || a.matches.iter().any(|m| matches.contains(m))
+        })
+    }
+
+    /// Takes an app out of the dock, out of its folder if it is in one.
+    pub fn release(&mut self, path: &str, matches: &[String]) {
+        let is = |a: &PinnedApp| {
+            a.path.eq_ignore_ascii_case(path) || a.matches.iter().any(|m| matches.contains(m))
+        };
+        let Some(pins) = &mut self.pins else { return };
+        pins.retain(|p| !matches!(p, Pin::App(a) if is(a)));
+        for p in pins {
+            if let Pin::Folder(f) = p {
+                f.apps.retain(|a| !is(a));
+            }
+        }
+    }
+
     /// Keeps an app in the dock: at `at`, else last.
     pub fn pin(&mut self, app: PinnedApp, at: Option<usize>) {
-        if self.is_pinned(&app.path) {
+        if self.holds(&app.path, &app.matches) {
             return;
         }
         let pins = self.pins.get_or_insert_default();
@@ -574,6 +596,23 @@ mod tests {
         assert_eq!(ids(&s), ["c", "a", "b"], "a folder leaves its apps");
         s.unpin("c");
         assert_eq!(ids(&s), ["a", "b"]);
+    }
+
+    #[test]
+    fn an_app_is_the_same_by_its_exe() {
+        let mut s = DockSettings::default();
+        let exe = |path: &str| PinnedApp {
+            matches: vec!["brave.exe".into()],
+            ..app(path)
+        };
+        s.pin(exe(r"C:rave.exe"), None);
+        s.pin(exe(r"shell:AppsFolder\Brave"), None);
+        assert_eq!(ids(&s).len(), 1);
+        s.add_folder("F");
+        s.move_into_folder(r"C:rave.exe", "folder:1");
+        s.release(r"shell:AppsFolder\Brave", &["brave.exe".into()]);
+        assert_eq!(s.pinned_apps().count(), 0);
+        assert_eq!(ids(&s), ["folder:1"]);
     }
 
     #[test]

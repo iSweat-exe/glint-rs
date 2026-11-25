@@ -88,7 +88,15 @@ impl Dock {
         // Menus: a click elsewhere, or another app in front, closes them.
         if self.open_menu().is_some() {
             let front = win::foreground();
-            let away = front != self.front && front != self.ui.0 as isize;
+            let ours = front == self.ui.0 as isize;
+            self.menu_fronted |= ours;
+            // Once the keyboard came, when it leaves; before, when another
+            // window comes to the front (those that were about to may).
+            let away = if self.menu_fronted {
+                !ours
+            } else {
+                front != self.front && now - self.menu_opened > SETTLING
+            };
             // A drag from the gallery goes out of it.
             let outside = win::mouse_button_down() && !on_shapes && !cx.has_active_drag();
             if outside || away {

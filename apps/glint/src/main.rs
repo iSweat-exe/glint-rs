@@ -12,6 +12,16 @@
 fn main() {
     glint_system::stats::mark_boot();
     glint_system::diagnostics::init();
+    // Two docks would fight over the taskbar, the tray and the hotkeys.
+    // GLINT_SECOND=1: this one knows (development).
+    let first = glint_platform::process::only_instance();
+    if !first && std::env::var("GLINT_SECOND").is_err() {
+        log::warn!("another Glint is running: this one ends");
+        return;
+    }
+    if first {
+        glint_desktop::tray::start();
+    }
     gpui_platform::application()
         .with_assets(glint_assets::Assets)
         .run(|cx| {

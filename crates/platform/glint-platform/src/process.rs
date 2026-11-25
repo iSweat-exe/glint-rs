@@ -24,6 +24,17 @@ use windows::core::{PCWSTR, PWSTR, w};
 
 use crate::text::{from_wide, pcwstr, wide};
 
+/// No other Glint of this session runs; held until the process ends.
+pub fn only_instance() -> bool {
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::CreateMutexW;
+    unsafe {
+        // Never closed: it goes with the process.
+        let mutex = CreateMutexW(None, false, w!(r"Local\GlintNativeDock"));
+        mutex.is_err() || GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
 /// The process of a window (0: none).
 pub fn of_window(window: HWND) -> u32 {
     let mut pid = 0u32;

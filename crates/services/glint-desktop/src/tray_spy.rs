@@ -28,11 +28,11 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows,
-    FindWindowExW, GetCursorPos, GetMessageW, GetWindowThreadProcessId, HWND_TOPMOST, IsWindow,
-    MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SendMessageW, SendNotifyMessageW, SetTimer, SetWindowPos, TranslateMessage,
-    WM_CONTEXTMENU, WM_COPYDATA, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_USER, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
+    GetCursorPos, GetMessageW, GetWindowThreadProcessId, HWND_TOPMOST, IsWindow, MSG, PostMessageW,
+    RegisterClassW, RegisterWindowMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW,
+    SendNotifyMessageW, SetTimer, SetWindowPos, TranslateMessage, WM_CONTEXTMENU, WM_COPYDATA,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_USER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_OVERLAPPED,
 };
 use windows::core::{BOOL, GUID, w};
 
@@ -116,21 +116,10 @@ struct Icon {
 static ICONS: Mutex<Vec<Icon>> = Mutex::new(Vec::new());
 static SPY: OnceLock<isize> = OnceLock::new();
 
-/// The taskbar's `Shell_TrayWnd`, not ours.
+/// Explorer's taskbar. Never another listener: two of them would forward to
+/// each other without end.
 fn real_tray() -> Option<HWND> {
-    let own = unsafe { GetCurrentProcessId() };
-    let mut prev: Option<HWND> = None;
-    unsafe {
-        while let Ok(h) = FindWindowExW(None, prev, w!("Shell_TrayWnd"), None) {
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(h, Some(&mut pid));
-            if pid != own {
-                return Some(h);
-            }
-            prev = Some(h);
-        }
-    }
-    None
+    glint_platform::taskbar::explorer_tray()
 }
 
 /// Starts listening (once). Icons show up as the apps answer `TaskbarCreated`.

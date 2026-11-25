@@ -57,7 +57,7 @@ impl PanelKind {
             PanelKind::System => (380.0, 560.0),
             PanelKind::Osu => (360.0, 420.0),
             PanelKind::Ai => (700.0, 661.0),
-            PanelKind::Wallpaper => (380.0, 370.0),
+            PanelKind::Wallpaper => (380.0, 400.0),
             PanelKind::Audio => (380.0, 346.0),
             PanelKind::Clipboard => (360.0, 420.0),
             PanelKind::Home => (360.0, 450.0),

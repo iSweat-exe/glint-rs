@@ -102,23 +102,17 @@ pub(crate) const FR: Strings = Strings {
             ("Classique", "Des apps, rien d'autre."),
             (
                 "Essentiel",
-                "L'heure, la météo et la batterie autour de vos apps.",
+                "L'heure, la météo et le volume autour de vos apps.",
             ),
-            (
-                "Concentration",
-                "Votre prochain événement, un minuteur de concentration et l'avancée de la journée.",
-            ),
-            (
-                "Développeur",
-                "Activité GitHub, limites IA, processeur et mémoire.",
-            ),
+            ("Concentration", "L'heure, et le temps passé dans les apps."),
+            ("Développeur", "Limites et coût de l'IA."),
             (
                 "Musique",
-                "Ce qui est en cours de lecture, avec l'heure et la météo.",
+                "Ce qui est en cours de lecture, avec l'heure et le volume.",
             ),
             (
-                "Moniteur système",
-                "Processeur, mémoire, température, réseau et stockage.",
+                "Bureau",
+                "Le fond d'écran, le temps passé dans les apps et le volume.",
             ),
         ],
         size_position: "Taille et position",

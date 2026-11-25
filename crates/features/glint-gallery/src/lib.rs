@@ -555,7 +555,7 @@ impl Gallery {
                         .filter(|a| matches(query, &a.name))
                         .enumerate()
                         .map(|(i, a)| {
-                            let pinned = self.ctx.settings.read(cx).v.is_pinned(&a.path);
+                            let pinned = self.ctx.settings.read(cx).v.holds(&a.path, &a.matches);
                             let app = PinnedApp {
                                 name: a.name.clone(),
                                 path: a.path.clone(),
@@ -591,13 +591,13 @@ impl Gallery {
                                         .truncate(),
                                 )
                                 .child(if pinned {
-                                    let path = app.path.clone();
+                                    let (path, exes) = (app.path.clone(), app.matches.clone());
                                     ui::button(
                                         ("gallery-in-dock", i),
                                         g.in_dock,
                                         Btn::Secondary,
                                         th,
-                                        change(&settings, move |d| d.unpin(&path)),
+                                        change(&settings, move |d| d.release(&path, &exes)),
                                     )
                                 } else {
                                     ui::button(

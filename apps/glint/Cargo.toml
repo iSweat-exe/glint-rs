@@ -17,7 +17,9 @@ workspace = true
 
 [dependencies]
 glint-assets.workspace = true
+glint-desktop.workspace = true
 glint-dock.workspace = true
+glint-platform.workspace = true
 glint-system.workspace = true
 
 gpui_platform.workspace = true

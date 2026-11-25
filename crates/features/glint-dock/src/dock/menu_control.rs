@@ -128,9 +128,12 @@ impl Dock {
         for m in &mut self.menus {
             m.close(now);
         }
-        self.thumbs.clear();
+        self.thumbs.close();
+        self.thumbs = Thumbs::default();
         if !again {
             self.show_windows(window);
+            self.menu_opened = now;
+            self.menu_fronted = false;
             if !self.has_keyboard {
                 self.front = win::foreground();
             }
@@ -168,7 +171,7 @@ impl Dock {
         for m in &mut self.menus {
             m.close(now);
         }
-        self.thumbs.clear();
+        self.thumbs.close();
         self.give_keyboard_back(cx);
         cx.notify();
     }

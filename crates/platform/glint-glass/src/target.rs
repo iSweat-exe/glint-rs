@@ -52,14 +52,17 @@ pub(crate) fn capture_rect(
     let k = dpr as f64;
     let m = (MARGIN * k).round() as i32;
     let px = |v: f32| (v as f64 * k).round() as i32;
-    let bottom = if slides {
+    let top = t.client.top + px(top);
+    // What slides goes out by the edge it is the closest to.
+    let up = slides && top - t.client.top < t.client.bottom - t.client.top - px(b);
+    let bottom = if slides && !up {
         t.client.bottom
     } else {
         t.client.top + px(b)
     };
     RECT {
         left: (t.client.left + px(l) - m).max(t.monitor.left),
-        top: (t.client.top + px(top) - m).max(t.monitor.top),
+        top: (if up { t.client.top } else { top } - m).max(t.monitor.top),
         right: (t.client.left + px(r) + m).min(t.monitor.right),
         bottom: (bottom + m).min(t.monitor.bottom),
     }

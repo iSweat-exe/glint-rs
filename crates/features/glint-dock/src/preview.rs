@@ -47,12 +47,21 @@ pub fn size(windows: &[AppWindow]) -> (f32, f32) {
 
 /// What DWM draws, kept while the panel is open.
 #[derive(Clone, Default)]
-pub struct Thumbs(Rc<RefCell<HashMap<isize, Preview>>>);
+pub struct Thumbs(Rc<RefCell<Drawn>>);
+
+#[derive(Default)]
+struct Drawn {
+    windows: HashMap<isize, Preview>,
+    /// The panel is closing: it is still drawn, its windows must not be.
+    closed: bool,
+}
 
 impl Thumbs {
-    /// Takes the windows off the screen.
-    pub fn clear(&self) {
-        self.0.borrow_mut().clear();
+    /// Takes the windows off the screen, for good.
+    pub fn close(&self) {
+        let mut d = self.0.borrow_mut();
+        d.windows.clear();
+        d.closed = true;
     }
 }
 
@@ -82,7 +91,11 @@ impl Previews {
             move |b: Bounds<Pixels>, _, window, _| {
                 let k = window.scale_factor();
                 let at = |p: Pixels| (f32::from(p) * k).round() as i32;
-                let mut all = thumbs.0.borrow_mut();
+                let mut drawn = thumbs.0.borrow_mut();
+                if drawn.closed {
+                    return;
+                }
+                let all = &mut drawn.windows;
                 if let std::collections::hash_map::Entry::Vacant(e) = all.entry(id)
                     && let Some(p) = Preview::new(ui, id)
                 {
@@ -146,7 +159,7 @@ impl Render for Previews {
                                         cx.stop_propagation();
                                         glint_apps::close_window(id);
                                         p.windows.retain(|w| w.id != id);
-                                        p.thumbs.0.borrow_mut().remove(&id);
+                                        p.thumbs.0.borrow_mut().windows.remove(&id);
                                         if p.windows.is_empty() {
                                             p.ctx.close_menus(cx);
                                         }

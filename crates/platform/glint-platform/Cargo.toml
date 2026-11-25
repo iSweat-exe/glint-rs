@@ -32,6 +32,7 @@ features = [
     "Web_Http",
     "Web_Http_Filters",
     "Web_Http_Headers",
+    "Win32_Security",
     "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",

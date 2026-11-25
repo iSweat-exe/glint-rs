@@ -73,7 +73,7 @@ impl Launcher {
         // Those of the dock first: ties keep this order.
         let (mut list, others): (Vec<&App>, Vec<&App>) = apps::installed_apps()
             .iter()
-            .partition(|a| settings.is_pinned(&a.path));
+            .partition(|a| settings.holds(&a.path, &a.matches));
         list.extend(others);
         let app = |a: &&App| Found {
             name: a.name.clone(),
@@ -213,6 +213,13 @@ impl Render for Launcher {
         }
         let found = self.found(cx);
         let typed = !self.field.read(cx).text().trim().is_empty();
+        let in_dock = match found.first().map(|f| &f.what) {
+            Some(What::App(a)) => {
+                let settings = &self.ctx.settings.read(cx).v;
+                !typed && settings.holds(&a.path, &a.matches)
+            }
+            _ => false,
+        };
         let rows: Vec<_> = found
             .iter()
             .enumerate()
@@ -250,7 +257,7 @@ impl Render for Launcher {
                     .border_color(th.separator)
                     .flex()
                     .flex_col()
-                    .when(!typed, |d| {
+                    .when(in_dock, |d| {
                         d.child(
                             div().pt(px(4.0)).px(px(12.0)).pb(px(6.0)).child(
                                 ui::text(t().launch.in_dock, 10.0, th.dim)

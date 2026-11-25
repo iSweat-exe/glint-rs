@@ -51,6 +51,12 @@ fn appbar(tray: HWND, state: u32) -> APPBARDATA {
 
 /// Explorer's windows of a class. Other apps have some too (a tray listener
 /// is a `Shell_TrayWnd`).
+/// Explorer's own taskbar: other programs have windows of its class (Glint's
+/// tray listener, another dock's).
+pub fn explorer_tray() -> Option<HWND> {
+    explorer_windows(w!("Shell_TrayWnd")).first().copied()
+}
+
 fn explorer_windows(class: PCWSTR) -> Vec<HWND> {
     let process = |w| {
         let mut pid = 0;
