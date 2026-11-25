@@ -12,6 +12,7 @@ pub mod http;
 mod input;
 pub mod locale;
 mod monitor;
+pub mod picture;
 pub mod process;
 mod region;
 pub mod registry;

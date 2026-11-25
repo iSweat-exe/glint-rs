@@ -3,13 +3,23 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The dock as the desktop's shell: hiding the Windows taskbar, reserving
-//! space (app bar), following the active screen.
-//! TODO(port): OLD/src-tauri/src/shell/ (`shell_set_reserve`,
-//! `shell_set_follow`, `shell_info`). Applied when the
-//! setting changes (glint-dock's `apply_settings`).
+//! space as an official app bar (OLD/src-tauri/src/shell/appbar.rs).
 
-use glint_core::mock;
-use glint_platform::taskbar;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{Once, mpsc};
+
+use glint_platform::{RECT, hwnd, taskbar};
+use parking_lot::Mutex;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Shell::{
+    ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA, SHAppBarMessage,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
+    RegisterClassW, RegisterWindowMessageW, TranslateMessage, WM_APP, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WS_POPUP,
+};
+use windows::core::w;
 
 /// Hides Windows' taskbar (and keeps it hidden), or puts it back.
 pub fn set_hide_taskbar(on: bool) {
@@ -18,15 +28,216 @@ pub fn set_hide_taskbar(on: bool) {
     }
 }
 
-/// Puts the taskbar back: Glint is ending.
-pub fn restore_taskbar() {
+/// Puts the desktop back as it was: Glint is ending.
+pub fn restore() {
+    reserve(None);
     taskbar::restore();
 }
 
-pub fn set_reserve(on: bool) {
-    mock(format_args!("reserve space for the dock: {on}"));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Bottom,
 }
 
-pub fn set_follow(on: bool) {
-    mock(format_args!("follow the active screen: {on}"));
+/// A strip along an edge of a monitor (screen px).
+pub type Strip = (Edge, RECT);
+
+/// What is wanted, and what was last given to the shell: every change makes
+/// Windows compute the work area again and tell every window.
+static WANTED: Mutex<Option<Strip>> = Mutex::new(None);
+static GIVEN: Mutex<Option<Strip>> = Mutex::new(None);
+/// The hidden window that is the app bar, for the shell.
+static BAR: AtomicIsize = AtomicIsize::new(0);
+
+const NOTICE: u32 = WM_APP + 0x47;
+const APPLY: u32 = WM_APP + 0x48;
+
+/// Reserves a strip of the screen (maximized windows stop there), or none.
+pub fn reserve(strip: Option<Strip>) {
+    {
+        let mut wanted = WANTED.lock();
+        if *wanted == strip {
+            return;
+        }
+        *wanted = strip;
+    }
+    if strip.is_some() {
+        start();
+    }
+    let bar = BAR.load(Ordering::SeqCst);
+    if bar != 0 {
+        unsafe {
+            // Waited for: Glint may be ending.
+            windows::Win32::UI::WindowsAndMessaging::SendMessageW(hwnd(bar), APPLY, None, None);
+        }
+    }
+}
+
+/// The strip along `edge` of `monitor` for a dock at `dock`: from the screen's
+/// edge to the far side of the pill.
+pub fn strip(edge: Edge, monitor: RECT, dock: RECT) -> Strip {
+    let rect = match edge {
+        Edge::Bottom => RECT {
+            top: dock.top.clamp(monitor.top, monitor.bottom),
+            ..monitor
+        },
+        Edge::Top => RECT {
+            bottom: dock.bottom.clamp(monitor.top, monitor.bottom),
+            ..monitor
+        },
+    };
+    (edge, rect)
+}
+
+fn start() {
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        let (ready, started) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("app-bar".into())
+            .spawn(move || run(&ready));
+        if thread.is_ok() {
+            let _ = started.recv();
+        }
+    });
+}
+
+fn run(ready: &mpsc::Sender<()>) {
+    unsafe {
+        let class = WNDCLASSW {
+            lpszClassName: w!("GlintAppBar"),
+            lpfnWndProc: Some(proc),
+            ..Default::default()
+        };
+        RegisterClassW(&class);
+        let window = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("GlintAppBar"),
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        );
+        match window {
+            Ok(h) => BAR.store(h.0 as isize, Ordering::SeqCst),
+            Err(e) => {
+                log::warn!("app bar: {e}");
+                let _ = ready.send(());
+                return;
+            }
+        }
+        let _ = ready.send(());
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+unsafe extern "system" fn proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            APPLY => {
+                apply(h);
+                LRESULT(0)
+            }
+            // Another bar moved, or the taskbar changed: ask for our place again.
+            NOTICE => {
+                const POSITION_CHANGED: usize = 1;
+                if wparam.0 == POSITION_CHANGED {
+                    let _ = PostMessageW(Some(h), APPLY, WPARAM(1), LPARAM(0));
+                }
+                LRESULT(0)
+            }
+            // Explorer forgets the app bars when it restarts.
+            m if m == taskbar_created() => {
+                *GIVEN.lock() = None;
+                apply(h);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(h, msg, wparam, lparam),
+        }
+    }
+}
+
+fn taskbar_created() -> u32 {
+    use std::sync::OnceLock;
+    static ID: OnceLock<u32> = OnceLock::new();
+    *ID.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) })
+}
+
+fn apply(h: HWND) {
+    let wanted = *WANTED.lock();
+    let mut given = GIVEN.lock();
+    if *given == wanted {
+        return;
+    }
+    let mut d = APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: h,
+        uCallbackMessage: NOTICE,
+        ..Default::default()
+    };
+    unsafe {
+        let Some((edge, rect)) = wanted else {
+            SHAppBarMessage(ABM_REMOVE, &mut d);
+            log::info!("app bar: space released");
+            *given = None;
+            return;
+        };
+        if given.is_none() && SHAppBarMessage(ABM_NEW, &mut d) == 0 {
+            // Refused when already registered, too: the position is set anyway.
+            log::debug!("app bar: not registered anew");
+        }
+        d.uEdge = match edge {
+            Edge::Bottom => ABE_BOTTOM,
+            Edge::Top => ABE_TOP,
+        };
+        d.rc = rect;
+        let thickness = rect.bottom - rect.top;
+        SHAppBarMessage(ABM_QUERYPOS, &mut d);
+        // The edge may be another bar's: the thickness is kept from there.
+        match edge {
+            Edge::Bottom => d.rc.top = d.rc.bottom - thickness,
+            Edge::Top => d.rc.bottom = d.rc.top + thickness,
+        }
+        SHAppBarMessage(ABM_SETPOS, &mut d);
+        log::info!("app bar: {thickness} px reserved");
+    }
+    *given = wanted;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_strip_goes_from_the_edge_to_the_pill_and_stays_on_its_monitor() {
+        let monitor = RECT {
+            left: 1920,
+            top: 200,
+            right: 4480,
+            bottom: 1640,
+        };
+        let dock = RECT {
+            left: 2900,
+            top: 1560,
+            right: 3500,
+            bottom: 1630,
+        };
+        let (_, r) = strip(Edge::Bottom, monitor, dock);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (1920, 1560, 4480, 1640));
+        let (_, r) = strip(Edge::Top, monitor, dock);
+        assert_eq!((r.top, r.bottom), (200, 1630));
+        let off = RECT { top: -50, ..dock };
+        assert_eq!(strip(Edge::Bottom, monitor, off).1.top, 200);
+    }
 }
