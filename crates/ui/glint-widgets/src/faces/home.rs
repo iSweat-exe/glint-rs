@@ -17,6 +17,7 @@ use gpui::{
 use crate::face::{Face, speed, tr};
 use crate::kit;
 use crate::model::Size;
+use crate::probe;
 
 fn icon(kind: Kind) -> &'static str {
     match kind {
@@ -278,6 +279,7 @@ fn ms(v: f32) -> String {
 pub fn ping(f: &mut Face) -> AnyElement {
     let th = f.th;
     let mut net = None;
+    let mut name = String::new();
     let (pings, error) = if f.sample {
         net = Some((2_400_000.0, 310_000.0));
         let samples = (0..120u32)
@@ -300,6 +302,7 @@ pub fn ping(f: &mut Face) -> AnyElement {
             "cloudflare" => "1.1.1.1".into(),
             _ => f.text("host").trim().to_string(),
         };
+        name = target.clone();
         if f.xlarge() {
             net = hardware::snapshot().map(|s| {
                 (
@@ -329,6 +332,7 @@ pub fn ping(f: &mut Face) -> AnyElement {
         }
     };
     let samples = pings.map(|p| p.samples).unwrap_or_default();
+    let heard = samples.clone();
     let recent = &samples[samples.len().saturating_sub(60)..];
     let last10 = received(&samples[samples.len().saturating_sub(10)..]);
     let latency = (!last10.is_empty()).then(|| last10.iter().sum::<f32>() / last10.len() as f32);
@@ -439,6 +443,30 @@ pub fn ping(f: &mut Face) -> AnyElement {
                         }
                     }
                     p.line(&part, 2.0, color);
+                }))
+                .children(probe::probe(f, "pings", move |x| {
+                    let n = heard.len();
+                    if n == 0 {
+                        return None;
+                    }
+                    // The newest sample is at the right edge; older ones go left.
+                    let back = ((1.0 - x) * (KEEP - 1) as f32).round() as usize;
+                    let i = n.checked_sub(1 + back)?;
+                    let ago = match back {
+                        0 => tr("Now", "Maintenant").to_string(),
+                        1..=59 => fmt(tr("{}s ago", "il y a {} s"), &[&back]),
+                        _ => fmt(tr("{} min ago", "il y a {} min"), &[&(back / 60)]),
+                    };
+                    let title = if name.is_empty() {
+                        ago
+                    } else {
+                        format!("{name} · {ago}")
+                    };
+                    let said = match heard[i] {
+                        Some(v) => ms(v as f32),
+                        None => tr("Lost", "Perdu").to_string(),
+                    };
+                    Some((Some(title), said))
                 })),
         )
         .into_any_element()

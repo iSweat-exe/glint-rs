@@ -42,6 +42,12 @@ impl Dock {
         } else {
             (RISE_TIME, RISE)
         };
+        // Windows' animation effects off: the bar goes and comes at once.
+        let time = if self.animations {
+            time
+        } else {
+            Duration::ZERO
+        };
         self.slide = self.slide.retarget(Instant::now(), to, time, curve);
         glass::set_slide(self.slide);
         cx.notify();
@@ -55,7 +61,18 @@ impl Dock {
             let pins = self.settings.read(cx).v.pins.clone().unwrap_or_default();
             let apps = bar::bar_apps(&pins);
             if apps != self.apps {
-                self.apps = apps;
+                self.set_apps(apps);
+                cx.notify();
+            }
+        }
+        // What the user asked Windows for (a contrast theme, no transparency,
+        // no animation) follows at once.
+        if now - self.access_checked > Duration::from_secs(1) {
+            self.access_checked = now;
+            let access = win::access::read();
+            if glint_ui::access::set(access) {
+                self.animations = access.animations;
+                self.region.clear();
                 cx.notify();
             }
         }
@@ -96,6 +113,10 @@ impl Dock {
             cx.notify();
         }
         let on_shapes = self.cursor_on_shapes(cursor, window);
+        // A bubble over a chart or a title goes with the pointer.
+        if (!on_shapes || self.editing) && glint_ui::bubble::clear() {
+            cx.notify();
+        }
         self.preview_windows(now, on_shapes, window, cx);
 
         // Menus: a click elsewhere, or another app in front, closes them.

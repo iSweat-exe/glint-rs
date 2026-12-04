@@ -28,7 +28,8 @@ impl Dock {
         match s {
             // The grip of the edit mode adds 14 px.
             Slot::Apps => {
-                self.apps.len() as f32 * self.m.app_slot
+                // The room of an app that is arriving opens as it comes.
+                (self.apps.len() as f32 * self.m.app_slot - self.deficit).max(0.0)
                     + if self.editing {
                         APPS_GRIP * self.m.k
                     } else {
@@ -213,7 +214,13 @@ impl Dock {
             // not follow each frame.
             let (left, right, lift, r) = match self.magnify_zone(window) {
                 Some((left, right, lift)) => (left, right, lift, 0.0),
-                None => (p.x, p.x + p.w, self.bounce_room(now), p.r + m),
+                // An arrival widens the pill: the region has its final width.
+                None => (
+                    p.x - self.deficit / 2.0,
+                    p.x + p.w + self.deficit / 2.0,
+                    self.bounce_room(now),
+                    p.r + m,
+                ),
             };
             let (top, bottom) = if self.top {
                 (0.0, p.y + p.h + lift + m)
@@ -228,6 +235,22 @@ impl Dock {
                     bottom: px(bottom),
                 },
                 px(r),
+            ));
+        }
+        // The bubble of a chart or a title: drawn above the pointer and beside
+        // it, so the window shows that too. In steps, or the region would be
+        // made again for each pixel the pointer moves.
+        if let Some(at) = glint_ui::bubble::at() {
+            let step = |v: f32, by: f32| (v / by).floor() * by;
+            let (x, y) = (step(f32::from(at.x), 40.0), step(f32::from(at.y), 20.0));
+            parts.push((
+                RECT {
+                    left: px(x - 320.0),
+                    top: px(y - 150.0),
+                    right: px(x + 380.0),
+                    bottom: px(y + 40.0),
+                },
+                px(16.0),
             ));
         }
         for menu in &self.menus {

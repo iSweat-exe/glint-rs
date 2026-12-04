@@ -13,7 +13,7 @@ use gpui::{
 };
 
 use crate::face::{Face, num, tr};
-use crate::kit;
+use crate::{kit, probe};
 
 /// The installed apps whose icons are shown.
 const CLAUDE: &str = "shell:AppsFolder\\Claude_pzs8sxrjxfjjc!Claude";
@@ -534,6 +534,30 @@ pub fn claude_cost(f: &mut Face) -> AnyElement {
             let model = c.models.first().map_or(String::new(), |m| {
                 fmt(tr(" · mostly {}", " · surtout {}"), &[&m.0])
             });
+            let hot = probe::hot(f, "days").map(|t| (t, th.tip));
+            let days = c.days;
+            let trend = div()
+                .relative()
+                .flex_none()
+                .w(zpx(96.0))
+                .h(zpx(30.0))
+                .child(kit::sparkline_at(
+                    &c.days, 96.0, 30.0, max, orange, false, hot,
+                ))
+                .children(probe::probe(f, "days", move |x| {
+                    let n = days.len();
+                    if n < 2 {
+                        return None;
+                    }
+                    let pos = probe::sample_pos(x, n);
+                    let back = n - 1 - pos.round() as usize;
+                    let title = if back == 0 {
+                        t().common.today.to_string()
+                    } else {
+                        fmt(t().usage.days_back, &[&back])
+                    };
+                    Some((Some(title), usd(probe::lerp_at(&days, pos), false)))
+                }));
             d.child(
                 div()
                     .flex_none()
@@ -541,7 +565,7 @@ pub fn claude_cost(f: &mut Face) -> AnyElement {
                     .flex_col()
                     .items_end()
                     .gap(zpx(2.0))
-                    .child(kit::sparkline(&c.days, 96.0, 30.0, max, orange, false))
+                    .child(trend)
                     .child(f.dim(format!("{}{model}", tr("30 days", "30 jours")), 10.0, 600.0)),
             )
         })

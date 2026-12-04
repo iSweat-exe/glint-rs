@@ -28,6 +28,7 @@ impl Render for Dock {
         // Everything is evaluated for the vblank this frame will be shown at,
         // as the glass does.
         let at = clock::next_vblank();
+        self.step_arrivals(at);
         self.menus.retain(|m| !m.grow.closed(at));
         let dy = self.slide.at(at);
         self.step_scroll(at, window, cx);
@@ -38,7 +39,8 @@ impl Render for Dock {
             || self.menus.iter().any(|m| !m.grow.done(at))
             || !self.shifts.done(at)
             || self.wiggles(cx)
-            || self.bouncing(at);
+            || self.bouncing(at)
+            || !self.arrivals.is_empty();
         if animating {
             window.request_animation_frame();
         }
@@ -51,11 +53,16 @@ impl Render for Dock {
             shape: pill,
             grow: None,
             slides: true,
-            live: magnifying,
+            live: magnifying || !self.arrivals.is_empty(),
             reach: self.magnify_zone(window).map(|(l, r, _)| (l, r)),
             shadow: PILL_SHADOW,
         }];
         surfaces.extend(self.menus.iter().map(Menu::surface));
+        // No glass with a contrast theme or without transparency effects:
+        // opaque panes, the theme's.
+        if glint_ui::access::flat() {
+            surfaces.clear();
+        }
         glass::set_surfaces(surfaces, window.scale_factor());
 
         let state = self.menu_state();
@@ -169,6 +176,7 @@ impl Render for Dock {
                     .children(slots),
             )
             .children(menus)
+            .children(glint_ui::bubble::view(&th, window))
             .children(self.drag.is_some().then(|| drag_events(cx.entity())))
             .children(self.pan.is_some().then(|| scroll::pan_events(cx.entity())))
     }

@@ -89,19 +89,19 @@ pub fn bounce(since: Instant, at: Instant) -> f32 {
 
 /// An app's slot (AppIcon.module.css): the 46 px lens 4 px above the bottom of
 /// the 64 px item, the running dot (4 px) 1 px from the bottom. Magnification
-/// (`scale`) grows the picture only, from its base edge (`top`: the bar is at
+/// (`scale`) and an arrival (`grow`, up to 1) grow the picture only, from its base edge (`top`: the bar is at
 /// the top, the base is the upper edge). `attention`: the badge.
 pub fn app(
     a: &BarApp,
-    scale: f32,
+    (scale, grow): (f32, f32),
     slot: f32,
     top: bool,
     attention: bool,
     th: &Theme,
 ) -> AnyElement {
     let icon = match &a.folder {
-        Some(apps) => folder(apps, scale, th),
-        None => ui::app_tile(&a.app.path, &a.app.name, APP_ICON * scale),
+        Some(apps) => folder(apps, scale * grow, th),
+        None => ui::app_tile(&a.app.path, &a.app.name, APP_ICON * scale * grow),
     };
     div()
         .relative()

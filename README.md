@@ -69,12 +69,15 @@ settings too),
 English, French, German, Spanish and Italian (a language picked in Settings,
 else Windows'; German, Spanish and Italian fall back to English for the few
 texts not translated), and the take-over of an earlier install's screen time,
-clips and wallpapers.
+clips and wallpapers, Windows' accessibility settings (a contrast theme gives
+the system's colours and opaque panes, no transparency effects gives opaque
+panes, no animation effects makes the bar and its menus move at once), and the
+bubbles under the pointer on the bar's charts (Claude cost, crypto, network,
+ping, PostHog) and on a window preview's title. A new app comes into the bar
+with a short animation: its room opens, its icon grows and fades in.
 
-Not ported: the widgets `OLD` only announced, the bubbles under the cursor on
-the bar's widget sparklines (the panels' charts have theirs), Gmail, Search
-Console and DataFast's data (`OLD` had none either), Windows' accessibility
-options (high contrast, effects off), the screen reader's announcements.
+Not ported: the widgets `OLD` only announced, Gmail, Search Console and
+DataFast's data (`OLD` had none either), the screen reader's announcements.
 `TODO(port)` names the file to port.
 
 | Where | What |

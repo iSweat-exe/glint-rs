@@ -4,6 +4,7 @@
 
 //! The bar's items: what they show, their clicks, the edit mode's badges.
 
+use super::arrival::Arrival;
 use super::*;
 
 pub(super) type Anchors = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<Item, f32>>>;
@@ -236,15 +237,33 @@ impl Dock {
     ) -> gpui::AnyElement {
         // The slot widens, the icon rises out of the bar (and takes clicks there).
         let scale = self.magnifier.scale(i);
-        let (width, lift) = (self.m.app_slot * scale, lift(scale, &self.m));
+        // A new app: its room opens, its icon grows and fades in.
+        let arrive = self.arrival(&a.app.path, at);
+        let (width, lift) = (self.m.app_slot * scale * arrive.room, lift(scale, &self.m));
         let attention = glint_apps::wants_attention(&a.app);
         let rise = attention
             .filter(|_| self.animations)
             .map_or(0.0, |since| bar::bounce(since, at))
             * if self.top { -1.0 } else { 1.0 };
         let icon = glint_ui::zoom(self.m.k, || {
-            bar::app(a, scale, self.m.app_slot, self.top, attention.is_some(), th)
+            bar::app(
+                a,
+                (scale, arrive.grow),
+                self.m.app_slot * arrive.room,
+                self.top,
+                attention.is_some(),
+                th,
+            )
         });
+        let icon = if arrive == Arrival::HERE {
+            icon
+        } else {
+            div()
+                .size_full()
+                .opacity(arrive.fade)
+                .child(icon)
+                .into_any_element()
+        };
         let el = self
             .item(("app", i), Item::App(i), width, icon, th, cx)
             .absolute()

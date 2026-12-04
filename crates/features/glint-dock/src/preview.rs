@@ -12,6 +12,7 @@ use std::rc::Rc;
 use glint_apps::{AppWindow, Preview};
 use glint_host::Ctx;
 use glint_ui as ui;
+use glint_ui::bubble::{self, Bubble};
 use gpui::{
     Bounds, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Render,
     StatefulInteractiveElement, Styled, Window, canvas, div, px,
@@ -24,6 +25,8 @@ const MAX_WINDOWS: usize = 6;
 const PAD: f32 = 8.0;
 const COLUMN_PAD: f32 = 6.0;
 const TITLE_H: f32 = 24.0;
+/// Who owns the bubble of a title.
+const TITLE_TIP: &str = "preview-title";
 
 fn thumb_width(w: &AppWindow) -> f32 {
     if w.height <= 0 {
@@ -152,12 +155,36 @@ impl Render for Previews {
                                 &self.app.1,
                                 16.0,
                             )))
-                            .child(
+                            .child({
+                                // The title is cut to the thumbnail's width: the
+                                // whole of it, in a bubble (a `title` attribute
+                                // in WindowPreview.tsx).
+                                let full = w.title.clone();
                                 ui::text(w.title.clone(), 11.5, th.fg)
+                                    .id(("preview-title", i))
                                     .flex_1()
                                     .min_w_0()
-                                    .truncate(),
-                            )
+                                    .truncate()
+                                    .on_mouse_move(move |e, window, _| {
+                                        if !full.is_empty()
+                                            && bubble::show(Bubble {
+                                                owner: TITLE_TIP.into(),
+                                                at: e.position,
+                                                t: 0.0,
+                                                title: None,
+                                                text: full.clone(),
+                                                small: true,
+                                            })
+                                        {
+                                            window.refresh();
+                                        }
+                                    })
+                                    .on_hover(|on, window, _| {
+                                        if !*on && bubble::clear_of(TITLE_TIP) {
+                                            window.refresh();
+                                        }
+                                    })
+                            })
                             .child(
                                 div()
                                     .id(("preview-close", i))
@@ -171,6 +198,7 @@ impl Render for Previews {
                                     .child(ui::glyph("close", 8.0, th.dim))
                                     .on_click(cx.listener(move |p, _, _, cx| {
                                         cx.stop_propagation();
+                                        bubble::clear_of(TITLE_TIP);
                                         glint_apps::close_window(id);
                                         p.windows.retain(|w| w.id != id);
                                         p.thumbs.0.borrow_mut().windows.remove(&id);

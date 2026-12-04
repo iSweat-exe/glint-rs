@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use glint_core::polls::Reading;
-use glint_i18n::fmt;
+use glint_i18n::{fmt, t};
 use glint_online::osu::{self, Play, Player};
 use glint_online::posthog::{self, Query};
 use glint_online::social::{self, Contribution, Followers, NO_KEY, Quote, Traffic};
@@ -19,9 +19,10 @@ use gpui::{
     prelude::FluentBuilder as _, relative,
 };
 
-use crate::face::{Face, count, num, tr};
+use crate::face::{Face, count, month_day, num, tr};
 use crate::kit::{self, Stat, hex};
 use crate::model::Size;
+use crate::probe;
 
 // What an account widget shows before it has data.
 
@@ -344,9 +345,12 @@ fn area_card(
     total: f64,
     change: Option<f64>,
     days: Vec<f32>,
+    // What a point is called (an insight's dates), and what it counts.
+    (labels, unit): (Vec<String>, String),
     color: Hsla,
 ) -> AnyElement {
     let th = f.th;
+    let readings = days.clone();
     kit::tile(th)
         .flex_col()
         .justify_center()
@@ -406,9 +410,37 @@ fn area_card(
                     if let Some(end) = line.last() {
                         p.disc(*end, 2.6, color);
                     }
+                }))
+                .children(probe::probe(f, "area", move |x| {
+                    let n = readings.len();
+                    if n < 2 {
+                        return None;
+                    }
+                    let pos = probe::sample_pos(x, n);
+                    let i = pos.round() as usize;
+                    let title = match labels.get(i) {
+                        Some(l) => label_day(l),
+                        None if i == n - 1 => t().common.today.to_string(),
+                        None => fmt(t().usage.days_back, &[&(n - 1 - i)]),
+                    };
+                    let v = probe::lerp_at(&readings, pos).round();
+                    Some((Some(title), format!("{} {unit}", num(f64::from(v), 0))))
                 })),
         )
         .into_any_element()
+}
+
+/// An insight's date for a point: "Oct 3", "Oct 3, 14:00".
+fn label_day(raw: &str) -> String {
+    let n = |r: std::ops::Range<usize>| raw.get(r).and_then(|v| v.parse::<u32>().ok());
+    let (Some(m), Some(d)) = (n(5..7), n(8..10)) else {
+        return raw.to_string();
+    };
+    let day = month_day(m, d);
+    match (n(11..13), n(14..16)) {
+        (Some(h), Some(mi)) if h != 0 || mi != 0 => format!("{day}, {h:02}:{mi:02}"),
+        _ => day,
+    }
 }
 
 /// DataFast has no API Glint can read yet.
@@ -427,6 +459,7 @@ pub fn datafast_chart(f: &mut Face) -> AnyElement {
         4049.0,
         Some(32.0),
         days.to_vec(),
+        (Vec::new(), tr("visitors", "visiteurs").into()),
         hex(0xff7a3d),
     )
 }
@@ -525,8 +558,15 @@ pub fn posthog(f: &mut Face) -> AnyElement {
 pub fn posthog_chart(f: &mut Face) -> AnyElement {
     let q = posthog_query(f);
     let views = tr("Pageviews", "Pages vues");
-    let (value, change, title, curve) = if f.sample {
-        (11_407.0, Some(9.0), views.to_string(), VIEWS.to_vec())
+    let (value, change, title, curve, naming) = if f.sample {
+        let naming = (Vec::new(), tr("pageviews", "pages vues").to_string());
+        (
+            11_407.0,
+            Some(9.0),
+            views.to_string(),
+            VIEWS.to_vec(),
+            naming,
+        )
     } else {
         match posthog_stats(f, &q) {
             Ok(s) => {
@@ -541,13 +581,34 @@ pub fn posthog_chart(f: &mut Face) -> AnyElement {
                 } else {
                     vec![s.value as f32; 2]
                 };
-                (s.value, s.change, title, curve)
+                let unit = if plain {
+                    tr("pageviews", "pages vues")
+                } else if q.metric == "events" {
+                    tr("events", "événements")
+                } else {
+                    tr("users", "utilisateurs")
+                };
+                let labels = if s.curve.len() > 1 {
+                    s.labels.clone()
+                } else {
+                    Vec::new()
+                };
+                (s.value, s.change, title, curve, (labels, unit.to_string()))
             }
             Err(e) => return e,
         }
     };
     let blue = hex(0x1d4aff);
-    area_card(f, posthog_logo(17.0), &title, value, change, curve, blue)
+    area_card(
+        f,
+        posthog_logo(17.0),
+        &title,
+        value,
+        change,
+        curve,
+        naming,
+        blue,
+    )
 }
 
 // GitHub, LeetCode.
@@ -966,6 +1027,7 @@ pub fn crypto(f: &mut Face) -> AnyElement {
         format!("{base}/{q}")
     };
     let line = quote.as_ref().map_or(Vec::new(), |q| q.line.clone());
+    let readings = line.clone();
     kit::tile(th)
         .flex_col()
         .justify_between()
@@ -1051,6 +1113,22 @@ pub fn crypto(f: &mut Face) -> AnyElement {
                     if let Some(end) = points.last() {
                         p.disc(*end, 3.0, color);
                     }
+                }))
+                .children(probe::probe(f, "line", move |x| {
+                    let n = readings.len();
+                    if n < 2 {
+                        return None;
+                    }
+                    let v = probe::lerp_at(&readings, probe::sample_pos(x, n));
+                    let first = readings[0];
+                    let pct =
+                        f64::from((v - first) / if first == 0.0 { 1.0 } else { first }) * 100.0;
+                    let sign = if pct >= 0.0 { "+" } else { "" };
+                    let title = fmt(
+                        tr("{} since start", "{} depuis le début"),
+                        &[&format!("{sign}{}%", num(pct, 2))],
+                    );
+                    Some((Some(title), price(f64::from(v))))
                 })),
         )
         .into_any_element()

@@ -13,7 +13,7 @@
 //! and closes): the dock draws it from them, and hands both to the glass,
 //! which evaluates the same `Grow` for the same vblank.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, AnyView, Context, InteractiveElement, IntoElement, ParentElement, Role,
@@ -53,6 +53,16 @@ const LAUNCHER_R: f32 = 34.0;
 /// Settings and the gallery (their Tauri design sizes, made to fit).
 const SETTINGS_SIZE: (f32, f32) = (720.0, 480.0);
 const GALLERY_SIZE: (f32, f32) = (1340.0, 772.0);
+
+/// How long a motion lasts: none when Windows' animation effects are off
+/// (Settings › Accessibility › Visual effects).
+fn calm(d: Duration) -> Duration {
+    if glint_ui::access::motion() {
+        d
+    } else {
+        Duration::ZERO
+    }
+}
 
 pub struct Menu {
     pub kind: MenuKind,
@@ -236,7 +246,7 @@ impl Menu {
                     opacity: 1.0,
                 };
                 // macOS menus appear at once (60 ms) and fade out.
-                let grow = Grow::fade(Slide::new(0.0, 1.0, now, MENU_IN, LINEAR));
+                let grow = Grow::fade(Slide::new(0.0, 1.0, now, calm(MENU_IN), LINEAR));
                 Self {
                     kind,
                     shape,
@@ -257,7 +267,7 @@ impl Menu {
                     opacity: 1.0,
                 };
                 let grow = Grow {
-                    progress: Slide::new(0.0, 1.0, now, OPEN_TIME, OPEN),
+                    progress: Slide::new(0.0, 1.0, now, calm(OPEN_TIME), OPEN),
                     origin: (x + w / 2.0, y),
                     from_scale: 0.92,
                     nudge: -8.0,
@@ -299,10 +309,10 @@ impl Menu {
                 };
                 let grow = if kind == MenuKind::Preview {
                     // DWM's windows cannot follow a growth.
-                    Grow::fade(Slide::new(0.0, 1.0, now, MENU_OUT, LINEAR))
+                    Grow::fade(Slide::new(0.0, 1.0, now, calm(MENU_OUT), LINEAR))
                 } else {
                     Grow {
-                        progress: Slide::new(0.0, 1.0, now, OPEN_TIME, OPEN),
+                        progress: Slide::new(0.0, 1.0, now, calm(OPEN_TIME), OPEN),
                         origin: (place.anchor.clamp(x, x + w), edge),
                         from_scale: ORIGIN_SCALE,
                         nudge,
@@ -331,13 +341,13 @@ impl Menu {
             MenuKind::Context | MenuKind::Preview => (MENU_OUT, LINEAR),
             _ => (CLOSE_TIME, CLOSE),
         };
-        self.grow.progress = self.grow.progress.retarget(now, 0.0, time, curve);
+        self.grow.progress = self.grow.progress.retarget(now, 0.0, calm(time), curve);
     }
 
     /// Opens again from wherever its closing got to (reverses, no jump).
     pub fn reopen(&mut self, now: Instant) {
         if self.closing() {
-            self.grow.progress = self.grow.progress.retarget(now, 1.0, OPEN_TIME, OPEN);
+            self.grow.progress = self.grow.progress.retarget(now, 1.0, calm(OPEN_TIME), OPEN);
         }
     }
 

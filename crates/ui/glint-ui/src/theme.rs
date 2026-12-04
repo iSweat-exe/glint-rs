@@ -5,6 +5,8 @@
 //! The colours of the theme in use.
 
 use glint_desktop::accent;
+
+use crate::access::{self, Palette};
 use glint_settings::{DockSettings, DockStyle};
 use gpui::{Hsla, hsla, rgb};
 
@@ -85,7 +87,54 @@ fn rgba(hex: u32, a: f32) -> Hsla {
 }
 
 impl Theme {
+    /// The theme of the settings, as Windows lets it be: with a contrast
+    /// theme or no transparency effects, no glass, and with a contrast theme
+    /// the system's own colours.
     pub fn new(s: &DockSettings, glass: bool) -> Self {
+        let now = access::get();
+        let theme = Self::designed(s, glass && !access::flat());
+        match now.contrast {
+            Some(p) => theme.contrasted(p),
+            None => theme,
+        }
+    }
+
+    /// A contrast theme (Settings › Accessibility › Contrast themes): the
+    /// system's colours, a visible edge on everything (a.11y.css `forced-colors`).
+    fn contrasted(self, p: Palette) -> Self {
+        let c = |hex: u32| -> Hsla { rgb(hex).into() };
+        let (canvas, text) = (c(p.window), c(p.window_text));
+        let light = canvas.l > 0.5;
+        // What the text shows over the canvas, for a hover or a track.
+        let veil = |a: f32| Hsla { a, ..text };
+        Self {
+            fg: text,
+            dim: text,
+            faint: c(p.gray_text),
+            fill: canvas,
+            strong: c(p.gray_text),
+            hover: veil(0.28),
+            separator: text,
+            line: text,
+            field: c(p.button_face),
+            surface: canvas,
+            surface_stroke: text,
+            tint: canvas,
+            pill: canvas,
+            stroke: text,
+            tile: veil(0.28),
+            dot: text,
+            accent: c(p.highlight),
+            tip: canvas,
+            card: canvas,
+            card_hover: veil(0.28),
+            popover: canvas,
+            light,
+            ..self
+        }
+    }
+
+    fn designed(s: &DockSettings, glass: bool) -> Self {
         let light = s.dock_style == DockStyle::White;
         let accent_rgb = if s.accent_from_wallpaper {
             accent::wallpaper_accent(light).unwrap_or(s.accent.rgb())
@@ -183,5 +232,58 @@ impl Theme {
             popover: rgba(0x1e1e20, 0.98),
             light,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glint_platform::access::Access;
+
+    #[test]
+    fn a_contrast_theme_is_the_systems_own_and_opaque() {
+        let before = access::get();
+        let p = Palette {
+            window: 0x000000,
+            window_text: 0xffffff,
+            highlight: 0x1aebff,
+            highlight_text: 0x000000,
+            button_face: 0x000000,
+            button_text: 0xffffff,
+            gray_text: 0x3ff23f,
+        };
+        access::set(Access {
+            contrast: Some(p),
+            ..before
+        });
+        let t = Theme::new(&DockSettings::default(), true);
+        assert_eq!(t.pill.a, 1.0);
+        assert_eq!(t.popover.a, 1.0);
+        assert_eq!(t.fg, Hsla::from(rgb(0xffffff)));
+        assert_eq!(t.accent, Hsla::from(rgb(0x1aebff)));
+        assert!(!t.light);
+        access::set(before);
+    }
+
+    #[test]
+    fn without_transparency_the_glass_look_goes() {
+        let before = access::get();
+        let s = DockSettings {
+            dock_style: DockStyle::Clear,
+            ..Default::default()
+        };
+        let glassy = Theme::new(&s, true);
+        access::set(Access {
+            transparency: false,
+            ..before
+        });
+        let flat = Theme::new(&s, true);
+        assert!(
+            flat.pill.a > glassy.pill.a,
+            "{} {}",
+            flat.pill.a,
+            glassy.pill.a
+        );
+        access::set(before);
     }
 }

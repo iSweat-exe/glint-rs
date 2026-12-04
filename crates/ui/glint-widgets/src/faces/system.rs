@@ -6,6 +6,7 @@
 
 use std::f32::consts::PI;
 
+use glint_i18n::fmt;
 use glint_platform::process;
 use glint_system::{hardware, processes};
 use glint_ui::{self as ui, zpx};
@@ -15,6 +16,7 @@ use gpui::{
 
 use crate::face::{Face, bytes, num, speed, tr};
 use crate::kit::{self, draw_over};
+use crate::probe;
 
 /// A ring with its label and value; wider, a sparkline or a detail
 /// (Meter.tsx). `value` is 0..1.
@@ -287,6 +289,7 @@ pub fn network(f: &mut Face) -> AnyElement {
         .fold(1024.0, f64::max);
     let side = |v: Option<f64>| f.fg(v.map_or("—".into(), speed), 14.0, 700.0, 0.0);
     let (teal, purple) = (th.teal, th.purple);
+    let seen = history.clone();
     kit::tile(th)
         .flex_col()
         .justify_center()
@@ -337,6 +340,29 @@ pub fn network(f: &mut Face) -> AnyElement {
                     };
                     p.line(&line(|v| v.1), 2.0, purple);
                     p.line(&line(|v| v.0), 2.0, teal);
+                }))
+                .children(probe::probe(f, "net", move |x| {
+                    let n = seen.len();
+                    if n < 2 {
+                        return None;
+                    }
+                    let pos = probe::sample_pos(x, n);
+                    let back = n - 1 - pos.round() as usize;
+                    let down: Vec<f32> = seen.iter().map(|h| h.0 as f32).collect();
+                    let up: Vec<f32> = seen.iter().map(|h| h.1 as f32).collect();
+                    let title = if back == 0 {
+                        tr("Now", "Maintenant").to_string()
+                    } else {
+                        fmt(tr("{}s ago", "il y a {} s"), &[&back])
+                    };
+                    Some((
+                        Some(title),
+                        format!(
+                            "↓ {}   ↑ {}",
+                            speed(f64::from(probe::lerp_at(&down, pos))),
+                            speed(f64::from(probe::lerp_at(&up, pos)))
+                        ),
+                    ))
                 })),
         )
         .into_any_element()

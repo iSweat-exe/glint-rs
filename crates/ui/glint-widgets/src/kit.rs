@@ -205,6 +205,21 @@ pub fn ring(frac: f32, side: f32, stroke: f32, track: Hsla, color: Hsla) -> Div 
 
 /// The line through values (Sparkline.tsx), and the area under it.
 pub fn sparkline(values: &[f32], w: f32, h: f32, max: f32, color: Hsla, bare: bool) -> Canvas<()> {
+    sparkline_at(values, w, h, max, color, bare, None)
+}
+
+/// A sparkline with a marker where the pointer reads it: `hot` is its place
+/// across (0..1) and the colour of the marker's ring. The marker slides along
+/// the line between samples.
+pub fn sparkline_at(
+    values: &[f32],
+    w: f32,
+    h: f32,
+    max: f32,
+    color: Hsla,
+    bare: bool,
+    hot: Option<(f32, Hsla)>,
+) -> Canvas<()> {
     let values = values.to_vec();
     draw(w, h, move |p| {
         if values.len() < 2 {
@@ -225,6 +240,24 @@ pub fn sparkline(values: &[f32], w: f32, h: f32, max: f32, color: Hsla, bare: bo
             p.fill(&area, color.opacity(0.14));
         }
         p.line(&points, 1.6, color);
+        if let Some((t, ring)) = hot {
+            let pos = crate::probe::sample_pos(t, points.len());
+            let lo = (pos.floor() as usize).min(points.len() - 2);
+            let f = pos - lo as f32;
+            let at = (
+                points[lo].0 + (points[lo + 1].0 - points[lo].0) * f,
+                points[lo].1 + (points[lo + 1].1 - points[lo].1) * f,
+            );
+            p.stroke(
+                &[(at.0, 0.0), (at.0, h)],
+                1.0,
+                color.opacity(0.35),
+                false,
+                false,
+            );
+            p.disc(at, 4.5, ring);
+            p.disc(at, 3.0, color);
+        }
     })
 }
 

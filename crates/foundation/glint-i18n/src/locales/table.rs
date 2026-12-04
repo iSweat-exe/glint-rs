@@ -2544,6 +2544,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "osu.ppy.sh > Settings > OAuth > New OAuth Application (l'URL di callback può restare vuoto). Condiviso da tutti i widget osu!.",
         ],
     ),
+    (
+        "pageviews",
+        [
+            "Seitenaufrufe",
+            "vistas de página",
+            "visualizzazioni di pagina",
+        ],
+    ),
     ("per day", ["pro Tag", "por día", "al giorno"]),
     ("per hour", ["pro Stunde", "por hora", "all'ora"]),
     ("per week", ["pro Woche", "por semana", "a settimana"]),
@@ -2554,6 +2562,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "users in total",
         ["Nutzer insgesamt", "usuarios en total", "utenti in totale"],
     ),
+    ("visitors", ["Besucher", "visitantes", "visitatori"]),
     ("week", ["woche", "semana", "settimana"]),
     ("yourname", ["deinname", "tunombre", "tuonome"]),
     (
@@ -2601,8 +2610,13 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     ("{} left", ["noch {}", "Quedan {}", "{} rimanenti"]),
     ("{} loss", ["{} Verlust", "{} de pérdida", "{} di perdita"]),
+    ("{} min ago", ["vor {} Min.", "hace {} min", "{} min fa"]),
     ("{} of {}", ["{} von {}", "{} de {}", "{} su {}"]),
     ("{} online", ["{} online", "{} en línea", "{} online"]),
+    (
+        "{} since start",
+        ["{} seit Beginn", "{} desde el inicio", "{} da inizio"],
+    ),
     (
         "{} used of {}",
         ["{} von {} belegt", "{} usados de {}", "{} usati su {}"],

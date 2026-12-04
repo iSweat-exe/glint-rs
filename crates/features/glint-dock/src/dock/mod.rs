@@ -21,6 +21,7 @@
 //!   services (`apply_settings`).
 
 mod appearance;
+mod arrival;
 mod geometry;
 mod items;
 mod keyboard;
@@ -147,11 +148,17 @@ pub struct Dock {
     /// What the bar holds, and its apps.
     layout: Vec<Slot>,
     apps: Vec<BarApp>,
+    /// Apps that just came into the bar, since when, and the room (px) their
+    /// arrival has not opened yet.
+    arrivals: std::collections::HashMap<String, Instant>,
+    deficit: f32,
     /// The edit mode: items framed, with remove and keep badges, and "+".
     pub editing: bool,
     /// When the edit mode started, and whether Windows allows animations then.
     edit_start: Instant,
     animations: bool,
+    /// When Windows' accessibility settings were last read.
+    access_checked: Instant,
     drag: Option<Drag>,
     shifts: Shifts,
     magnifier: Magnifier,
@@ -301,6 +308,9 @@ impl Dock {
         let m = Metrics::new(v.bar_size == BarSize::Small, v.bar_size == BarSize::Full);
         let top = v.position == Position::Top;
         let now = Instant::now();
+        // A contrast theme, no transparency, no animation: before the first frame.
+        let access = win::access::read();
+        glint_ui::access::set(access);
 
         let mut dock = Self {
             ui,
@@ -314,6 +324,8 @@ impl Dock {
             anchors: Default::default(),
             layout,
             apps,
+            arrivals: Default::default(),
+            deficit: 0.0,
             apps_checked: Instant::now(),
             icons: 0,
             data: 0,
@@ -346,7 +358,8 @@ impl Dock {
             // GLINT_DOCK_EDIT=1: in the edit mode at launch (development).
             editing: std::env::var("GLINT_DOCK_EDIT").is_ok_and(|v| v == "1"),
             edit_start: Instant::now(),
-            animations: win::animations_enabled(),
+            animations: access.animations,
+            access_checked: now,
             drag: None,
             shifts: Shifts::default(),
             magnifier: Magnifier::default(),

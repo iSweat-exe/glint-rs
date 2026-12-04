@@ -13,6 +13,7 @@ mod faces;
 pub mod kit;
 pub mod metrics;
 mod model;
+mod probe;
 
 pub use face::next_redraw;
 pub use faces::{stack_page, surface, widget};

@@ -7,6 +7,7 @@
 
 #![cfg(windows)]
 
+pub mod access;
 pub mod cover;
 pub mod dialog;
 pub mod frame_clock;

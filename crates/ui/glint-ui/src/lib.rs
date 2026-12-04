@@ -8,7 +8,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod access;
 mod app_tile;
+pub mod bubble;
 mod controls;
 mod layout;
 pub mod paint;

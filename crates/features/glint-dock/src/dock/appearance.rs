@@ -67,7 +67,8 @@ impl Dock {
             }
         }
         if before.as_ref().is_none_or(|b| b.pins != s.pins) {
-            self.apps = bar::bar_apps(s.pins.as_deref().unwrap_or_default());
+            let apps = bar::bar_apps(s.pins.as_deref().unwrap_or_default());
+            self.set_apps(apps);
         }
         self.applied = Some(s);
         cx.notify();
