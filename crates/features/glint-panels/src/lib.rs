@@ -25,12 +25,16 @@ mod system;
 mod tray;
 mod wallpaper;
 mod weather;
+mod welcome;
+mod whats_new;
 
 use glint_host::{Ctx, PanelKind, view};
 use glint_ui::Theme;
 use gpui::{AnyView, App, ParentElement as _, Styled as _, div, px};
 
 pub use tray::Tray;
+pub use welcome::{SIZE as WELCOME_SIZE, Welcome};
+pub use whats_new::{WhatsNew, size as whats_new_size};
 
 /// The view of a panel.
 pub fn panel(kind: PanelKind, ctx: &Ctx, cx: &mut App) -> AnyView {

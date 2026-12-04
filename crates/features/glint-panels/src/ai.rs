@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use crate::kit;
 use glint_host::Ctx;
-use glint_i18n::{duration, fmt, percent, t};
+use glint_i18n::{duration, fmt, percent, pick, t};
 use glint_online::ai_usage::{self, Claude, Codex, Source};
 use glint_ui::{self as ui, Theme, Type, line, tracked};
 
@@ -323,14 +323,14 @@ impl Panel {
                     .child(card(
                         a.session,
                         &tokens(u.session),
-                        Some(fmt(a.peak, &[&tokens(u.session_peak)])),
+                        (u.session_peak > 0).then(|| fmt(a.peak, &[&tokens(u.session_peak)])),
                         th,
                         window,
                     ))
                     .child(card(
                         a.week,
                         &tokens(u.week),
-                        Some(fmt(a.last_week, &[&tokens(u.last_week)])),
+                        (u.last_week > 0).then(|| fmt(a.last_week, &[&tokens(u.last_week)])),
                         th,
                         window,
                     )),
@@ -411,6 +411,18 @@ impl Panel {
                     window,
                 )
             })))
+            .when(u.limits.is_empty(), |d| {
+                d.child(line(
+                    pick(
+                        "No limits reported yet.",
+                        "Aucune limite signalée pour l'instant.",
+                    )
+                    .to_string(),
+                    11.0,
+                    600.0,
+                    th.dim,
+                ))
+            })
     }
 }
 

@@ -202,7 +202,7 @@ pub fn notes(f: &mut Face) -> AnyElement {
 
 /// "16:05", "4:05 PM".
 fn clock_time(h: i64, m: i64) -> String {
-    if glint_i18n::is_french() {
+    if glint_i18n::is_continental() {
         format!("{h:02}:{m:02}")
     } else {
         let h12 = match h % 12 {
@@ -262,7 +262,7 @@ pub fn calendar(f: &mut Face) -> AnyElement {
                 colors.push(e.color);
             }
         }
-        let empty = if calendar::calendars().is_empty() {
+        let empty = if calendar::calendars().is_empty() && !calendar::has_local() {
             tr(
                 "Add an iCal link in the calendar panel",
                 "Ajoutez un lien iCal dans le panneau du calendrier",
@@ -515,7 +515,7 @@ pub fn day_timeline(f: &mut Face) -> AnyElement {
     let label = {
         let wd = t().common.weekdays[now.weekday];
         let date = month_day(now.month, now.day);
-        if glint_i18n::is_french() {
+        if glint_i18n::is_continental() {
             format!("{wd} {date}")
         } else {
             format!("{wd}, {date}")

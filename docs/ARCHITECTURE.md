@@ -7,6 +7,7 @@ A crate depends on its own layer or on lower ones, never upwards.
 
 ```
 apps/glint            the executable: logs, assets, opens the dock
+apps/glint-setup      the installer and uninstaller (zip appended to its exe)
    │
 crates/features       what the user sees: dock, panels, gallery, launcher, settings
    │
@@ -39,11 +40,11 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | `glint-apps` | pinned, running and installed apps, icons, launching, previews, attention |
 | `glint-clipboard` | clipboard history, encrypted pins |
 | `glint-desktop` | taskbar, app bar, tray, wallpaper, accent, start-up |
-| `glint-home` | Home Assistant |
+| `glint-home` | Home Assistant and Philips Hue |
 | `glint-media` | volumes, playback |
 | `glint-online` | weather, calendars, accounts, AI usage |
 | `glint-system` | hardware, app usage, footprint, logs |
-| `glint-update` | updates of Glint (to come) |
+| `glint-update` | updates of Glint (signed feed, minisign) |
 | **ui** | |
 | `glint-assets` | fonts and icons, embedded |
 | `glint-ui` | theme, text, layouts, controls |

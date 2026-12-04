@@ -29,3 +29,20 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+
+  installer:
+    # The installer is built on every push: a broken build shows here, and the
+    # file is there to download and try.
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - uses: swatinem/rust-cache@v2
+      - run: cargo xtask installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glint-installer
+          path: target/installer/Glint_*_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 30

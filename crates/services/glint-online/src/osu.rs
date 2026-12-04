@@ -19,7 +19,7 @@ use crate::social::json_of;
 
 pub const MODES: [&str; 4] = ["osu", "taiko", "fruits", "mania"];
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Player {
     pub name: String,
     pub country: String,
@@ -36,9 +36,17 @@ pub struct Player {
     pub ranks: Vec<u64>,
     pub best: Vec<Play>,
     pub recent: Vec<Play>,
+    pub supporter: bool,
+    pub play_count: u64,
+    /// Seconds.
+    pub play_time: u64,
+    pub max_combo: u64,
+    pub ranked_score: u64,
+    /// SS silver (hidden), SS, S silver, S, A.
+    pub grades: [u64; 5],
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Play {
     /// "XH", "S"...; "F" when it was failed.
     pub grade: String,
@@ -50,6 +58,7 @@ pub struct Play {
     /// Ms since 1970.
     pub at: Option<i64>,
     pub title: String,
+    pub artist: String,
     pub version: String,
     pub stars: f64,
 }
@@ -113,6 +122,15 @@ fn player_of(u: &Value, best: &Value, recent: &Value) -> Player {
             .collect(),
         best: plays(best),
         recent: plays(recent),
+        supporter: u["is_supporter"].as_bool().unwrap_or(false),
+        play_count: s["play_count"].as_u64().unwrap_or(0),
+        play_time: s["play_time"].as_u64().unwrap_or(0),
+        max_combo: s["maximum_combo"].as_u64().unwrap_or(0),
+        ranked_score: s["ranked_score"].as_u64().unwrap_or(0),
+        grades: {
+            let g = &s["grade_counts"];
+            ["ssh", "ss", "sh", "s", "a"].map(|k| g[k].as_u64().unwrap_or(0))
+        },
     }
 }
 
@@ -137,6 +155,7 @@ fn play(p: &Value) -> Play {
             .collect(),
         at: at.and_then(unix_of_iso),
         title: text(&p["beatmapset"]["title"]),
+        artist: text(&p["beatmapset"]["artist"]),
         version: text(&p["beatmap"]["version"]),
         stars: p["beatmap"]["difficulty_rating"].as_f64().unwrap_or(0.0),
     }

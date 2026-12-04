@@ -1,0 +1,8 @@
+{
+  "errors": [],
+  "data": [
+    { "id": "11111111-2222-4333-8444-555555555555", "id_v1": "/lights/1", "owner": { "rid": "6f2e1a0c-6d8e-4d0b-9a5e-2c7c1f0b9e11", "rtype": "device" }, "status": "connected", "mac_address": "00:17:88:01:0b:aa:bb:01", "type": "zigbee_connectivity" },
+    { "id": "66666666-7777-4888-9999-aaaaaaaaaaaa", "id_v1": "/lights/2", "owner": { "rid": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", "rtype": "device" }, "status": "connectivity_issue", "mac_address": "00:17:88:01:0b:aa:bb:02", "type": "zigbee_connectivity" },
+    { "id": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", "id_v1": "/lights/3", "owner": { "rid": "d4e5f6a7-b8c9-4d0e-8f1a-2b3c4d5e6f70", "rtype": "device" }, "status": "connected", "mac_address": "00:17:88:01:0b:aa:bb:03", "type": "zigbee_connectivity" }
+  ]
+}

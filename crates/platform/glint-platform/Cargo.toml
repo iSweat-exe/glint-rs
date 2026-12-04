@@ -28,6 +28,7 @@ windows-future.workspace = true
 workspace = true
 features = [
     "Foundation",
+    "Security_Cryptography_Certificates",
     "Storage_Streams",
     "Web_Http",
     "Web_Http_Filters",

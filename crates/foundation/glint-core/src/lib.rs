@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod feed;
+pub mod migrate;
 pub mod paths;
 pub mod polls;
 pub mod product;

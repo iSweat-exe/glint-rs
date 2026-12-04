@@ -135,7 +135,12 @@ fn example() -> Forecast {
             .collect(),
         daily: days
             .into_iter()
-            .map(|(high, low, sky)| Day { low, high, sky })
+            .map(|(high, low, sky)| Day {
+                low,
+                high,
+                sky,
+                rain: 0,
+            })
             .collect(),
     }
 }

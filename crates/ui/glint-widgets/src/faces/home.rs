@@ -5,7 +5,7 @@
 //! Smart Home, Ping.
 
 use glint_controls::ping::{self, Pings};
-use glint_home::{self as home, Device, Kind};
+use glint_home::{self as home, Device, Kind, Source};
 use glint_i18n::{fmt, percent};
 use glint_system::hardware;
 use glint_ui::{self as ui, zpx};
@@ -60,10 +60,12 @@ fn short(v: &str) -> String {
 fn examples() -> Vec<Device> {
     let d = |name: &str, kind, on, level, value: Option<&str>| Device {
         id: name.into(),
+        source: Source::HomeAssistant,
         name: name.into(),
         kind,
         on,
         level,
+        dimmable: level.is_some(),
         controllable: value.is_none(),
         value: value.map(String::from),
         reachable: true,
@@ -128,10 +130,10 @@ pub fn smart_home(f: &mut Face) -> AnyElement {
             )
         };
         let title = tr("Smart Home", "Maison connectée");
-        if home::connected().is_none() {
+        if !home::any_connected() {
             let hint = tr(
-                "Click to connect Home Assistant",
-                "Cliquez pour connecter Home Assistant",
+                "Click to connect Home Assistant or Hue",
+                "Cliquez pour connecter Home Assistant ou Hue",
             );
             return kit::setup(f, logo(), title, hint);
         }
@@ -193,7 +195,7 @@ pub fn smart_home(f: &mut Face) -> AnyElement {
             Some((_, unit)) if !unit.is_empty() => unit.to_string(),
             _ => state(d),
         };
-        let dims = live && d.kind == Kind::Light;
+        let dims = live && d.dimmable;
         let (id, level) = (d.id.clone(), if on { d.level.unwrap_or(1.0) } else { 0.0 });
         div()
             .id(("cell", i))

@@ -401,6 +401,7 @@ impl Dock {
             }
             return;
         }
+        self.previewed_app = (a.app.path.clone(), a.app.name.clone());
         self.previewed = windows;
         self.preview_left = now;
         let anchor = self.anchor(Item::App(i));

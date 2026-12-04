@@ -17,6 +17,7 @@ workspace = true
 
 [dependencies]
 glint-assets.workspace = true
+glint-core.workspace = true
 glint-desktop.workspace = true
 glint-dock.workspace = true
 glint-platform.workspace = true
@@ -24,3 +25,6 @@ glint-system.workspace = true
 
 gpui_platform.workspace = true
 log.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

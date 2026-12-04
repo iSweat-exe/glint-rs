@@ -34,6 +34,14 @@ pub fn restore() {
     taskbar::restore();
 }
 
+/// The uninstaller's `--restore-taskbar`: puts the taskbar back from the
+/// marker, without starting the dock.
+pub fn restore_taskbar_from_marker() {
+    if let Some(dir) = glint_core::paths::config_dir() {
+        taskbar::restore_marker(&dir.join("taskbar-state.txt"));
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
     Top,

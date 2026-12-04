@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use glint_home as home;
 use glint_host::Ctx;
-use glint_i18n::{fmt, is_french};
+use glint_i18n::fmt;
 use glint_online::accounts;
 use glint_platform::{process, secrets};
 use glint_settings::{DockSettings, Value};
@@ -29,7 +29,7 @@ const BOX: f32 = 30.0;
 const LINE: f32 = 22.0;
 
 fn tr(en: &'static str, fr: &'static str) -> &'static str {
-    if is_french() { fr } else { en }
+    glint_i18n::pick(en, fr)
 }
 
 /// How high a field is.
@@ -606,8 +606,8 @@ impl WidgetSettings {
             .when(all.is_empty(), |d| {
                 d.child(ui::hint(
                     tr(
-                        "Connect Home Assistant in the Home panel first.",
-                        "Connectez d'abord Home Assistant dans le panneau Maison.",
+                        "Connect Home Assistant or Hue in the Home panel first.",
+                        "Connectez d'abord Home Assistant ou Hue dans le panneau Maison.",
                     ),
                     th,
                 ))

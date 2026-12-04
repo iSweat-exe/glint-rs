@@ -197,7 +197,7 @@ pub fn today(f: &mut Face) -> AnyElement {
     let hour12 = f.sample
         || match f.chosen("format").as_deref() {
             Some(v) => v == "12h",
-            None => !glint_i18n::is_french(),
+            None => !glint_i18n::is_continental(),
         };
     let sky = if f.sample {
         Some((36.0, weather::Sky::Clear, true))

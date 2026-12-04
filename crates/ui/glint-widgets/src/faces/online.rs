@@ -443,6 +443,7 @@ fn posthog_query(f: &Face) -> Query {
         metric: f.text("metric"),
         period: f.text("period"),
         insight: f.text("insight").trim().into(),
+        detail: false,
     }
 }
 
@@ -915,7 +916,11 @@ fn price(p: f64) -> String {
     };
     // Zeros at the end go, but for two decimals.
     let mut s = num(p, digits);
-    let sep = if glint_i18n::is_french() { ',' } else { '.' };
+    let sep = if glint_i18n::is_continental() {
+        ','
+    } else {
+        '.'
+    };
     while s.ends_with('0') && s.rsplit(sep).next().is_some_and(|d| d.len() > 2) {
         s.pop();
     }
@@ -1431,6 +1436,7 @@ fn osu_example() -> Player {
             mods: mods.into(),
             at: None,
             title: title.into(),
+            artist: String::new(),
             version: version.into(),
             stars,
         };
@@ -1497,6 +1503,7 @@ fn osu_example() -> Player {
                 )
             },
         ],
+        ..Default::default()
     }
 }
 
@@ -1535,7 +1542,7 @@ fn pp(v: f64) -> String {
 
 fn accuracy(v: f64) -> String {
     let s = num(v * 100.0, 2);
-    if glint_i18n::is_french() {
+    if glint_i18n::is_continental() && glint_i18n::current() != glint_i18n::Language::It {
         format!("{s} %")
     } else {
         format!("{s}%")

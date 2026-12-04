@@ -29,6 +29,10 @@ pub enum MenuKind {
     Preview,
     /// A widget's settings, above it.
     Widget,
+    /// The first launch's three steps, above the dock's middle.
+    Welcome,
+    /// The notes of the version just installed, above the dock's middle.
+    WhatsNew,
 }
 
 impl MenuKind {
@@ -40,7 +44,7 @@ impl MenuKind {
 
 impl MenuKind {
     /// `GLINT_DOCK_OPEN`'s value: `settings[/page]`, `gallery`, `launcher`,
-    /// `tray`, `menu`, `panel:<kind>` (calendar, screen-time, media, clock,
+    /// `tray`, `menu`, `welcome`, `whats-new`, `panel:<kind>` (calendar, screen-time, media, clock,
     /// weather, system, osu, ai, wallpaper, audio, clipboard, home, posthog).
     pub fn parse(s: &str) -> Option<MenuKind> {
         use PanelKind as P;
@@ -51,6 +55,8 @@ impl MenuKind {
             "launcher" => MenuKind::Launcher,
             "tray" => MenuKind::Tray,
             "menu" => MenuKind::Context,
+            "welcome" => MenuKind::Welcome,
+            "whats-new" => MenuKind::WhatsNew,
             p => MenuKind::Panel(match p.strip_prefix("panel:")? {
                 "calendar" => P::Calendar,
                 "screen-time" => P::ScreenTime,
@@ -82,6 +88,8 @@ impl MenuKind {
             MenuKind::Folder => t.gallery.folder,
             MenuKind::Preview => t.dock,
             MenuKind::Widget => t.settings,
+            MenuKind::Welcome => t.welcome.title,
+            MenuKind::WhatsNew => t.whats_new.eyebrow,
         }
     }
 }

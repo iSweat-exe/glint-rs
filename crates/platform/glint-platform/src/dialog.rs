@@ -12,8 +12,8 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTask
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
-    FOS_STRICTFILETYPES, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog,
-    IFileSaveDialog, SIGDN_FILESYSPATH,
+    FOS_PICKFOLDERS, FOS_STRICTFILETYPES, FileOpenDialog, FileSaveDialog, IFileDialog,
+    IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
 };
 use windows::core::{HSTRING, Interface, PCWSTR};
 
@@ -85,5 +85,65 @@ fn show_here(files: &Files, name: Option<&str>) -> windows::core::Result<Option<
         let text = path.to_string().unwrap_or_default();
         CoTaskMemFree(Some(path.0 as _));
         Ok(Some(PathBuf::from(text)))
+    }
+}
+
+/// Which folder to pick; none when the user cancels.
+pub fn folder(title: &str, start: Option<&std::path::Path>) -> Result<Option<PathBuf>, String> {
+    let (title, start) = (title.to_string(), start.map(std::path::Path::to_path_buf));
+    std::thread::spawn(move || {
+        crate::winrt::single_threaded();
+        pick_folder(&title, start.as_deref()).or_else(|e| {
+            if e.code() == ERROR_CANCELLED.to_hresult() {
+                Ok(None)
+            } else {
+                Err(e.message())
+            }
+        })
+    })
+    .join()
+    .map_err(|_| "the dialog closed unexpectedly".to_string())?
+}
+
+fn pick_folder(
+    title: &str,
+    start: Option<&std::path::Path>,
+) -> windows::core::Result<Option<PathBuf>> {
+    use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName};
+    unsafe {
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        dialog.SetOptions(dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)?;
+        dialog.SetTitle(&HSTRING::from(title))?;
+        // From the closest folder that exists.
+        let near = start.and_then(|p| p.ancestors().find(|a| a.is_dir()));
+        if let Some(near) = near
+            && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(
+                &HSTRING::from(near.as_os_str()),
+                None,
+            )
+        {
+            let _ = dialog.SetFolder(&item);
+        }
+        dialog.Show(None)?;
+        let item = dialog.GetResult()?;
+        let path = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+        let text = path.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(path.0 as _));
+        Ok(Some(PathBuf::from(text)))
+    }
+}
+
+/// A message with an OK button: for what a program without a console must say.
+pub fn alert(message: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    let (text, title) = (crate::text::wide(message), crate::text::wide("Glint"));
+    unsafe {
+        MessageBoxW(
+            None,
+            crate::text::pcwstr(&text),
+            crate::text::pcwstr(&title),
+            MB_OK | MB_ICONERROR,
+        );
     }
 }

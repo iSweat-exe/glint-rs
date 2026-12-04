@@ -179,8 +179,12 @@ pub struct Dock {
     folder: String,
     /// The app the right-click menu is about.
     menu_app: Option<usize>,
+    /// The right-click menu offers an update.
+    menu_update: bool,
     /// The windows previewed.
     previewed: Vec<AppWindow>,
+    /// The app they belong to: its path and its name, for the icon.
+    previewed_app: (String, String),
     thumbs: Thumbs,
     /// When the cursor left the icon and its previews.
     preview_left: Instant,
@@ -325,7 +329,9 @@ impl Dock {
             menu_fronted: false,
             folder: String::new(),
             menu_app: None,
+            menu_update: false,
             previewed: Vec::new(),
+            previewed_app: (String::new(), String::new()),
             thumbs: Thumbs::default(),
             preview_left: now,
             hover_app: None,
@@ -379,12 +385,24 @@ impl Dock {
         dock.show_glass(true);
         dock.slide_to(0.0, cx);
         glint_system::stats::mark_visible();
+        glint_update::start_checks();
         // GLINT_DOCK_OPEN: a menu open at launch (development, screenshots).
-        if let Some(kind) = std::env::var("GLINT_DOCK_OPEN")
+        // Else, once: the first launch's tour, or the notes of the update
+        // that just installed (a moment later: the dock settles first).
+        let wanted = std::env::var("GLINT_DOCK_OPEN")
             .ok()
             .as_deref()
             .and_then(MenuKind::parse)
-        {
+            .or_else(|| {
+                if !dock.settings.read(cx).v.onboarded {
+                    Some(MenuKind::Welcome)
+                } else if glint_update::pending_whats_new().is_some() {
+                    Some(MenuKind::WhatsNew)
+                } else {
+                    None
+                }
+            });
+        if let Some(kind) = wanted {
             // Once the dock is on the work area: moving there closes the menus.
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(SETTLED).await;

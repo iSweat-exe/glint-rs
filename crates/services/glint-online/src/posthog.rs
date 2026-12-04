@@ -27,6 +27,8 @@ pub struct Query {
     pub period: String,
     /// Its id or link: used instead of the event.
     pub insight: String,
+    /// Also where the users come from (the panel).
+    pub detail: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,15 +40,86 @@ pub struct Stats {
     pub curve: Vec<f32>,
     /// An insight's name.
     pub insight: Option<String>,
+    /// What a point of the curve is: "hour", "day" or "week".
+    pub unit: &'static str,
+    /// A curve that only grows (users so far).
+    pub cumulative: bool,
+    /// Users who arrived during the period (cumulative only).
+    pub gained: Option<f64>,
+    /// An insight's date for each point of the curve, as PostHog says it.
+    pub labels: Vec<String>,
+    /// An insight's breakdown, the biggest first.
+    pub slices: Vec<(String, f64)>,
+    /// Where the users come from (country code, users), and their systems.
+    pub countries: Option<Vec<(String, f64)>>,
+    pub systems: Option<Vec<(String, f64)>>,
+}
+
+/// A saved insight of the project, to pick from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Saved {
+    pub id: String,
+    pub name: String,
 }
 
 static STATS: Polls<Stats> = Polls::new("posthog-widget", Duration::from_secs(900), |key| {
     let parts: Vec<&str> = key.split('\n').collect();
-    let [host, project, event, metric, period, insight] = parts[..] else {
+    let [host, project, event, metric, period, insight, detail] = parts[..] else {
         return Err("invalid".into());
     };
-    read(host, project, event, metric, period, insight)
+    read(host, project, event, metric, period, insight, detail == "1")
 });
+
+static SAVED: Polls<Vec<Saved>> =
+    Polls::new("posthog-insights", Duration::from_secs(1800), |key| {
+        let (host, project) = key.split_once('\n').ok_or("invalid")?;
+        saved(host, project)
+    });
+
+/// The project's saved insights (the panel's list).
+pub fn insights(q: &Query) -> Reading<Vec<Saved>> {
+    if q.project.is_empty() {
+        return Reading {
+            value: None,
+            error: None,
+        };
+    }
+    SAVED.get(&format!(
+        "{}\n{}",
+        if q.eu { "eu" } else { "us" },
+        q.project.trim()
+    ))
+}
+
+fn saved(host: &str, project: &str) -> Result<Vec<Saved>, String> {
+    if project.is_empty() || !project.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("the project ID is a number".into());
+    }
+    let k = key(crate::accounts::POSTHOG_KEY)?;
+    let host = if host == "eu" { "eu" } else { "us" };
+    let found = json_of(
+        http::get(format!(
+            "https://{host}.posthog.com/api/projects/{project}/insights/\
+             ?saved=true&basic=true&limit=100&order=-last_modified_at"
+        ))
+        .bearer(&k),
+    )?;
+    Ok(found["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| {
+            let id = i["short_id"].as_str()?.to_string();
+            let name = i["name"]
+                .as_str()
+                .filter(|n| !n.trim().is_empty())
+                .or(i["derived_name"].as_str())
+                .unwrap_or(&id)
+                .to_string();
+            Some(Saved { id, name })
+        })
+        .collect())
+}
 
 pub fn stats(q: &Query) -> Reading<Stats> {
     let clean = |s: &str| s.trim().replace('\n', " ");
@@ -58,6 +131,7 @@ pub fn stats(q: &Query) -> Reading<Stats> {
             clean(&q.metric),
             clean(&q.period),
             clean(&q.insight),
+            if q.detail { "1" } else { "0" }.to_string(),
         ]
         .join("\n"),
     )
@@ -183,6 +257,7 @@ fn read(
     metric: &str,
     period: &str,
     insight: &str,
+    detail: bool,
 ) -> Result<Stats, String> {
     if project.is_empty() || !project.bytes().all(|b| b.is_ascii_digit()) {
         return Err("the project ID is a number".into());
@@ -209,7 +284,52 @@ fn read(
     let w = window(period);
     let (series, totals) = queries(&filter, metric, &w);
     let (series, totals) = (run(&series)?, run(&totals)?);
-    event_of(&series, &totals, metric, &w)
+    let mut stats = event_of(&series, &totals, metric, &w)?;
+    // Where the users come from: a failure only leaves them out.
+    if detail {
+        let by = |prop: &str| {
+            run(&breakdown(&filter, metric, &w, prop))
+                .ok()
+                .map(|r| slices_of(&r["results"]))
+        };
+        stats.countries = by("$geoip_country_code");
+        stats.systems = by("$os");
+    }
+    Ok(stats)
+}
+
+/// The top values of a property over the period.
+fn breakdown(event: &str, metric: &str, w: &Window, prop: &str) -> String {
+    let all = if metric == "events" {
+        "count()"
+    } else {
+        "count(DISTINCT person_id)"
+    };
+    // Cumulative counts everyone ever seen, so all time.
+    let lower = match (metric, w.span) {
+        ("cumulative", _) | (_, None) => String::new(),
+        (_, Some((n, u))) => format!(" AND timestamp >= now() - INTERVAL {n} {u}"),
+    };
+    format!(
+        "SELECT properties.{prop} AS k, {all} AS v FROM events WHERE {event}{lower} \
+         GROUP BY k ORDER BY v DESC LIMIT 8"
+    )
+}
+
+/// Rows of [name, value].
+fn slices_of(rows: &Value) -> Vec<(String, f64)> {
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .map(|r| {
+            let name = match &r[0] {
+                Value::String(s) => s.clone(),
+                Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            (name, r[1].as_f64().unwrap_or(0.0))
+        })
+        .collect()
 }
 
 fn percent(now: f64, before: f64) -> f64 {
@@ -245,11 +365,19 @@ fn event_of(series: &Value, totals: &Value, metric: &str, w: &Window) -> Result<
         let first = curve.iter().position(|v| *v != 0.0).unwrap_or(points);
         curve.drain(..first.min(points - 2));
     }
+    let cumulative = metric == "cumulative";
     Ok(Stats {
         value: n(&row[0]),
         change: Some(percent(n(&row[0]), n(&row[1]))),
         curve,
         insight: None,
+        unit: w.unit,
+        cumulative,
+        gained: cumulative.then(|| n(&row[0]) - n(&row[1])),
+        labels: Vec::new(),
+        slices: Vec::new(),
+        countries: None,
+        systems: None,
     })
 }
 
@@ -272,6 +400,7 @@ fn insight_of(i: &Value) -> Result<Stats, String> {
     if rows.is_empty() {
         return Err("this kind of insight can't be shown".into());
     }
+    let rows_len = rows.len();
     let data = |r: &Value| -> Vec<f64> {
         r["data"]
             .as_array()
@@ -306,6 +435,25 @@ fn insight_of(i: &Value) -> Result<Stats, String> {
         (Some(a), Some(b)) if cumulative => Some(percent((*b).into(), (*a).into())),
         _ => None,
     };
+    let mut parts: Vec<(String, f64)> = Vec::new();
+    if rows_len > 1 {
+        parts = series_parts(i, cumulative);
+        value = parts.iter().map(|p| p.1).sum();
+    }
+    let labels = i["result"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["days"].as_array())
+        .max_by_key(|d| d.len())
+        .map(|d| {
+            let skip = d.len().saturating_sub(curve.len());
+            d.iter()
+                .skip(skip)
+                .map(|v| v.as_str().unwrap_or_default().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Stats {
         value,
         change,
@@ -315,7 +463,51 @@ fn insight_of(i: &Value) -> Result<Stats, String> {
                 .or(text(&i["derived_name"]))
                 .unwrap_or_else(|| "Insight".into()),
         ),
+        unit: "day",
+        cumulative,
+        gained: None,
+        labels,
+        slices: parts,
+        countries: None,
+        systems: None,
     })
+}
+
+/// Several series of an insight, one slice each, the biggest first.
+fn series_parts(i: &Value, cumulative: bool) -> Vec<(String, f64)> {
+    let mut parts: Vec<(String, f64)> = i["result"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["data"].is_array() || r["aggregated_value"].is_number())
+        .map(|r| {
+            let data: Vec<f64> = r["data"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|v| v.as_f64().unwrap_or(0.0))
+                .collect();
+            let value = match (cumulative, data.last()) {
+                (true, Some(last)) => *last,
+                _ => r["aggregated_value"]
+                    .as_f64()
+                    .or(r["count"].as_f64())
+                    .unwrap_or_else(|| data.iter().sum()),
+            };
+            let label = match &r["breakdown_value"] {
+                Value::String(s) => s.clone(),
+                Value::Array(a) => a
+                    .iter()
+                    .map(|v| v.as_str().map_or(v.to_string(), String::from))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                _ => r["label"].as_str().unwrap_or_default().to_string(),
+            };
+            (label, value)
+        })
+        .collect();
+    parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+    parts
 }
 
 #[cfg(test)]

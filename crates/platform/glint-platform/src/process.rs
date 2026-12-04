@@ -16,7 +16,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, SW_SHOWNORMAL};
@@ -206,6 +207,36 @@ pub fn open_with(target: &str, arguments: &str) {
             log::warn!("open: error {}", r.0 as isize);
         }
     });
+}
+
+/// Ends every process whose exe is called `name` (case apart), but this one,
+/// and waits a little for them to be gone: how many were ended.
+pub fn terminate_named(name: &str) -> usize {
+    let me = std::process::id();
+    let mut ended = 0;
+    for p in all() {
+        if p.pid == me || !p.name.eq_ignore_ascii_case(name) {
+            continue;
+        }
+        unsafe {
+            if let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, p.pid) {
+                if TerminateProcess(h, 0).is_ok() {
+                    let _ = WaitForSingleObject(h, 3000);
+                    ended += 1;
+                }
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+    ended
+}
+
+/// Whether a process whose exe is called `name` runs (this one apart).
+pub fn is_running(name: &str) -> bool {
+    let me = std::process::id();
+    all()
+        .iter()
+        .any(|p| p.pid != me && p.name.eq_ignore_ascii_case(name))
 }
 
 #[cfg(test)]

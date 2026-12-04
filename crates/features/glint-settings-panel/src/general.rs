@@ -11,7 +11,7 @@ use gpui::{
 
 use glint_desktop::autostart;
 use glint_host::MenuKind;
-use glint_i18n::{Language, fmt, system_is_french, t};
+use glint_i18n::{Language, fmt, t};
 use glint_platform::dialog::{self, Files};
 use glint_settings::DockSettings;
 use glint_settings::transfer as config_file;
@@ -36,15 +36,7 @@ impl SettingsPanel {
         // Language: a popup button, its list under it once open.
         let lang_name = |l: Language| -> SharedString {
             if l == Language::System {
-                fmt(
-                    tt.language_system,
-                    &[&if system_is_french() {
-                        "Français"
-                    } else {
-                        "English"
-                    }],
-                )
-                .into()
+                fmt(tt.language_system, &[&glint_i18n::system().native_name()]).into()
             } else {
                 l.native_name().into()
             }
@@ -207,6 +199,89 @@ impl SettingsPanel {
             )
             .into_any_element(),
         ];
+        if let Some((summary, _)) = &self.pending_import {
+            let apply = me(cx, |p, _: (), cx| {
+                if let Some((_, new)) = p.pending_import.take() {
+                    let now = p.ctx.settings.read(cx).v.clone();
+                    glint_settings::storage::back_up(&now);
+                    p.ctx.settings.update(cx, |s, cx| s.set(cx, |v| *v = new));
+                    p.config_note = Some(t().s.imported.to_string());
+                }
+                cx.notify();
+            });
+            let cancel = me(cx, |p, _: (), cx| {
+                p.pending_import = None;
+                cx.notify();
+            });
+            config.push(
+                div()
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(ui::text(summary.clone(), 12.0, th.fg))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(ui::button(
+                                "config-apply",
+                                glint_i18n::pick("Apply", "Appliquer"),
+                                Btn::Primary,
+                                th,
+                                move |w, cx| apply((), w, cx),
+                            ))
+                            .child(ui::button(
+                                "config-cancel",
+                                t().common.cancel,
+                                Btn::Secondary,
+                                th,
+                                move |w, cx| cancel((), w, cx),
+                            )),
+                    )
+                    .into_any_element(),
+            );
+        }
+        if self.pending_import.is_none() && glint_settings::storage::backup().is_some() {
+            let restore = me(cx, |p, _: (), cx| {
+                if let Some(old) = glint_settings::storage::backup() {
+                    let now = p.ctx.settings.read(cx).v.clone();
+                    // The configuration left becomes the one that can be restored.
+                    glint_settings::storage::back_up(&now);
+                    p.ctx.settings.update(cx, |s, cx| s.set(cx, |v| *v = old));
+                    p.config_note = Some(
+                        glint_i18n::pick(
+                            "The previous configuration is back.",
+                            "La configuration précédente est de retour.",
+                        )
+                        .to_string(),
+                    );
+                }
+                cx.notify();
+            });
+            config.push(
+                ui::row(
+                    glint_i18n::pick("Previous configuration", "Configuration précédente"),
+                    Some(
+                        glint_i18n::pick(
+                            "Kept when you import a file or restore it.",
+                            "Gardée quand vous importez un fichier ou la restaurez.",
+                        )
+                        .into(),
+                    ),
+                    th,
+                    ui::button(
+                        "config-restore",
+                        glint_i18n::pick("Restore", "Restaurer"),
+                        Btn::Secondary,
+                        th,
+                        move |w, cx| restore((), w, cx),
+                    ),
+                )
+                .into_any_element(),
+            );
+        }
         if let Some(note) = &self.config_note {
             config.push(
                 div()
@@ -220,23 +295,7 @@ impl SettingsPanel {
             ui::section(tt.config, Some(tt.config_hint.into()), th, config).into_any_element(),
         );
 
-        out.push(
-            ui::section(
-                tt.updates,
-                None,
-                th,
-                vec![
-                    ui::row(
-                        format!("{} {}", fmt(tt.version, &[&updates::VERSION]), tt.preview),
-                        Some(t().x.updates_soon.into()),
-                        th,
-                        div(),
-                    )
-                    .into_any_element(),
-                ],
-            )
-            .into_any_element(),
-        );
+        out.push(ui::section(tt.updates, None, th, vec![self.updates_row(th)]).into_any_element());
 
         // Performance.
         let measure = if self.measuring {
@@ -323,6 +382,85 @@ impl SettingsPanel {
         out
     }
 
+    /// The version, what the last check found, and its button.
+    fn updates_row(&self, th: &Theme) -> AnyElement {
+        use updates::Status;
+        let tt = &t().s;
+        let status = updates::status();
+        let line: SharedString = match &status {
+            Status::Checking => tt.checking.into(),
+            Status::Available(i) => fmt(tt.update_available, &[&i.version]).into(),
+            Status::Downloading(None) => tt.downloading.into(),
+            Status::Downloading(Some(f)) => fmt(
+                tt.downloading_pct,
+                &[&glint_i18n::percent((f * 100.0).round())],
+            )
+            .into(),
+            Status::Installing => tt.installing.into(),
+            Status::UpToDate => tt.up_to_date.into(),
+            Status::Error(_) => tt.update_failed.into(),
+            Status::Idle => tt.updates_auto.into(),
+        };
+        let button = match &status {
+            Status::Available(_) => {
+                ui::button("update-install", tt.install, Btn::Primary, th, |_, _| {
+                    updates::install(glint_desktop::shell::restore)
+                })
+            }
+            s => ui::button(
+                "update-check",
+                if s.busy() {
+                    tt.checking_short
+                } else {
+                    tt.check_now
+                },
+                Btn::Secondary,
+                th,
+                |_, _| updates::check(true),
+            )
+            .opacity(if s.busy() { 0.5 } else { 1.0 }),
+        };
+        let notes = match &status {
+            Status::Available(i) => i.notes.clone(),
+            _ => None,
+        };
+        let colour = match &status {
+            Status::Error(_) => th.red,
+            Status::Available(_) => th.accent,
+            _ => th.dim,
+        };
+        let progress = match status {
+            Status::Downloading(f) => Some(f.unwrap_or(0.3)),
+            Status::Installing => Some(1.0),
+            _ => None,
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .min_h(px(44.0))
+                    .py(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(ui::text(fmt(tt.version, &[&updates::VERSION]), 13.0, th.fg))
+                            .child(ui::text(line, 12.0, colour).mt(px(2.0))),
+                    )
+                    .child(button),
+            )
+            .children(progress.map(|f| ui::progress(f, th.accent, th)))
+            .children(notes.map(|n| ui::hint(n, th).mt(px(6.0))))
+            .into_any_element()
+    }
+
     fn files(title: &str) -> Files {
         Files {
             title: title.into(),
@@ -378,21 +516,33 @@ impl SettingsPanel {
                         return Err("too large".to_string());
                     }
                     let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-                    let new = config_file::import(&text, &now)?;
-                    glint_settings::storage::back_up(&now);
-                    Ok(Some(new))
+                    Ok(Some(config_file::import(&text, &now)?))
                 })
                 .await;
-            let note = match read {
-                Ok(None) => return,
-                Ok(Some(new)) => {
-                    settings.update(cx, |s, cx| s.set(cx, |v| *v = new));
-                    t().s.imported.to_string()
-                }
-                Err(e) => e,
-            };
+            // Nothing changes before the user says yes.
             this.update(cx, |p, cx| {
-                p.config_note = Some(note);
+                match read {
+                    Ok(None) => return,
+                    Ok(Some(new)) => {
+                        let widgets = new
+                            .slots
+                            .iter()
+                            .flatten()
+                            .filter(|s| !s.starts_with("apps") && *s != glint_settings::SEPARATOR)
+                            .count();
+                        let apps = new.pins.as_ref().map_or(0, Vec::len);
+                        let summary = fmt(
+                            glint_i18n::pick(
+                                "This file holds {} widgets and {} apps. It replaces the dock you have now.",
+                                "Ce fichier contient {} widgets et {} apps. Il remplace le dock actuel.",
+                            ),
+                            &[&widgets, &apps],
+                        );
+                        p.pending_import = Some((summary, new));
+                        p.config_note = None;
+                    }
+                    Err(e) => p.config_note = Some(e),
+                }
                 cx.notify();
             })
             .ok();

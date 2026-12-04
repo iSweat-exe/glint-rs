@@ -7,8 +7,8 @@
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_DWORD, REG_SZ, RRF_RT_REG_BINARY,
-    RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW,
-    RegOpenKeyExW, RegSetKeyValueW,
+    RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegDeleteTreeW,
+    RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
 };
 use windows::core::PWSTR;
 
@@ -116,6 +116,12 @@ fn write(
 pub fn delete(key: &str, name: &str) {
     let (k, n) = (wide(key), wide(name));
     let _ = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, pcwstr(&k), pcwstr(&n)) };
+}
+
+/// A key and everything in it.
+pub fn delete_key(key: &str) {
+    let k = wide(key);
+    let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, pcwstr(&k)) };
 }
 
 /// The names of the keys inside a key.

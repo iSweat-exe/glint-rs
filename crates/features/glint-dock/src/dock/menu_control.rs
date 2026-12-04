@@ -79,6 +79,8 @@ impl Dock {
                 glint_host::view(&ctx, cx, glint_settings_panel::SettingsPanel::new).into()
             }
             MenuKind::Gallery => glint_host::view(&ctx, cx, glint_gallery::Gallery::new).into(),
+            MenuKind::Welcome => glint_host::view(&ctx, cx, glint_panels::Welcome::new).into(),
+            MenuKind::WhatsNew => glint_host::view(&ctx, cx, glint_panels::WhatsNew::new).into(),
             MenuKind::Panel(k) => glint_panels::panel(k, &ctx, cx),
             MenuKind::Folder => {
                 let (id, editing, front) = (self.folder.clone(), self.editing, self.front);
@@ -93,13 +95,14 @@ impl Dock {
                     .into()
             }
             MenuKind::Preview => {
-                let (windows, ui, thumbs) = (
+                let (windows, ui, thumbs, app) = (
                     self.previewed.clone(),
                     self.ui.0 as isize,
                     self.thumbs.clone(),
+                    self.previewed_app.clone(),
                 );
                 glint_host::view(&ctx, cx, move |ctx, _| {
-                    Previews::new(ctx, windows, ui, thumbs)
+                    Previews::new(ctx, windows, ui, thumbs, app)
                 })
                 .into()
             }
@@ -135,6 +138,7 @@ impl Dock {
                 .menu_app
                 .and_then(|i| self.apps.get(i))
                 .is_some_and(|a| a.app.pinned),
+            update: self.menu_update,
         }
     }
 
@@ -159,6 +163,10 @@ impl Dock {
             MenuKind::Context | MenuKind::Preview | MenuKind::Folder | MenuKind::Widget
         );
         let again = !anew && self.open_menu() == Some(kind);
+        if kind == MenuKind::Context {
+            // What the menu offers is fixed while it is open.
+            self.menu_update = glint_update::available().is_some();
+        }
         for m in &mut self.menus {
             m.close(now);
         }

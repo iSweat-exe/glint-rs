@@ -10,7 +10,7 @@
 pub mod catalog;
 pub mod face;
 mod faces;
-mod kit;
+pub mod kit;
 pub mod metrics;
 mod model;
 

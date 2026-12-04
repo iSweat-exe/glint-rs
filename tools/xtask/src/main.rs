@@ -7,10 +7,12 @@
 //! - `headers`: every code file starts with Glint's copyright notice;
 //!   `headers --fix` adds the missing ones.
 //! - `layers`: no crate depends on a layer above its own.
+//! - `installer`: the release app and its installer, in `target/installer`.
 
 #![forbid(unsafe_code)]
 
 mod headers;
+mod installer;
 mod layers;
 
 use std::path::{Path, PathBuf};
@@ -23,7 +25,8 @@ fn main() -> ExitCode {
         ["headers"] => headers::check(&root()),
         ["headers", "--fix"] => headers::fix(&root()),
         ["layers"] => layers::check(&root()),
-        _ => Err("usage: cargo xtask headers [--fix] | layers".to_string()),
+        ["installer"] => installer::build(&root()),
+        _ => Err("usage: cargo xtask headers [--fix] | layers | installer".to_string()),
     };
     match result {
         Ok(message) => {

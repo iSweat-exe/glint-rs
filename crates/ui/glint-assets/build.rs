@@ -14,6 +14,13 @@ fn main() {
     let mut files = Vec::new();
     collect(&root, &root, &mut files);
     files.sort();
+    // An empty list would build a Glint with no fonts and no icons, silently.
+    assert!(
+        files.iter().any(|f| f.starts_with("fonts"))
+            && files.iter().any(|f| f.starts_with("icons")),
+        "no fonts or icons found in {}",
+        root.display()
+    );
     let mut out = String::from("static FILES: &[(&str, &[u8])] = &[\n");
     for rel in &files {
         let abs = root.join(rel);
@@ -32,9 +39,7 @@ fn main() {
 }
 
 fn collect(root: &Path, dir: &Path, files: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
+    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {

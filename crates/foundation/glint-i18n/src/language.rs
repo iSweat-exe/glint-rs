@@ -28,6 +28,28 @@ impl Language {
         Language::It,
     ];
 
+    /// The two letters services ask for ("en"); English for `System`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Language::System | Language::En => "en",
+            Language::Fr => "fr",
+            Language::De => "de",
+            Language::Es => "es",
+            Language::It => "it",
+        }
+    }
+
+    /// The language of a two-letter code (English if unknown).
+    pub fn from_code(code: &str) -> Language {
+        match code {
+            "fr" => Language::Fr,
+            "de" => Language::De,
+            "es" => Language::Es,
+            "it" => Language::It,
+            _ => Language::En,
+        }
+    }
+
     /// The language's own name (never translated).
     pub fn native_name(self) -> &'static str {
         match self {

@@ -29,6 +29,31 @@ pub struct Strings {
     pub clock: ClockText,
     pub media: MediaText,
     pub x: States,
+    pub welcome: WelcomeText,
+    pub whats_new: WhatsNewText,
+}
+
+/// The first-launch tour.
+pub struct WelcomeText {
+    pub title: &'static str,
+    pub lead: &'static str,
+    pub look: &'static str,
+    pub dock_style: &'static str,
+    pub weather: &'static str,
+    pub weather_hint: &'static str,
+    pub widgets: &'static str,
+    pub widgets_hint: &'static str,
+    pub add_widgets: &'static str,
+    pub start: &'static str,
+}
+
+/// The card shown once after an update.
+pub struct WhatsNewText {
+    /// "What's new in Glint {}".
+    pub label: &'static str,
+    pub eyebrow: &'static str,
+    pub fallback: &'static str,
+    pub carry_on: &'static str,
 }
 
 pub struct Common {
@@ -156,6 +181,11 @@ pub struct SettingsText {
     pub check_now: &'static str,
     pub install: &'static str,
     pub updates_auto: &'static str,
+    pub downloading: &'static str,
+    pub downloading_pct: &'static str,
+    pub installing: &'static str,
+    pub update_failed: &'static str,
+    pub checking_short: &'static str,
     pub version: &'static str,
     pub preview: &'static str,
     pub perf: &'static str,
@@ -371,6 +401,20 @@ pub struct States {
     pub home_token: &'static str,
     pub home_connecting: &'static str,
     pub home_none: &'static str,
+    pub home_manage: &'static str,
+    pub home_done: &'static str,
+    pub hue_find: &'static str,
+    pub hue_searching: &'static str,
+    pub hue_ip: &'static str,
+    pub hue_pair: &'static str,
+    pub hue_pair_again: &'static str,
+    pub hue_paired: &'static str,
+    pub hue_press: &'static str,
+    pub hue_none_found: &'static str,
+    pub hue_hint: &'static str,
+    pub ha_hint: &'static str,
+    pub ha_token_saved: &'static str,
+    pub add_own_widget: &'static str,
     pub wall_of_day: &'static str,
     pub wall_settings: &'static str,
     pub wall_offline: &'static str,

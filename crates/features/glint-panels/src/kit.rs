@@ -171,3 +171,50 @@ pub fn tip_text(title: String, value: &str, th: &Theme, window: &Window) -> Div 
             window,
         ))
 }
+
+/// Where the pointer is over a chart: which sample, and the pointer's place
+/// (none when it left).
+pub type OverChart = std::rc::Rc<dyn Fn(Option<(usize, Point<Pixels>)>, &mut App)>;
+
+/// A sparkline (Sparkline.tsx) that says which sample the pointer is over.
+pub fn spark(
+    id: &'static str,
+    values: &[f32],
+    w: f32,
+    h: f32,
+    max: f32,
+    color: Hsla,
+    over: OverChart,
+) -> Stateful<Div> {
+    let leave = over.clone();
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .w(glint_ui::zpx(w))
+        .h(glint_ui::zpx(h))
+        .on_hover(move |hovered, _, cx| {
+            if !*hovered {
+                leave(None, cx);
+            }
+        })
+        .child(glint_widgets::kit::sparkline(
+            values, w, h, max, color, false,
+        ))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .children((0..values.len()).map(|i| {
+                    let over = over.clone();
+                    div()
+                        .id((id, i))
+                        .h_full()
+                        .flex_1()
+                        .on_mouse_move(move |e, _, cx| over(Some((i, e.position)), cx))
+                })),
+        )
+}

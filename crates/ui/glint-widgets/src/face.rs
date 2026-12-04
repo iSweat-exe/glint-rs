@@ -281,10 +281,10 @@ pub fn tr(en: &'static str, fr: &'static str) -> &'static str {
 /// "Oct 1", "1 oct.".
 pub fn month_day(month: u32, day: u32) -> String {
     let m = short_month(month);
-    if glint_i18n::is_french() {
-        format!("{day} {m}")
-    } else {
-        format!("{m} {day}")
+    match glint_i18n::current() {
+        glint_i18n::Language::De => format!("{day}. {m}"),
+        glint_i18n::Language::En => format!("{m} {day}"),
+        _ => format!("{day} {m}"),
     }
 }
 
@@ -303,6 +303,7 @@ pub fn short_month(month: u32) -> &'static str {
 
 /// "1,234.5", "1 234,5".
 pub fn num(v: f64, decimals: usize) -> String {
+    let comma = glint_i18n::is_continental();
     let fr = glint_i18n::is_french();
     let s = format!("{:.*}", decimals, v.abs());
     let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
@@ -312,12 +313,18 @@ pub fn num(v: f64, decimals: usize) -> String {
     }
     for (i, c) in int.chars().enumerate() {
         if i > 0 && (int.len() - i).is_multiple_of(3) {
-            out.push(if fr { '\u{202f}' } else { ',' });
+            out.push(if fr {
+                '\u{202f}'
+            } else if comma {
+                '.'
+            } else {
+                ','
+            });
         }
         out.push(c);
     }
     if !frac.is_empty() {
-        out.push(if fr { ',' } else { '.' });
+        out.push(if comma { ',' } else { '.' });
         out.push_str(frac);
     }
     out

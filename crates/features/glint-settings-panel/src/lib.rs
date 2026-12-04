@@ -35,6 +35,13 @@ enum Page {
     General,
 }
 
+/// The next Settings opens on General (the "Update to…" entry).
+static ON_GENERAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn open_on_general() {
+    ON_GENERAL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub struct SettingsPanel {
     ctx: Ctx,
     page: Page,
@@ -46,6 +53,8 @@ pub struct SettingsPanel {
     stats: Option<stats::Stats>,
     measuring: bool,
     config_note: Option<String>,
+    /// A file read and waiting for a yes: what it holds, and the settings.
+    pending_import: Option<(String, glint_settings::DockSettings)>,
     scroll: ScrollHandle,
 }
 
@@ -55,8 +64,13 @@ impl SettingsPanel {
         let page = match std::env::var("GLINT_DOCK_OPEN").ok().as_deref() {
             Some("settings/dock") => Page::Dock,
             Some("settings/general") => Page::General,
+            _ if ON_GENERAL.swap(false, std::sync::atomic::Ordering::Relaxed) => Page::General,
             _ => Page::Appearance,
         };
+        // Opening Settings looks for an update once, if none was asked for yet.
+        if glint_update::status() == glint_update::Status::Idle {
+            glint_update::check(false);
+        }
         Self {
             ctx,
             page,
@@ -67,6 +81,7 @@ impl SettingsPanel {
             stats: None,
             measuring: false,
             config_note: None,
+            pending_import: None,
             scroll: ScrollHandle::new(),
         }
     }

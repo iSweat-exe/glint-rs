@@ -6,9 +6,15 @@
 
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
-/// Windows' display language is French.
-pub fn system_is_french() -> bool {
-    // Primary language of the Windows display language (LANG_FRENCH = 0x0C).
+/// The primary language of Windows' display language: "fr", "de", "es" or
+/// "it", else "en".
+pub fn system_language() -> &'static str {
     let lang = unsafe { GetUserDefaultUILanguage() };
-    lang & 0x3ff == 0x0c
+    match lang & 0x3ff {
+        0x0c => "fr",
+        0x07 => "de",
+        0x0a => "es",
+        0x10 => "it",
+        _ => "en",
+    }
 }

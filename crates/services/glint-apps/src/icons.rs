@@ -81,11 +81,32 @@ impl AppIcon {
             .map(|i| image::imageops::resize(&i, width, height, FilterType::CatmullRom))
             .map(image::RgbaImage::into_raw)
             .unwrap_or_default();
+        // The filter overshoots at sharp edges: a colour cannot be above its
+        // alpha once premultiplied, and would turn to white un-premultiplied.
+        let mut bgra = bgra;
+        for p in bgra.as_chunks_mut::<4>().0 {
+            let a = p[3];
+            for c in &mut p[..3] {
+                *c = (*c).min(a);
+            }
+        }
         AppIcon {
             width,
             height,
             bgra,
             small: self.small,
+        }
+    }
+
+    /// The shell's bitmaps have straight alpha (their colours go up to 255
+    /// where the pixel is half see-through): premultiplied here, as the rest
+    /// expects. Taken as premultiplied, edges came out brighter, up to white.
+    fn premultiply(&mut self) {
+        for p in self.bgra.as_chunks_mut::<4>().0 {
+            let a = u32::from(p[3]);
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) * a + 127) / 255) as u8;
+            }
         }
     }
 
@@ -196,6 +217,7 @@ fn from_shell(path: &str, px: u32) -> Option<AppIcon> {
             small,
         };
         icon.make_visible();
+        icon.premultiply();
         Some(icon.cropped())
     }
 }
@@ -272,7 +294,7 @@ fn from_hicon(icon: HICON) -> Option<AppIcon> {
     }
 }
 
-/// The bitmap's pixels as BGRA (premultiplied, as the shell gives them).
+/// The bitmap's pixels as BGRA, as the bitmap holds them.
 unsafe fn bitmap_bgra(hbmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     unsafe {
         let mut bm = BITMAP::default();
@@ -367,6 +389,21 @@ mod tests {
         let (w, h, px) = icon(256, 256).scaled(64);
         assert_eq!((w, h, px.len()), (64, 64, 64 * 64 * 4));
         assert_eq!(icon(48, 48).scaled(256).0, 48);
+    }
+
+    #[test]
+    fn the_shells_straight_alpha_is_premultiplied() {
+        // A dark tile's edge: colour 30, half see-through, from the shell.
+        let mut tile = AppIcon {
+            width: 1,
+            height: 1,
+            bgra: vec![30, 30, 30, 128],
+            small: true,
+        };
+        tile.premultiply();
+        assert_eq!(tile.bgra, [15, 15, 15, 128]);
+        // Back to straight for drawing: the colour it started with.
+        assert_eq!(tile.scaled(1).2, [30, 30, 30, 128]);
     }
 
     #[test]

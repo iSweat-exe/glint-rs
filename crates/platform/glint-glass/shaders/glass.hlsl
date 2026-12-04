@@ -29,6 +29,8 @@ cbuffer U : register(b0) {
 };
 
 Texture2D desktop : register(t0);
+// The desktop blurred (blur.hlsl): what the frost shows. The desktop itself when clear.
+Texture2D blurred : register(t1);
 SamplerState samp : register(s0);
 
 float4 vs(uint i : SV_VertexID) : SV_Position {
@@ -87,15 +89,22 @@ float3 sample_at(float2 px) {
   return desktop.SampleLevel(samp, px / tex_size, 0).rgb;
 }
 
+// What is under the glass: the desktop, or its Gaussian blur (a ring of a few
+// reads showed the desktop several times over instead of blurring it).
 float3 frosted(float2 px) {
   if (blur <= 0.0) return sample_at(px);
-  float3 acc = sample_at(px) * 0.2;
-  [unroll] for (uint k = 0; k < 8; k++) {
-    float a = k * 0.7853982;
-    float ring = (k & 1) == 1 ? 1.0 : 0.5;
-    acc += sample_at(px + float2(cos(a), sin(a)) * blur * ring) * 0.1;
-  }
-  return acc;
+  return blurred.SampleLevel(samp, px / tex_size, 0).rgb;
+}
+
+// Frost as a material: the blur drained colour from what it spread, so it is
+// given back some (Apple's materials raise saturation), and a grain of one
+// level keeps the soft gradients from banding in 8 bits.
+float3 finish_frost(float3 col, float2 px) {
+  float strength = saturate(blur / (16.0 * dpr));
+  float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
+  col = saturate(lum + (col - lum) * (1.0 + 0.3 * strength));
+  float grain = frac(sin(dot(px, float2(12.9898, 78.233))) * 43758.5453);
+  return col + (grain - 0.5) * (1.5 / 255.0);
 }
 
 float4 ps(float4 pos : SV_Position) : SV_Target {
@@ -132,6 +141,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
   } else {
     col = frosted(at + disp);
   }
+
+  if (blur > 0.0) col = finish_frost(col, pos.xy);
 
   float rim = 1.0 - pow(1.0 - min(from_edge / dpr, 1.0), 2.0);
   float facing = 0.0;

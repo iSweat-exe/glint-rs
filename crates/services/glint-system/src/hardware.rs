@@ -41,7 +41,17 @@ pub struct Snapshot {
     /// the upload (KB per second).
     pub cpu_history: Vec<f32>,
     pub net_history: Vec<(f32, f32)>,
+    /// The last minute, a sample every `SAMPLE_SECS`, the newest last: the
+    /// CPU, the memory and the GPU (0..1), the download plus the upload
+    /// (KB per second).
+    pub cpu_minute: Vec<f32>,
+    pub memory_minute: Vec<f32>,
+    pub gpu_minute: Vec<f32>,
+    pub net_minute: Vec<f32>,
 }
+
+/// Seconds between two samples.
+pub const SAMPLE_SECS: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gpu {
@@ -49,12 +59,18 @@ pub struct Gpu {
     /// 0..1.
     pub load: f32,
     pub temp: Option<f32>,
+    /// Memory of its own in use and in all, GB (none for an integrated one).
+    pub memory_gb: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Battery {
     pub level: f32,
     pub charging: bool,
+    /// Plugged in (charging or full).
+    pub plugged: bool,
+    /// Windows' battery saver is on.
+    pub saver: bool,
     pub minutes_left: Option<u32>,
 }
 
@@ -104,6 +120,22 @@ fn read() -> Result<Snapshot, String> {
         push(&mut h.1, (net_down_kbps, net_up_kbps), 40);
         h.clone()
     };
+    let minute = {
+        type Minute = [Vec<f32>; 4];
+        static MINUTE: Mutex<Minute> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
+        let mut m = MINUTE.lock();
+        let samples = (60 / SAMPLE_SECS) as usize;
+        push(&mut m[0], cpu, samples);
+        push(
+            &mut m[1],
+            memory_used_gb / memory_total_gb.max(0.1),
+            samples,
+        );
+        push(&mut m[2], gpu.as_ref().map_or(0.0, |g| g.load), samples);
+        push(&mut m[3], net_down_kbps + net_up_kbps, samples);
+        m.clone()
+    };
+    let [cpu_minute, memory_minute, gpu_minute, net_minute] = minute;
     Ok(Snapshot {
         cpu,
         cpu_name: cpu_name(),
@@ -117,6 +149,10 @@ fn read() -> Result<Snapshot, String> {
         disks: disks(),
         cpu_history,
         net_history,
+        cpu_minute,
+        memory_minute,
+        gpu_minute,
+        net_minute,
     })
 }
 
@@ -203,6 +239,8 @@ fn battery() -> Option<Battery> {
     Some(Battery {
         level: f32::from(s.BatteryLifePercent) / 100.0,
         charging: s.BatteryFlag & 8 != 0 || s.ACLineStatus == 1,
+        plugged: s.ACLineStatus == 1,
+        saver: s.SystemStatusFlag == 1,
         minutes_left: (s.BatteryLifeTime != u32::MAX).then_some(s.BatteryLifeTime / 60),
     })
 }

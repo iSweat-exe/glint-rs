@@ -30,7 +30,7 @@ use std::mem::size_of;
 
 use crate::capture::wgc::Layer;
 use crate::scene::SCENE;
-use crate::shaders::{BLIT_HLSL, bytes, compile, compile_src};
+use crate::shaders::{BLIT_HLSL, BLUR_HLSL, bytes, compile, compile_src};
 use crate::uniforms::*;
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::{
@@ -41,8 +41,8 @@ use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN,
-    DXGI_SAMPLE_DESC,
+    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT,
+    DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
@@ -67,6 +67,27 @@ struct Blit {
     sampler: ID3D11SamplerState,
 }
 
+/// The frost: the desktop texture blurred, by two passes (horizontal into
+/// `tmp`, vertical into `out`), in half floats: a blur of 8 bits shows bands.
+struct Frost {
+    vs: ID3D11VertexShader,
+    ps: ID3D11PixelShader,
+    cbuf: ID3D11Buffer,
+    /// Linear, clamped: bilinear filtering weights the pairs of taps.
+    sampler: ID3D11SamplerState,
+    tmp: Option<Layer2>,
+    out: Option<Layer2>,
+    /// What `out` was made from: the desktop's generation, the blur, the size.
+    made: Option<(u64, u32, (u32, u32))>,
+}
+
+/// A texture drawn into and read from.
+struct Layer2 {
+    srv: ID3D11ShaderResourceView,
+    rtv: ID3D11RenderTargetView,
+    size: (u32, u32),
+}
+
 pub struct Renderer {
     device: ID3D11Device,
     ctx: ID3D11DeviceContext,
@@ -81,7 +102,10 @@ pub struct Renderer {
     blend: ID3D11BlendState,
     raster: ID3D11RasterizerState,
     desktop: Option<Desktop>,
+    /// Counts the desktop's changes: the frost is made again when it moves.
+    generation: u64,
     blit: Blit,
+    frost: Frost,
     swap: Option<(IDXGISwapChain1, ID3D11RenderTargetView, (u32, u32))>,
     /// The visual's content was committed, and whether it shows (not hidden).
     committed: bool,
@@ -251,6 +275,52 @@ impl Renderer {
                 }
             };
 
+            let frost = {
+                let vs_code = compile_src(BLUR_HLSL, s!("vs"), s!("vs_4_0"))?;
+                let ps_code = compile_src(BLUR_HLSL, s!("ps"), s!("ps_4_0"))?;
+                let (mut vs, mut ps, mut cbuf, mut sampler) = (None, None, None, None);
+                device
+                    .CreateVertexShader(bytes(&vs_code), None, Some(&mut vs))
+                    .map_err(err("blur vertex shader"))?;
+                device
+                    .CreatePixelShader(bytes(&ps_code), None, Some(&mut ps))
+                    .map_err(err("blur pixel shader"))?;
+                device
+                    .CreateBuffer(
+                        &D3D11_BUFFER_DESC {
+                            ByteWidth: 16,
+                            Usage: D3D11_USAGE_DEFAULT,
+                            BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+                            ..Default::default()
+                        },
+                        None,
+                        Some(&mut cbuf),
+                    )
+                    .map_err(err("blur constants"))?;
+                device
+                    .CreateSamplerState(
+                        &D3D11_SAMPLER_DESC {
+                            Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                            AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
+                            AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
+                            AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
+                            MaxLOD: f32::MAX,
+                            ..Default::default()
+                        },
+                        Some(&mut sampler),
+                    )
+                    .map_err(err("blur sampler"))?;
+                Frost {
+                    vs: vs.ok_or("blur vertex shader: none")?,
+                    ps: ps.ok_or("blur pixel shader: none")?,
+                    cbuf: cbuf.ok_or("blur constants: none")?,
+                    sampler: sampler.ok_or("blur sampler: none")?,
+                    tmp: None,
+                    out: None,
+                    made: None,
+                }
+            };
+
             Ok(Self {
                 device,
                 ctx,
@@ -265,7 +335,9 @@ impl Renderer {
                 blend: blend.ok_or("blend state: none")?,
                 raster: raster.ok_or("rasterizer state: none")?,
                 desktop: None,
+                generation: 0,
                 blit,
+                frost,
                 swap: None,
                 committed: false,
                 shown: false,
@@ -286,6 +358,7 @@ impl Renderer {
         part: (usize, usize, usize, usize),
     ) -> Result<(), String> {
         self.ensure_desktop((w, h))?;
+        self.generation += 1;
         let Some(d) = &self.desktop else {
             return Ok(());
         };
@@ -371,6 +444,7 @@ impl Renderer {
     /// pixels ever leaving the GPU.
     pub fn compose(&mut self, size: (u32, u32), layers: &[Layer]) -> Result<(), String> {
         self.ensure_desktop(size)?;
+        self.generation += 1;
         let Some(d) = &self.desktop else {
             return Ok(());
         };
@@ -427,6 +501,120 @@ impl Renderer {
             ctx.PSSetShaderResources(0, Some(&[None]));
             ctx.OMSetRenderTargets(None, None);
         }
+        Ok(())
+    }
+
+    /// A half-float texture to draw the blur into and read it from.
+    fn layer(&self, size: (u32, u32)) -> Result<Layer2, String> {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: size.0,
+            Height: size.1,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_R16G16B16A16_FLOAT,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
+            ..Default::default()
+        };
+        unsafe {
+            let mut tex = None;
+            self.device
+                .CreateTexture2D(&desc, None, Some(&mut tex))
+                .map_err(err("frost texture"))?;
+            let tex: ID3D11Texture2D = tex.ok_or("frost texture: none")?;
+            let (mut srv, mut rtv) = (None, None);
+            self.device
+                .CreateShaderResourceView(&tex, None, Some(&mut srv))
+                .map_err(err("frost view"))?;
+            self.device
+                .CreateRenderTargetView(&tex, None, Some(&mut rtv))
+                .map_err(err("frost target"))?;
+            Ok(Layer2 {
+                srv: srv.ok_or("frost view: none")?,
+                rtv: rtv.ok_or("frost target: none")?,
+                size,
+            })
+        }
+    }
+
+    /// The desktop texture blurred by a Gaussian of `sigma` device px, into
+    /// `frost.out`; nothing is done while it is already that.
+    fn blur(&mut self, sigma: f32) -> Result<(), String> {
+        let Some((size, srv)) = self.desktop.as_ref().map(|d| (d.size, d.srv.clone())) else {
+            return Ok(());
+        };
+        let key = (self.generation, sigma.to_bits(), size);
+        if self.frost.made == Some(key) {
+            return Ok(());
+        }
+        for slot in 0..2 {
+            let kept = if slot == 0 {
+                &self.frost.tmp
+            } else {
+                &self.frost.out
+            };
+            if kept.as_ref().is_none_or(|l| l.size != size) {
+                let made = self.layer(size)?;
+                if slot == 0 {
+                    self.frost.tmp = Some(made);
+                } else {
+                    self.frost.out = Some(made);
+                }
+            }
+        }
+        let (Some(tmp), Some(out)) = (&self.frost.tmp, &self.frost.out) else {
+            return Ok(());
+        };
+        // Three sigmas hold all but a thousandth of the Gaussian.
+        let taps = (sigma * 3.0).ceil().clamp(1.0, 96.0);
+        let f = &self.frost;
+        unsafe {
+            let ctx = &self.ctx;
+            // The last picture's views may still be bound as inputs.
+            ctx.PSSetShaderResources(0, Some(&[None, None]));
+            ctx.OMSetBlendState(None, None, 0xffff_ffff);
+            ctx.RSSetState(&self.raster);
+            ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
+                TopLeftX: 0.0,
+                TopLeftY: 0.0,
+                Width: size.0 as f32,
+                Height: size.1 as f32,
+                MinDepth: 0.0,
+                MaxDepth: 1.0,
+            }]));
+            ctx.RSSetScissorRects(Some(&[RECT {
+                left: 0,
+                top: 0,
+                right: size.0 as i32,
+                bottom: size.1 as i32,
+            }]));
+            ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ctx.IASetInputLayout(None);
+            ctx.VSSetShader(&f.vs, None);
+            ctx.PSSetShader(&f.ps, None);
+            ctx.PSSetConstantBuffers(0, Some(&[Some(f.cbuf.clone())]));
+            ctx.PSSetSamplers(0, Some(&[Some(f.sampler.clone())]));
+            let passes = [
+                (&srv, &tmp.rtv, [1.0 / size.0 as f32, 0.0]),
+                (&tmp.srv, &out.rtv, [0.0, 1.0 / size.1 as f32]),
+            ];
+            for (from, to, step) in passes {
+                // The view read by the last pass may still be bound as an input.
+                ctx.PSSetShaderResources(0, Some(&[None]));
+                ctx.OMSetRenderTargets(Some(&[Some(to.clone())]), None);
+                let c = [step[0], step[1], sigma, taps];
+                ctx.UpdateSubresource(&f.cbuf, 0, None, c.as_ptr() as *const _, 0, 0);
+                ctx.PSSetShaderResources(0, Some(&[Some(from.clone())]));
+                ctx.Draw(3, 0);
+            }
+            ctx.PSSetShaderResources(0, Some(&[None]));
+            ctx.OMSetRenderTargets(None, None);
+        }
+        self.frost.made = Some(key);
         Ok(())
     }
 
@@ -506,6 +694,15 @@ impl Renderer {
         );
         self.ensure_swap(size)?;
         let scene = SCENE.lock().clone();
+        // The frost blurs the desktop once per picture, not once per surface.
+        let frosted = scene
+            .look
+            .as_ref()
+            .filter(|l| l.blur > 0.0)
+            .map(|l| l.blur * scene.dpr);
+        if let Some(sigma) = frosted {
+            self.blur(sigma)?;
+        }
         let (Some((swap, rtv, _)), Some(desktop)) = (&self.swap, &self.desktop) else {
             return Ok(());
         };
@@ -529,7 +726,10 @@ impl Renderer {
                 ctx.VSSetShader(&self.vs, None);
                 ctx.PSSetShader(&self.ps, None);
                 ctx.PSSetConstantBuffers(0, Some(&[Some(self.cbuf.clone())]));
-                ctx.PSSetShaderResources(0, Some(&[Some(desktop.srv.clone())]));
+                let frost = frosted
+                    .and(self.frost.out.as_ref())
+                    .map_or_else(|| desktop.srv.clone(), |l| l.srv.clone());
+                ctx.PSSetShaderResources(0, Some(&[Some(desktop.srv.clone()), Some(frost)]));
                 ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
                 // Where the pill will be when this frame is on screen: the UI
                 // evaluates the same slide for the same vblank.

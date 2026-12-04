@@ -10,8 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glint_core::feed::Feed;
+use glint_core::paths;
 use glint_platform::time::{self, civil_from_days, days_from_civil};
 use glint_platform::{http, secrets};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
@@ -21,9 +24,36 @@ pub struct Event {
     pub end: i64,
     pub all_day: bool,
     pub color: u32,
+    pub location: String,
+    /// Where it comes from ("calendar.google.com"); empty for this PC's own.
+    pub source: String,
+    /// Set for an event of this PC (see `add_local`).
+    pub local: Option<u64>,
 }
 
 impl Event {
+    /// The first and the last local day (as days from 1970) it covers: a
+    /// whole-day event ends the evening before its end.
+    pub fn span(&self) -> (i64, i64) {
+        let day = |ms: i64| {
+            let (y, m, d, ..) = time::local_of(ms);
+            days_from_civil(y, m, d)
+        };
+        let first = day(self.start);
+        let last = if self.end > self.start {
+            day(self.end - 1)
+        } else {
+            first
+        };
+        (first, last.max(first))
+    }
+
+    /// It covers the local day `day` (days from 1970).
+    pub fn covers(&self, day: i64) -> bool {
+        let (first, last) = self.span();
+        (first..=last).contains(&day)
+    }
+
     /// Days from today (0 = today; before, when it already started).
     pub fn day(&self) -> i64 {
         let day = |ms: i64| {
@@ -68,6 +98,7 @@ static FEED: Feed<Vec<Event>> = Feed::new("calendar", Duration::from_secs(900), 
                 parse_ics(
                     &text,
                     COLORS[i % COLORS.len()],
+                    &http::host_of(url),
                     now,
                     now + HORIZON,
                     &mut out,
@@ -80,15 +111,127 @@ static FEED: Feed<Vec<Event>> = Feed::new("calendar", Duration::from_secs(900), 
     if let (false, Some(e)) = (read, error) {
         return Err(e);
     }
-    out.sort_by_key(|e| e.start);
+    out.sort_by(|a, b| (a.start, &a.title, a.end).cmp(&(b.start, &b.title, b.end)));
+    // The same event in two calendars shows once.
+    out.dedup_by(|a, b| a.start == b.start && a.end == b.end && a.title == b.title);
     out.truncate(MAX_EVENTS);
     Ok(out)
 });
 
-/// Events not ended yet, for the next 60 days, soonest first.
+/// Events not ended yet, for the next 60 days, soonest first: those of the
+/// calendars, and this PC's own.
 pub fn events() -> Option<Arc<Vec<Event>>> {
-    FEED.get()
+    let now = time::unix_ms();
+    let own: Vec<Event> = local_events().into_iter().filter(|e| e.end > now).collect();
+    match (FEED.get(), own.is_empty()) {
+        (feed, true) => feed,
+        (None, false) => Some(Arc::new(own)),
+        (Some(feed), false) => {
+            let mut all: Vec<Event> = feed.iter().cloned().chain(own).collect();
+            all.sort_by_key(|e| e.start);
+            Some(Arc::new(all))
+        }
+    }
 }
+
+/// Reads the calendars again now (after a failure).
+pub fn retry() {
+    FEED.refresh();
+}
+
+/// An event of this PC, stored in `calendar-local.json` (the previous app kept
+/// them in the widget's settings).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Own {
+    id: u64,
+    title: String,
+    /// Ms since 1970.
+    start: i64,
+    all_day: bool,
+}
+
+static OWN: Mutex<Option<Vec<Own>>> = Mutex::new(None);
+
+fn own_file() -> Option<std::path::PathBuf> {
+    paths::config_dir().map(|d| d.join("calendar-local.json"))
+}
+
+fn with_own<T>(f: impl FnOnce(&mut Vec<Own>) -> T) -> T {
+    let mut guard = OWN.lock();
+    let all = guard.get_or_insert_with(|| {
+        own_file()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    });
+    f(all)
+}
+
+fn save_own(all: &[Own]) {
+    let Some(path) = own_file() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match serde_json::to_string(all) {
+        Ok(text) => {
+            if let Err(e) = std::fs::write(&path, text) {
+                log::warn!("calendar: {e}");
+            }
+        }
+        Err(e) => log::warn!("calendar: {e}"),
+    }
+}
+
+fn local_events() -> Vec<Event> {
+    with_own(|all| {
+        all.iter()
+            .map(|o| Event {
+                title: o.title.clone(),
+                start: o.start,
+                end: o.start + if o.all_day { DAY } else { DAY / 24 },
+                all_day: o.all_day,
+                color: OWN_COLOR,
+                location: String::new(),
+                source: String::new(),
+                local: Some(o.id),
+            })
+            .collect()
+    })
+}
+
+/// Some event of this PC exists.
+pub fn has_local() -> bool {
+    with_own(|all| !all.is_empty())
+}
+
+/// Adds an event of this PC on a local day, at a time (a whole day if none).
+pub fn add_local(title: &str, day: (i64, i64, i64), at: Option<(i64, i64)>) {
+    let title = title.trim();
+    if title.is_empty() {
+        return;
+    }
+    let (h, m) = at.unwrap_or((0, 0));
+    let start = time::unix_of_local(day.0, day.1, day.2, h, m, 0);
+    with_own(|all| {
+        let id = time::unix_ms() as u64;
+        all.push(Own {
+            id,
+            title: title.chars().take(120).collect(),
+            start,
+            all_day: at.is_none(),
+        });
+        save_own(all);
+    });
+}
+
+pub fn remove_local(id: u64) {
+    with_own(|all| {
+        all.retain(|o| o.id != id);
+        save_own(all);
+    });
+}
+
+const OWN_COLOR: u32 = 0xff9f0a;
 
 pub fn error() -> Option<String> {
     FEED.error()
@@ -366,11 +509,12 @@ struct Draft {
     end: Option<Stamp>,
     rule: Option<String>,
     cancelled: bool,
+    location: String,
     /// Occurrences taken out of the series.
     except: Vec<i64>,
 }
 
-fn parse_ics(text: &str, color: u32, now: i64, horizon: i64, out: &mut Vec<Event>) {
+fn parse_ics(text: &str, color: u32, source: &str, now: i64, horizon: i64, out: &mut Vec<Event>) {
     // A line starting with a space or a tab continues the previous one (RFC 5545).
     let mut lines: Vec<String> = Vec::new();
     for raw in text.split('\n') {
@@ -386,7 +530,7 @@ fn parse_ics(text: &str, color: u32, now: i64, horizon: i64, out: &mut Vec<Event
             "BEGIN:VEVENT" => event = Some(Draft::default()),
             "END:VEVENT" => {
                 if let Some(d) = event.take().filter(|d| !d.cancelled) {
-                    finish(d, color, now, horizon, out);
+                    finish(d, color, source, now, horizon, out);
                 }
             }
             _ => {
@@ -395,6 +539,7 @@ fn parse_ics(text: &str, color: u32, now: i64, horizon: i64, out: &mut Vec<Event
                 };
                 match key.split(';').next().unwrap_or(key) {
                     "SUMMARY" => d.title = unescape(value),
+                    "LOCATION" => d.location = unescape(value),
                     "DTSTART" => d.start = Stamp::parse(value),
                     "DTEND" => d.end = Stamp::parse(value),
                     "RRULE" => d.rule = Some(value.to_string()),
@@ -412,7 +557,7 @@ fn parse_ics(text: &str, color: u32, now: i64, horizon: i64, out: &mut Vec<Event
     }
 }
 
-fn finish(d: Draft, color: u32, now: i64, horizon: i64, out: &mut Vec<Event>) {
+fn finish(d: Draft, color: u32, source: &str, now: i64, horizon: i64, out: &mut Vec<Event>) {
     let Some(start) = d.start else { return };
     let length = d
         .end
@@ -427,6 +572,9 @@ fn finish(d: Draft, color: u32, now: i64, horizon: i64, out: &mut Vec<Event>) {
                 end: at + length,
                 all_day: start.date_only,
                 color,
+                location: d.location.clone(),
+                source: source.to_string(),
+                local: None,
             });
         }
     }
@@ -490,7 +638,7 @@ mod tests {
     fn events_are_read_folded_escaped_and_without_the_cancelled() {
         let ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Déjeuner\\, \r\n Paris\r\nDTSTART:20260101T110000Z\r\nDTEND:20260101T123000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Non\r\nSTATUS:CANCELLED\r\nDTSTART:20260101T110000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Chaque jour\r\nDTSTART:20260101T080000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\nEXDATE:20260102T080000Z\r\nEND:VEVENT\r\nEND:VCALENDAR";
         let mut out = Vec::new();
-        parse_ics(ics, 1, 0, i64::MAX, &mut out);
+        parse_ics(ics, 1, "", 0, i64::MAX, &mut out);
         let titles: Vec<_> = out.iter().map(|e| e.title.as_str()).collect();
         assert_eq!(titles, ["Déjeuner, Paris", "Chaque jour", "Chaque jour"]);
         assert_eq!(out[0].end - out[0].start, 90 * 60_000);

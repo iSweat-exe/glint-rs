@@ -52,6 +52,15 @@ pub fn back_up(settings: &DockSettings) {
     }
 }
 
+/// The settings kept by `back_up`, if there are some.
+pub fn backup() -> Option<DockSettings> {
+    let path = path().map(|p| p.with_extension("backup.json"))?;
+    let mut settings: DockSettings =
+        serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    settings.sanitize();
+    Some(settings)
+}
+
 fn path() -> Option<PathBuf> {
     glint_core::paths::config_dir().map(|d| d.join(FILE))
 }

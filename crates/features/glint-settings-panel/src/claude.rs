@@ -8,12 +8,56 @@ use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
 
-use glint_i18n::{fmt, percent, t};
+use glint_i18n::{fmt, percent, pick, t};
 use glint_online::ai_usage::{self, Account};
 use glint_settings::{CLAUDE_CONSENT_VERSION, DockSettings};
 use glint_ui::{self as ui, Btn, Theme};
 
 use super::{SettingsPanel, me, on};
+
+/// Why the live usage failed, in plain words; true when a new sign-in fixes it.
+fn explain(err: &str) -> (String, bool) {
+    let low = err.to_lowercase();
+    if low.contains("429") || low.contains("rate") {
+        (
+            pick(
+                "Anthropic is limiting usage checks right now. Glint tries again in 10 minutes; the widgets show Claude Code's last reading meanwhile.",
+                "Anthropic limite les lectures d'utilisation pour l'instant. Glint réessaie dans 10 minutes ; les widgets montrent entre-temps la dernière lecture de Claude Code.",
+            )
+            .into(),
+            false,
+        )
+    } else if ["refused", "expired", "401", "403"]
+        .iter()
+        .any(|k| low.contains(k))
+    {
+        (
+            pick(
+                "Anthropic refused the sign-in. Renew it in Claude Code.",
+                "Anthropic a refusé la connexion. Renouvelez-la dans Claude Code.",
+            )
+            .into(),
+            true,
+        )
+    } else if low.contains("request failed") {
+        (
+            pick(
+                "Couldn't reach Anthropic. Check your connection; Glint tries again every 2 minutes.",
+                "Impossible de joindre Anthropic. Vérifiez votre connexion ; Glint réessaie toutes les 2 minutes.",
+            )
+            .into(),
+            false,
+        )
+    } else {
+        let mut c = err.chars();
+        (
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default(),
+            false,
+        )
+    }
+}
 
 impl SettingsPanel {
     /// Settings › General › Claude: the account, connecting (with consent).
@@ -57,6 +101,13 @@ impl SettingsPanel {
                 let error = usage
                     .as_ref()
                     .and_then(|u| u.claude.as_ref()?.live_error.clone());
+                let (error, renew) = match error {
+                    Some(e) => {
+                        let (text, renew) = explain(&e);
+                        (Some(text), renew)
+                    }
+                    None => (None, false),
+                };
                 let status = match error {
                     Some(e) => e,
                     None => fmt(
@@ -69,8 +120,16 @@ impl SettingsPanel {
                     ),
                 };
                 let set = on(st, |d, _: ()| d.claude_live = false);
-                (
-                    status.into(),
+                let control = if renew {
+                    ui::button(
+                        "claude-renew",
+                        pick("Renew…", "Renouveler…"),
+                        Btn::Secondary,
+                        th,
+                        |_, _| ai_usage::sign_in(),
+                    )
+                    .into_any_element()
+                } else {
                     ui::button(
                         "claude-disconnect",
                         tt.claude_disconnect,
@@ -78,8 +137,9 @@ impl SettingsPanel {
                         th,
                         move |w, cx| set((), w, cx),
                     )
-                    .into_any_element(),
-                )
+                    .into_any_element()
+                };
+                (status.into(), control)
             }
             Some(Account::SignedIn { .. }) => (tt.claude_connect_to_show.into(), connect(cx)),
             Some(Account::Expired) => (x.ai_expired.into(), sign_in()),
@@ -113,6 +173,13 @@ impl SettingsPanel {
                     .child(ui::hint(tt.consent_token, th))
                     .child(ui::hint(tt.consent_send, th))
                     .child(ui::hint(tt.consent_never, th))
+                    .child(ui::hint(
+                        pick(
+                            "This is the usage endpoint Claude Code itself calls. Anthropic doesn't document it publicly: it may stop working, and Anthropic's terms apply to your account.",
+                            "C'est le point d'accès d'utilisation qu'appelle Claude Code lui-même. Anthropic ne le documente pas publiquement : il peut cesser de fonctionner, et les conditions d'Anthropic s'appliquent à votre compte.",
+                        ),
+                        th,
+                    ))
                     .child(
                         div()
                             .pt(px(6.0))

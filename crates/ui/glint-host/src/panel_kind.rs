@@ -49,11 +49,11 @@ impl PanelKind {
     /// Size at rest, logical px.
     pub fn size(self) -> (f32, f32) {
         match self {
-            PanelKind::Calendar => (360.0, 500.0),
+            PanelKind::Calendar => (360.0, 560.0),
             PanelKind::ScreenTime => (808.0, 432.0),
             PanelKind::Media => (560.0, 357.0),
             PanelKind::Clock => (660.0, 281.0),
-            PanelKind::Weather => (360.0, 470.0),
+            PanelKind::Weather => (380.0, 560.0),
             PanelKind::System => (380.0, 560.0),
             PanelKind::Osu => (360.0, 420.0),
             PanelKind::Ai => (700.0, 661.0),
@@ -61,7 +61,7 @@ impl PanelKind {
             PanelKind::Audio => (380.0, 346.0),
             PanelKind::Clipboard => (360.0, 420.0),
             PanelKind::Home => (360.0, 450.0),
-            PanelKind::PostHog => (360.0, 330.0),
+            PanelKind::PostHog => (380.0, 620.0),
         }
     }
 }

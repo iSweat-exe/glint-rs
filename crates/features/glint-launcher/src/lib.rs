@@ -163,6 +163,11 @@ impl Launcher {
                     self.run(f, window, cx);
                 }
             }
+            // A typed query goes first; the next Escape closes the launcher.
+            "escape" if !self.field.read(cx).text().is_empty() => {
+                self.field.update(cx, |f, cx| f.set_text("", cx));
+                self.selected = 0;
+            }
             _ => return,
         }
         cx.stop_propagation();
@@ -228,10 +233,16 @@ impl Render for Launcher {
         let found = self.found(cx);
         let typed = !self.field.read(cx).text().trim().is_empty();
         // They are being listed, at launch.
-        let nothing = if apps::installed_listed() {
-            t().x.no_result
+        let nothing = if !apps::installed_listed() {
+            t().x.loading.to_string()
+        } else if typed {
+            let query = self.field.read(cx).text().trim().to_string();
+            glint_i18n::fmt(
+                glint_i18n::pick("No result for “{}”", "Aucun résultat pour « {} »"),
+                &[&query],
+            )
         } else {
-            t().x.loading
+            t().x.no_result.to_string()
         };
         let in_dock = match found.first().map(|f| &f.what) {
             Some(What::App(a)) => {
@@ -247,6 +258,12 @@ impl Render for Launcher {
                 let f2 = f.clone();
                 result(i, f, i == self.selected, &th)
                     .on_click(cx.listener(move |l, _, window, cx| l.run(&f2, window, cx)))
+                    .on_mouse_move(cx.listener(move |l, _, _, cx| {
+                        if l.selected != i {
+                            l.selected = i;
+                            cx.notify();
+                        }
+                    }))
             })
             .collect();
         div()
@@ -289,7 +306,7 @@ impl Render for Launcher {
                         d.child(
                             div()
                                 .p(px(14.0))
-                                .child(ui::hint(nothing, &th).text_center()),
+                                .child(ui::hint(nothing.clone(), &th).text_center()),
                         )
                     })
                     .children(rows),

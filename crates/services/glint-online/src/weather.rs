@@ -124,6 +124,8 @@ pub struct Day {
     pub low: f32,
     pub high: f32,
     pub sky: Sky,
+    /// Chance of rain, percent.
+    pub rain: u32,
 }
 
 static FEED: Feed<Forecast> = Feed::new("weather", Duration::from_secs(900), || {
@@ -133,8 +135,8 @@ static FEED: Feed<Forecast> = Feed::new("weather", Duration::from_secs(900), || 
         "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}\
          &current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day\
          &hourly=temperature_2m,weather_code,is_day,precipitation_probability\
-         &daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max\
-         &timezone=auto&forecast_days=7",
+         &daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max\
+         &timezone=auto&forecast_days=10",
         round(place.lat),
         round(place.lon)
     );
@@ -151,6 +153,11 @@ pub fn set_place(place: Option<Place>) {
         drop(p);
         FEED.clear();
     }
+}
+
+/// The place chosen.
+pub fn place() -> Option<Place> {
+    PLACE.lock().clone()
 }
 
 /// A place is chosen.
@@ -276,6 +283,8 @@ struct Daily {
     sunset: Vec<String>,
     #[serde(default)]
     uv_index_max: Vec<Option<f32>>,
+    #[serde(default)]
+    precipitation_probability_max: Vec<Option<f32>>,
 }
 
 const HOURS: usize = 24;
@@ -319,6 +328,13 @@ fn parse(json: &str, city: String) -> Result<Forecast, String> {
                 low: (*a.daily.temperature_2m_min.get(i)?)?,
                 high: a.daily.temperature_2m_max[i]?,
                 sky: sky(a.daily.weather_code.get(i).copied().flatten()),
+                rain: a
+                    .daily
+                    .precipitation_probability_max
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .unwrap_or(0.0) as u32,
             })
         })
         .collect();

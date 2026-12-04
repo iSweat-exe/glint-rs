@@ -11,6 +11,8 @@ use windows::Win32::Graphics::Direct3D::ID3DBlob;
 use windows::core::{PCSTR, s};
 
 const GLASS_HLSL: &str = include_str!("../shaders/glass.hlsl");
+/// The frost: a separable Gaussian blur of the desktop texture.
+pub(crate) const BLUR_HLSL: &str = include_str!("../shaders/blur.hlsl");
 /// Stacks capture frames into the desktop texture: one quad per layer.
 pub(crate) const BLIT_HLSL: &str = include_str!("../shaders/blit.hlsl");
 
@@ -77,6 +79,12 @@ mod tests {
     fn blit_shader_compiles() {
         compile_src(BLIT_HLSL, s!("vs"), s!("vs_4_0")).unwrap();
         compile_src(BLIT_HLSL, s!("ps"), s!("ps_4_0")).unwrap();
+    }
+
+    #[test]
+    fn blur_shader_compiles() {
+        compile_src(BLUR_HLSL, s!("vs"), s!("vs_4_0")).unwrap();
+        compile_src(BLUR_HLSL, s!("ps"), s!("ps_4_0")).unwrap();
     }
 
     #[test]

@@ -191,6 +191,12 @@ pub fn restore() {
     }
 }
 
+/// Puts the taskbar back from a marker an earlier run left (the
+/// uninstaller's `--restore-taskbar`): nothing else of the module runs.
+pub fn restore_marker(marker: &Path) {
+    restore_with(&Explorer, marker);
+}
+
 /// What is wanted, done; the first time, after a restore (a previous run may
 /// have been killed).
 fn check(first: bool) {

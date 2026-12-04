@@ -23,11 +23,7 @@ pub struct T(pub &'static str, pub &'static str);
 impl T {
     /// In the language in use.
     pub fn get(self) -> &'static str {
-        if glint_i18n::is_french() {
-            self.1
-        } else {
-            self.0
-        }
+        glint_i18n::pick(self.0, self.1)
     }
 }
 

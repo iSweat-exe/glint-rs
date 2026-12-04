@@ -28,7 +28,7 @@ use glint_geometry::motion::{
 };
 use glint_glass as glass;
 use glint_host::MenuKind;
-use glint_i18n::t;
+use glint_i18n::{fmt, t};
 use glint_ui::Theme;
 use glint_ui::paint;
 
@@ -72,6 +72,8 @@ pub enum Entry {
     Unpin,
     /// Only in the edit mode.
     InsertSeparator,
+    /// "Update to v…": a newer version was found.
+    Update,
     AddWidgets,
     EditDock,
     Settings,
@@ -86,6 +88,8 @@ pub struct State {
     pub app: Option<usize>,
     /// That app is kept in the dock.
     pub pinned: bool,
+    /// A newer version was found when the menu opened.
+    pub update: bool,
 }
 
 /// The menu's entries, `None` for a separator.
@@ -97,6 +101,10 @@ fn entries(s: &State) -> Vec<Option<Entry>> {
     }
     if s.editing {
         v.push(Some(Entry::InsertSeparator));
+        v.push(None);
+    }
+    if s.update {
+        v.push(Some(Entry::Update));
         v.push(None);
     }
     v.extend([
@@ -127,6 +135,10 @@ pub fn run(dock: &mut Dock, row: usize, window: &mut Window, cx: &mut Context<Do
     match entry {
         Entry::Quit => cx.quit(),
         Entry::Settings => dock.open(MenuKind::Settings, window, cx),
+        Entry::Update => {
+            glint_settings_panel::open_on_general();
+            dock.open(MenuKind::Settings, window, cx)
+        }
         Entry::AddWidgets => dock.open(MenuKind::Gallery, window, cx),
         Entry::EditDock => dock.set_editing(!state.editing, cx),
         Entry::InsertSeparator => dock.insert_separator(cx),
@@ -146,6 +158,11 @@ impl Entry {
             Entry::Keep => t.x.keep.into(),
             Entry::Unpin => t.x.unpin.into(),
             Entry::InsertSeparator => t.insert_separator.into(),
+            Entry::Update => fmt(
+                t.update_to,
+                &[&glint_update::available().map_or(String::new(), |i| i.version)],
+            )
+            .into(),
             Entry::AddWidgets => t.add_widgets.into(),
             Entry::EditDock => t.edit_dock.into(),
             Entry::Settings => t.settings.into(),
@@ -180,6 +197,8 @@ pub fn size(kind: MenuKind, state: &State, content: (f32, f32)) -> (f32, f32) {
         MenuKind::Settings => SETTINGS_SIZE,
         MenuKind::Gallery => GALLERY_SIZE,
         MenuKind::Launcher => (LAUNCHER_W, glint_launcher::Launcher::height()),
+        MenuKind::Welcome => glint_panels::WELCOME_SIZE,
+        MenuKind::WhatsNew => glint_panels::whats_new_size(),
         MenuKind::Folder | MenuKind::Preview | MenuKind::Widget => content,
     }
 }

@@ -61,9 +61,20 @@ space, the launcher, the gallery, the widgets of `OLD` (81, in every size, with
 their settings, several of each), the 13 panels, Settings, export and import.
 Only the gallery's cards are examples: what is not set up says how to set it up.
 
-Not ported: the widgets `OLD` only announced, the charts' bubbles under the
-cursor, Gmail, Search Console and DataFast's data (`OLD` had none either),
-Philips Hue, updates and the installer, German, Spanish and Italian.
+Also real: Philips Hue (pinned certificate), signed updates (minisign), the
+installer (`cargo xtask installer`: one `Glint_<version>_x64-setup.exe`, built
+with Glint's own interface, nothing else to install; it updates in place,
+silently with `/S`, and uninstalls with `--uninstall`, `--purge` for the
+settings too),
+English, French, German, Spanish and Italian (a language picked in Settings,
+else Windows'; German, Spanish and Italian fall back to English for the few
+texts not translated), and the take-over of an earlier install's screen time,
+clips and wallpapers.
+
+Not ported: the widgets `OLD` only announced, the bubbles under the cursor on
+the bar's widget sparklines (the panels' charts have theirs), Gmail, Search
+Console and DataFast's data (`OLD` had none either), Windows' accessibility
+options (high contrast, effects off), the screen reader's announcements.
 `TODO(port)` names the file to port.
 
 | Where | What |

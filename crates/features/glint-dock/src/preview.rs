@@ -71,15 +71,24 @@ pub struct Previews {
     /// The dock's window, the previews are drawn in.
     ui: isize,
     thumbs: Thumbs,
+    /// The app's path and name: its icon stands in for a window DWM cannot draw.
+    app: (String, String),
 }
 
 impl Previews {
-    pub fn new(ctx: Ctx, windows: Vec<AppWindow>, ui: isize, thumbs: Thumbs) -> Self {
+    pub fn new(
+        ctx: Ctx,
+        windows: Vec<AppWindow>,
+        ui: isize,
+        thumbs: Thumbs,
+        app: (String, String),
+    ) -> Self {
         Self {
             ctx,
             windows,
             ui,
             thumbs,
+            app,
         }
     }
 
@@ -137,7 +146,12 @@ impl Render for Previews {
                             .h(px(TITLE_H))
                             .flex()
                             .items_center()
-                            .gap(px(4.0))
+                            .gap(px(6.0))
+                            .child(div().flex_none().child(ui::app_tile(
+                                &self.app.0,
+                                &self.app.1,
+                                16.0,
+                            )))
                             .child(
                                 ui::text(w.title.clone(), 11.5, th.fg)
                                     .flex_1()
@@ -172,7 +186,18 @@ impl Render for Previews {
                             .h(px(THUMB_H))
                             .rounded(px(6.0))
                             .bg(th.fill)
-                            .child(self.slot(id)),
+                            .relative()
+                            // Under the window: seen only where DWM draws nothing.
+                            .child(
+                                div()
+                                    .absolute()
+                                    .size_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(ui::app_tile(&self.app.0, &self.app.1, 40.0)),
+                            )
+                            .child(div().absolute().size_full().child(self.slot(id))),
                     )
                     .on_click(move |_, _, cx| {
                         glint_apps::focus_window(id);

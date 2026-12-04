@@ -40,6 +40,8 @@ use windows::core::{BSTR, w};
 
 use crate::hardware::Gpu;
 
+const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+
 /// A CPU temperature outside this range is not a CPU temperature.
 const PLAUSIBLE: std::ops::RangeInclusive<f64> = 28.0..=115.0;
 
@@ -256,7 +258,7 @@ fn values(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
 // ---------------------------------------------------------------- GPU
 
 /// The name of the main GPU (the one with the most memory of its own).
-fn adapter() -> Option<String> {
+fn adapter() -> Option<(String, u64)> {
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
     };
@@ -277,7 +279,7 @@ fn adapter() -> Option<String> {
                 best = Some((name, mem));
             }
         }
-        best.map(|(name, _)| name)
+        best
     }
 }
 
@@ -286,7 +288,11 @@ fn adapter() -> Option<String> {
 pub struct GpuCounters {
     query: PDH_HQUERY,
     util: PDH_HCOUNTER,
+    /// Its memory in use (`Dedicated Usage`, bytes).
+    memory: PDH_HCOUNTER,
     name: String,
+    /// The memory of its own, bytes (none: it shares the PC's).
+    dedicated: u64,
 }
 
 // PDH handles are plain numbers, used by one provider at a time (behind a Mutex).
@@ -295,7 +301,7 @@ unsafe impl Send for GpuCounters {}
 impl GpuCounters {
     /// `None` without a hardware GPU.
     pub fn new() -> Option<Self> {
-        let name = adapter()?;
+        let (name, dedicated) = adapter()?;
         unsafe {
             let mut query = PDH_HQUERY::default();
             if PdhOpenQueryW(None, 0, &mut query) != 0 {
@@ -304,8 +310,17 @@ impl GpuCounters {
             let u = wide(r"\GPU Engine(*)\Utilization Percentage");
             let mut util = PDH_HCOUNTER::default();
             let _ = PdhAddEnglishCounterW(query, pcwstr(&u), 0, &mut util);
+            let m = wide(r"\GPU Adapter Memory(*)\Dedicated Usage");
+            let mut memory = PDH_HCOUNTER::default();
+            let _ = PdhAddEnglishCounterW(query, pcwstr(&m), 0, &mut memory);
             let _ = PdhCollectQueryData(query);
-            Some(GpuCounters { query, util, name })
+            Some(GpuCounters {
+                query,
+                util,
+                memory,
+                name,
+                dedicated,
+            })
         }
     }
 
@@ -318,6 +333,13 @@ impl GpuCounters {
             name: self.name.clone(),
             load: (gpu_load(&values(self.util)) / 100.0) as f32,
             temp: gpu_from(sensors).map(|t| t as f32),
+            memory_gb: (self.dedicated > 0).then(|| {
+                let used: f64 = values(self.memory).iter().map(|(_, v)| v).sum();
+                (
+                    (used / GB).min(self.dedicated as f64 / GB) as f32,
+                    (self.dedicated as f64 / GB) as f32,
+                )
+            }),
         }
     }
 }

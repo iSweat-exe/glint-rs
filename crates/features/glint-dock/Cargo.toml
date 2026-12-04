@@ -36,6 +36,7 @@ glint-platform.workspace = true
 glint-settings.workspace = true
 glint-settings-panel.workspace = true
 glint-system.workspace = true
+glint-update.workspace = true
 glint-ui.workspace = true
 glint-widgets.workspace = true
 

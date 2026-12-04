@@ -79,6 +79,27 @@ impl Dock {
             cx.stop_propagation();
             return;
         }
+        // The right-click menu, from the keyboard: Shift+F10 or the menu key.
+        let menu_key = key == "menu" || (key == "f10" && e.keystroke.modifiers.shift);
+        if menu_key && let Some(item) = self.at_key {
+            self.menu_app = match item {
+                Item::App(i) => Some(i),
+                Item::Widget(_) => None,
+            };
+            let anchor = self.anchor(item);
+            self.toggle_menu(MenuKind::Context, anchor, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        // In the edit mode: Delete takes the item out, Ctrl+arrows move it.
+        if self.editing
+            && let Some(item) = self.at_key
+            && self.edit_key(item, e, cx)
+        {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         match key {
             "escape" => {
                 if self.open_menu().is_some() {
@@ -115,6 +136,53 @@ impl Dock {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// The edit mode's keys on the item the keyboard is on: true when taken.
+    fn edit_key(&mut self, item: Item, e: &gpui::KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let key = e.keystroke.key.as_str();
+        let ctrl = e.keystroke.modifiers.control;
+        match (item, key) {
+            (Item::Widget(w), "delete" | "backspace") => {
+                let Some(at) = self.layout.iter().position(|s| s.id() == w.key) else {
+                    return false;
+                };
+                let items = self.bar_items();
+                let here = items.iter().position(|i| *i == item).unwrap_or(0);
+                self.shifts.clear();
+                self.change(cx, |d| d.remove_slot(at));
+                // The keyboard stays where the item was.
+                let items = self.bar_items();
+                self.at_key = items.get(here.min(items.len().saturating_sub(1))).copied();
+                self.reveal = self.at_key;
+                true
+            }
+            (Item::App(i), "delete" | "backspace")
+                if self.apps.get(i).is_some_and(|a| a.app.pinned) =>
+            {
+                self.keep(i, false, cx);
+                let items = self.bar_items();
+                self.at_key = items.get(i.min(items.len().saturating_sub(1))).copied();
+                true
+            }
+            (Item::Widget(w), "left" | "right") if ctrl => {
+                let Some(at) = self.layout.iter().position(|s| s.id() == w.key) else {
+                    return false;
+                };
+                let to = if key == "left" {
+                    at.checked_sub(1)
+                } else {
+                    (at + 1 < self.layout.len()).then_some(at + 1)
+                };
+                let Some(to) = to else { return true };
+                self.shifts.clear();
+                self.layout.swap(at, to);
+                let slots = self.layout.iter().map(|s| s.id().to_string()).collect();
+                self.change(cx, |d| d.slots = Some(slots));
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The right-click menu's keys.
