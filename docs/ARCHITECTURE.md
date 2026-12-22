@@ -30,6 +30,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | --- | --- |
 | **foundation** | |
 | `glint-core` | the product's identity, its folders on disk, live data (`feed`) |
+| `glint-claude` | Claude Code's hooks and status line: install, run, read; the `/usage` text |
 | `glint-geometry` | Apple's continuous corners, motion curves (`Slide`, `Grow`, `Shape`) |
 | `glint-i18n` | languages and texts; a missing text does not compile |
 | `glint-settings` | the settings and layout model, its file, export and import |

@@ -473,6 +473,8 @@ pub struct DockSettings {
     pub claude_live: bool,
     /// The consent version accepted (CLAUDE_CONSENT_VERSION = 1), 0 = none.
     pub claude_consent: u32,
+    /// Asks the installed `claude` for `/usage` (unofficial reading).
+    pub claude_usage_command: bool,
     pub weather_place: Option<Place>,
     pub media_sources: Vec<String>,
     /// The clock panel's cities (IANA zones).
@@ -522,6 +524,7 @@ impl Default for DockSettings {
             follow_screen: true,
             claude_live: false,
             claude_consent: 0,
+            claude_usage_command: false,
             weather_place: None,
             media_sources: Vec::new(),
             world_clocks: ["America/New_York", "Europe/London", "Asia/Tokyo"]

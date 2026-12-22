@@ -34,6 +34,10 @@ pub(crate) enum Act {
     Fall,
     /// Claude Code is working: so is it.
     Work,
+    /// Claude Code waits for the user: it hops and calls.
+    Call,
+    /// Claude Code is compacting its context.
+    Compact,
     /// Fading away, away, and coming back.
     Vanish,
     Gone,
@@ -42,7 +46,7 @@ pub(crate) enum Act {
 
 impl Act {
     /// All but the breaks, which each mascot names.
-    pub const BASE: [Self; 15] = [
+    pub const BASE: [Self; 17] = [
         Self::Idle,
         Self::Walk,
         Self::Sleep,
@@ -58,6 +62,8 @@ impl Act {
         Self::Held,
         Self::Fall,
         Self::Work,
+        Self::Call,
+        Self::Compact,
     ];
 
     /// Its name in `mascot.json`, and its file's (a break has its own).
@@ -77,6 +83,8 @@ impl Act {
             Self::Held => "held",
             Self::Fall => "jump",
             Self::Work => "work",
+            Self::Call => "call",
+            Self::Compact => "compact",
         }
     }
 
@@ -98,8 +106,13 @@ pub(crate) struct World {
     pub limit: bool,
     pub night: bool,
     pub music: bool,
-    /// Claude Code is at work.
+    /// Claude Code is at work, waits for the user, or compacts.
     pub working: bool,
+    pub waiting: bool,
+    pub compacting: bool,
+    /// When a turn of it last ended well, and badly (0: never).
+    pub done: u64,
+    pub failed: u64,
     /// Room above, and the pictures for it.
     pub hops: bool,
     pub chutes: bool,
@@ -120,6 +133,8 @@ const LIMIT: Duration = Duration::from_secs(6);
 const JUMP: Duration = Duration::from_millis(650);
 const LEAP: Duration = Duration::from_millis(650);
 const FALL: Duration = Duration::from_millis(3000);
+/// Between two hops when it calls.
+const CALL: Duration = Duration::from_millis(1100);
 /// How high a hop and a leap go, px.
 const HOP_HEIGHT: f32 = 22.0;
 const LEAP_HEIGHT: f32 = 96.0;
@@ -151,6 +166,8 @@ pub(crate) struct Life {
     /// A notification was waiting, a limit nearly used up, at the last step.
     excited: bool,
     limited: bool,
+    /// The last `done` and `failed` seen; `None` before the first step.
+    ended: Option<(u64, u64)>,
     clicked: Option<Instant>,
     streak: u8,
     seed: u32,
@@ -175,6 +192,7 @@ impl Life {
             stepped: now,
             excited: false,
             limited: false,
+            ended: None,
             clicked: None,
             streak: 0,
             seed: seed | 1,
@@ -281,6 +299,16 @@ impl Life {
             Act::Leap => (1.0 - (1.0 - u) * (1.0 - u)) * LEAP_HEIGHT,
             Act::Chute => (1.0 - u) * self.from,
             Act::Fall => (1.0 - u * u) * self.from,
+            // A hop, a rest, a hop.
+            Act::Call => {
+                let into = now.saturating_duration_since(self.since).as_millis();
+                let u = (into % CALL.as_millis()) as f32 / JUMP.as_millis() as f32;
+                if u < 1.0 {
+                    4.0 * u * (1.0 - u) * HOP_HEIGHT
+                } else {
+                    0.0
+                }
+            }
             _ => 0.0,
         }
     }
@@ -325,7 +353,12 @@ impl Life {
             return;
         }
         // Anything going on keeps it about, and brings it back.
-        let busy = world.excited || world.limit || world.music || world.working;
+        let busy = world.excited
+            || world.limit
+            || world.music
+            || world.working
+            || world.waiting
+            || world.compacting;
         if busy {
             self.about_until = self.about_until.max(now + LINGER);
         }
@@ -355,9 +388,16 @@ impl Life {
             }
             _ => {}
         }
+        // A turn that ended since the last step: not the ones before Glint.
+        let (done, failed) = self.ended.unwrap_or((world.done, world.failed));
+        self.ended = Some((world.done, world.failed));
         // A new notification is worth a party, asleep or not.
-        let party = world.excited && !self.excited;
+        let party = (world.excited && !self.excited) || world.done > done;
         self.excited = world.excited;
+        if world.failed > failed {
+            self.start(Act::Dizzy, now, DIZZY);
+            return;
+        }
         if party {
             self.start(Act::Happy, now, HAPPY);
             return;
@@ -367,14 +407,16 @@ impl Life {
         if matches!(self.act, Act::React | Act::Happy | Act::Dizzy) && now < self.until {
             return;
         }
-        // At work, it does not doze off.
-        if world.working && matches!(self.act, Act::Sleep | Act::Idle | Act::Pause(_)) {
-            self.start(Act::Work, now, LIMIT);
+        // Claude Code first: it calls until answered.
+        if world.waiting {
+            if self.act != Act::Call {
+                self.start(Act::Call, now, Duration::ZERO);
+            }
             return;
         }
-        if world.away >= DOZE && !world.working {
-            if self.act != Act::Sleep {
-                self.start(Act::Sleep, now, Duration::ZERO);
+        if world.compacting {
+            if self.act != Act::Compact {
+                self.start(Act::Compact, now, Duration::ZERO);
             }
             return;
         }
@@ -382,12 +424,28 @@ impl Life {
             self.start(Act::Limit, now, LIMIT);
             return;
         }
+        // At work until the answer is finished.
+        if world.working {
+            if self.act == Act::Limit && now < self.until {
+                return;
+            }
+            if self.act != Act::Work {
+                self.start(Act::Work, now, Duration::ZERO);
+            }
+            return;
+        }
+        if world.away >= DOZE {
+            if self.act != Act::Sleep {
+                self.start(Act::Sleep, now, Duration::ZERO);
+            }
+            return;
+        }
         if self.act == Act::Walk {
             self.advance(SPEED, dt, world.width);
         }
         let over = now >= self.until
             || (self.act == Act::Music && !world.music)
-            || (self.act == Act::Work && !world.working);
+            || matches!(self.act, Act::Work | Act::Call | Act::Compact);
         if !over && self.act != Act::Sleep {
             return;
         }
@@ -405,10 +463,7 @@ impl Life {
     /// What it does between two walks: what goes on around it first.
     fn rest(&mut self, now: Instant, world: World) {
         let roll = self.roll(100);
-        if world.working && roll < 75 {
-            let lasts = self.some(8000, 15_000);
-            self.start(Act::Work, now, lasts);
-        } else if world.limit && roll < 35 {
+        if world.limit && roll < 35 {
             self.start(Act::Limit, now, LIMIT);
         } else if world.music && roll < 70 {
             let lasts = self.some(5000, 9000);
@@ -492,6 +547,43 @@ mod tests {
         assert_eq!(life.act, Act::Happy);
         life.step(after(t, 4000), notified);
         assert_ne!(life.act, Act::Happy);
+    }
+
+    #[test]
+    fn claude_code_is_shown_as_it_goes() {
+        let t = Instant::now();
+        let mut life = Life::new(t, 7);
+        let mut step = |i: u64, world: World| {
+            life.step(after(t, i * 100), world);
+            life.act
+        };
+        let claude = World {
+            working: true,
+            done: 5,
+            ..world()
+        };
+        // An end from before is not celebrated.
+        assert_eq!(step(1, claude), Act::Work);
+        let asks = World {
+            working: false,
+            waiting: true,
+            ..claude
+        };
+        assert_eq!(step(2, asks), Act::Call);
+        assert_eq!(step(100, asks), Act::Call);
+        let compacts = World {
+            waiting: false,
+            compacting: true,
+            ..asks
+        };
+        assert_eq!(step(101, compacts), Act::Compact);
+        let done = World {
+            compacting: false,
+            done: 6,
+            ..compacts
+        };
+        assert_eq!(step(102, done), Act::Happy);
+        assert_eq!(step(200, World { failed: 1, ..done }), Act::Dizzy);
     }
 
     #[test]

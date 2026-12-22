@@ -409,6 +409,13 @@ pub fn uninstall(dir: &Path, purge: bool, report: &mut dyn FnMut(Progress)) -> R
         total: 1,
     });
     stop_glint(dir);
+    let exe = dir.join(APP_EXE);
+    if exe.is_file() {
+        let _ = Command::new(&exe)
+            .arg("--claude-uninstall")
+            .no_window()
+            .status();
+    }
     for folder in [Folder::Desktop, Folder::Programs] {
         if let Some(path) = link(folder) {
             let _ = fs::remove_file(path);

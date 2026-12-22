@@ -307,6 +307,7 @@ impl View {
 
         let (.., hour, _) = win::time::local_now();
         let usage = glint_online::ai_usage::usage();
+        let claude = glint_online::ai_usage::claude_activity();
         self.life.step(
             now,
             World {
@@ -317,7 +318,11 @@ impl View {
                 night: hour < 5,
                 music: glint_media::playback::media()
                     .is_some_and(|m| m.playing.as_ref().is_some_and(|p| p.playing)),
-                working: glint_online::ai_usage::claude_working(),
+                working: claude.working,
+                waiting: claude.waiting,
+                compacting: claude.compacting,
+                done: claude.done,
+                failed: claude.failed,
                 // Under a dock at the top there is no room to fly.
                 hops: !perch.under && self.pack.has(Act::Jump),
                 chutes: !perch.under && self.pack.has(Act::Chute),

@@ -19,6 +19,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+glint-claude.workspace = true
 glint-core.workspace = true
 glint-platform.workspace = true
 

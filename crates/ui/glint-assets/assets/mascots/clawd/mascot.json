@@ -63,6 +63,12 @@
     },
     "work": {
       "fps": 7.1
+    },
+    "call": {
+      "fps": 10.0
+    },
+    "compact": {
+      "fps": 4.8
     }
   },
   "pauses": [

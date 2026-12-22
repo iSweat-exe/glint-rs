@@ -4,6 +4,9 @@
 
 //! Settings › General › Claude.
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use gpui::{
     AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
@@ -57,6 +60,112 @@ fn explain(err: &str) -> (String, bool) {
             false,
         )
     }
+}
+
+/// Glint's place in Claude Code's settings, looked at now and then.
+static BRIDGE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+/// Why the last install or removal failed.
+static BRIDGE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn bridge_installed() -> bool {
+    let mut seen = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
+    match *seen {
+        Some((at, installed)) if at.elapsed() < Duration::from_secs(2) => installed,
+        _ => {
+            let installed = glint_claude::installed();
+            *seen = Some((Instant::now(), installed));
+            installed
+        }
+    }
+}
+
+/// The official way: hooks and status line, one button to put or remove them.
+fn bridge_row(th: &Theme) -> AnyElement {
+    let installed = bridge_installed();
+    let error = BRIDGE_ERROR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let status: SharedString = match error {
+        Some(e) => e.into(),
+        None if installed => pick(
+            "On: Claude Code tells Glint what it is doing and what is left of your plan.",
+            "Activé : Claude Code dit à Glint ce qu'il fait et ce qui reste de votre forfait.",
+        )
+        .into(),
+        None => pick(
+            "Adds hooks and a status line to Claude Code's settings (a copy is kept, your status line stays).",
+            "Ajoute des hooks et une ligne de statut aux réglages de Claude Code (copie conservée, votre ligne reste).",
+        )
+        .into(),
+    };
+    let label = if installed {
+        pick("Remove", "Retirer")
+    } else {
+        pick("Install", "Installer")
+    };
+    let button = ui::button("claude-bridge", label, Btn::Secondary, th, move |w, _| {
+        let done = if installed {
+            glint_claude::uninstall()
+        } else {
+            std::env::current_exe()
+                .map_err(|e| e.to_string())
+                .and_then(|exe| glint_claude::install(&exe))
+        };
+        *BRIDGE_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = done.err();
+        *BRIDGE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        w.refresh();
+    })
+    .into_any_element();
+    ui::row(
+        pick("Hooks and status line", "Hooks et ligne de statut"),
+        Some(status),
+        th,
+        button,
+    )
+    .into_any_element()
+}
+
+/// The unofficial way without the token: `claude -p /usage`.
+fn command_row(
+    s: &DockSettings,
+    th: &Theme,
+    set: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let on = s.claude_usage_command;
+    let status: SharedString = if ai_usage::usage_command_failed() {
+        pick(
+            "`claude -p /usage` gave nothing readable. Glint tries again in 6 hours.",
+            "`claude -p /usage` n'a rien donné de lisible. Glint réessaie dans 6 heures.",
+        )
+        .into()
+    } else {
+        pick(
+            "Unofficial: runs `claude -p /usage` every 5 minutes and reads its text. It may break.",
+            "Non officiel : lance `claude -p /usage` toutes les 5 minutes et lit son texte. Peut cesser de marcher.",
+        )
+        .into()
+    };
+    let label = if on {
+        pick("Turn off", "Désactiver")
+    } else {
+        pick("Turn on", "Activer")
+    };
+    let button = ui::button(
+        "claude-usage-command",
+        label,
+        Btn::Secondary,
+        th,
+        move |w, cx| set(!on, w, cx),
+    )
+    .into_any_element();
+    ui::row(
+        pick("/usage command", "Commande /usage"),
+        Some(status),
+        th,
+        button,
+    )
+    .into_any_element()
 }
 
 impl SettingsPanel {
@@ -175,6 +284,13 @@ impl SettingsPanel {
                     .child(ui::hint(tt.consent_never, th))
                     .child(ui::hint(
                         pick(
+                            "Anthropic's rules say third-party apps must not use the Claude sign-in. Turning this on is at your own risk for your account.",
+                            "Les règles d'Anthropic interdisent aux applications tierces d'utiliser la connexion Claude. L'activer se fait aux risques de votre compte.",
+                        ),
+                        th,
+                    ))
+                    .child(ui::hint(
+                        pick(
                             "This is the usage endpoint Claude Code itself calls. Anthropic doesn't document it publicly: it may stop working, and Anthropic's terms apply to your account.",
                             "C'est le point d'accès d'utilisation qu'appelle Claude Code lui-même. Anthropic ne le documente pas publiquement : il peut cesser de fonctionner, et les conditions d'Anthropic s'appliquent à votre compte.",
                         ),
@@ -204,6 +320,11 @@ impl SettingsPanel {
                     .into_any_element(),
             );
         }
+        rows.push(bridge_row(th));
+        rows.push(command_row(s, th, {
+            let set = on(st, |d, on: bool| d.claude_usage_command = on);
+            move |on, w, cx| set(on, w, cx)
+        }));
         ui::section(tt.claude, Some(tt.claude_hint.into()), th, rows).into_any_element()
     }
 }

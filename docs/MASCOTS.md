@@ -29,7 +29,10 @@ as chosen in Settings.
     notifies;
   - `limit` when an AI limit is nearly used up, `music` while something plays,
     `late` between midnight and 5;
-  - `held` while the user carries it, `work` while Claude Code writes;
+  - `held` while the user carries it, `work` while Claude Code works;
+  - `call` while Claude Code waits for a permission, `compact` while it
+    compacts its context (both need the hooks, Settings › Claude; `happy` and
+    `dizzy` also mark a turn that ended well or badly);
   - `jump` for hops (and before a parachute), `chute` under the parachute.
     Without these pictures the mascot stays on the ground.
 It can be picked up and dropped: from high it comes down by parachute. With

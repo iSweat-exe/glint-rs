@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use glint_claude::Activity;
 use glint_core::feed::Feed;
 use glint_platform::time::{days_from_civil, local_of, unix_ms};
 
@@ -123,16 +124,24 @@ static ACCOUNT: Feed<Account> = Feed::new("claude-account", Duration::from_secs(
     Ok(plan::account())
 });
 
-/// A log written this recently: Claude Code is at work.
+/// Without the hooks: a log written this recently means Claude Code is at work.
 const WORKING: Duration = Duration::from_secs(60);
 
-static BUSY: Feed<bool> = Feed::new("claude-busy", Duration::from_secs(5), || {
-    Ok(logs::written(WORKING))
+static ACTIVITY: Feed<Activity> = Feed::new("claude-activity", Duration::from_secs(1), || {
+    Ok(if glint_claude::installed() {
+        glint_claude::activity()
+    } else {
+        Activity {
+            working: logs::written(WORKING),
+            ..Activity::default()
+        }
+    })
 });
 
-/// Claude Code is working on this PC (read every 5 s, while asked).
-pub fn claude_working() -> bool {
-    BUSY.get().is_some_and(|b| *b)
+/// What Claude Code is doing on this PC (read every second, while asked):
+/// from its hooks, or else only "at work", from its logs.
+pub fn claude_activity() -> Activity {
+    ACTIVITY.get().map_or_else(Activity::default, |a| *a)
 }
 
 pub fn usage() -> Option<Arc<Usage>> {
@@ -154,6 +163,18 @@ pub fn set_live(consent: bool, live: bool) {
         FEED.refresh();
         ACCOUNT.refresh();
     }
+}
+
+/// Asks the installed `claude` for `/usage` every 5 minutes.
+pub fn set_usage_command(on: bool) {
+    if plan::set_command(on) {
+        FEED.refresh();
+    }
+}
+
+/// The last `/usage` could not be read.
+pub fn usage_command_failed() -> bool {
+    plan::command_failed()
 }
 
 fn home() -> Option<PathBuf> {
