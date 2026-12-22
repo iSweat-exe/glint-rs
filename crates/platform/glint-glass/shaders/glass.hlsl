@@ -125,8 +125,11 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
 
   float from_edge = max(-d, 0.0);
   float b = min(bezel, r);
+  // The highlight's width: full up to 1.5 px, faded out by 2.5 (2 px to the
+  // eye), so that it has no hard inner edge to step along a curve.
+  float rim = saturate(2.5 - from_edge / dpr);
   float2 n = float2(0, 0);
-  if (from_edge < max(b, dpr)) n = outward(p, c, r);
+  if (from_edge < max(b, 2.5 * dpr)) n = outward(p, c, r);
 
   float2 disp = float2(0, 0);
   if (b > 0.0 && from_edge < b) disp = -n * profile_at(from_edge / b) * disp_scale;
@@ -143,9 +146,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
 
   if (blur > 0.0) col = finish_frost(col, pos.xy);
 
-  float rim = 1.0 - pow(1.0 - min(from_edge / dpr, 1.0), 2.0);
   float facing = 0.0;
-  if (from_edge < dpr && rim > 0.0) facing = abs(dot(float2(n.x, -n.y), light)) * sqrt(rim);
+  if (rim > 0.0) facing = abs(dot(float2(n.x, -n.y), light)) * sqrt(rim);
   float spec = facing * facing;
   float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
   float3 saturated = saturate(lum + (col - lum) * spec_saturation);

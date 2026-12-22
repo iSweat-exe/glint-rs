@@ -9,6 +9,7 @@ One section per version, the newest first. Glint shows it after an update.
 - Icon spacing in the dock: compact, normal or large.
 - Choose how fast the dock comes out and goes away, and how long it waits before hiding.
 - Animations and the glass now follow your screen's refresh rate.
+- The highlight around the glass is 2 px wide and smooth: no more jagged corners.
 - Fixed: a thin line of wallpaper under maximized windows when the Windows taskbar is hidden.
 - Fixed: "reserve space" did not keep maximized windows off the dock.
 
