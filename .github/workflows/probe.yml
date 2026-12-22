@@ -1,0 +1,50 @@
+name: probe
+on:
+  pull_request:
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing @'
+          using System; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
+          public static class P {
+            [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; public override string ToString(){return l+","+t+","+r+","+b;} }
+            [StructLayout(LayoutKind.Sequential)] public struct ABD { public int cbSize; public IntPtr hWnd; public uint msg; public uint edge; public R rc; public IntPtr lParam; }
+            [DllImport("shell32")] static extern IntPtr SHAppBarMessage(uint m, ref ABD d);
+            [DllImport("user32", EntryPoint="SystemParametersInfoW")] static extern bool Spi(uint a, uint b, ref R r, uint f);
+            [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+            [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out R r);
+            static void Pump(int ms){ for(int i=0;i<ms/50;i++){ Application.DoEvents(); Thread.Sleep(50);} }
+            static R Work(){ R r=new R(); Spi(0x30,0,ref r,0); return r; }
+            static void Set(R r){ Spi(0x2F,0,ref r,2); }
+            static void Watch(string what, Form max){ string s=what+":"; for(int i=0;i<6;i++){ Pump(500); R w; GetWindowRect(max.Handle,out w); s+=" ["+Work()+" | max "+w+"]"; } Console.WriteLine(s); }
+            static ABD Data(IntPtr h){ ABD d=new ABD(); d.cbSize=Marshal.SizeOf(typeof(ABD)); d.hWnd=h; d.msg=0x8047; return d; }
+            static void State(IntPtr tray, int s){ ABD d=Data(tray); d.lParam=(IntPtr)s; SHAppBarMessage(10, ref d); }
+            static void AppBar(string what, bool visible, Form max){
+              Form f=new Form(); f.FormBorderStyle=FormBorderStyle.None; f.ShowInTaskbar=false; f.StartPosition=FormStartPosition.Manual; f.Width=1; f.Height=1;
+              IntPtr h=f.Handle; if(visible) f.Show();
+              ABD d=Data(h); Console.WriteLine(what+" ABM_NEW="+SHAppBarMessage(0,ref d));
+              d.edge=1; d.rc=new R(); d.rc.r=Screen.PrimaryScreen.Bounds.Width; d.rc.b=30;
+              SHAppBarMessage(2,ref d); d.rc.b=d.rc.t+30; SHAppBarMessage(3,ref d); Console.WriteLine(what+" SETPOS "+d.rc);
+              Watch(what,max); SHAppBarMessage(1,ref d); f.Close(); Pump(1500); }
+            public static void Run(){
+              IntPtr tray=FindWindow("Shell_TrayWnd",null);
+              Console.WriteLine("screen "+Screen.PrimaryScreen.Bounds+" tray "+tray+" work "+Work());
+              Form max=new Form(); max.WindowState=FormWindowState.Maximized; max.Show(); Watch("start",max);
+              AppBar("appbar hidden window, taskbar shown",false,max);
+              AppBar("appbar visible window, taskbar shown",true,max);
+              State(tray,1); Watch("autohide",max);
+              AppBar("appbar hidden window, autohide",false,max);
+              R full=Work(); R top=full; top.t=30; Set(top); Watch("autohide + SPI top 30",max); Set(full);
+              ShowWindow(tray,0); Set(top); Watch("autohide, tray hidden + SPI top 30",max); Set(full);
+              State(tray,0); ShowWindow(tray,0); Pump(1000);
+              R b=new R(); b.r=Screen.PrimaryScreen.Bounds.Width; b.b=Screen.PrimaryScreen.Bounds.Height; b.t=30; Set(b); Watch("NOT autohide, tray hidden + SPI",max);
+              ShowWindow(tray,8); max.Close(); }
+          }
+          '@
+          [P]::Run()
