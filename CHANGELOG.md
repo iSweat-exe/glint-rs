@@ -4,12 +4,13 @@ One section per version, the newest first. Glint shows it after an update.
 
 ## 0.3.0
 
-- Genie effect: minimized windows are drawn into their icon in the dock, and come back out of it (Settings > Dock: off, fast, normal or slow).
+- Genie effect: minimized windows are drawn into their icon in the dock, and come back out of it (Settings > Dock: off, fast, normal or slow). Its DLL method is the smoothest, but anti-cheat and antivirus software may object to it: the Standard one loads nothing into other programs.
 - A bar at the top of the screen, as macOS has one (off by default).
 - Icon spacing in the dock: compact, normal or large.
 - Choose how fast the dock comes out and goes away, and how long it waits before hiding.
 - Animations and the glass now follow your screen's refresh rate.
 - Fixed: a thin line of wallpaper under maximized windows when the Windows taskbar is hidden.
+- Fixed: "reserve space" did not keep maximized windows off the dock.
 
 ## 0.2.0
 

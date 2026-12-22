@@ -30,6 +30,8 @@ pub fn build(root: &Path) -> Result<String, String> {
             "--package",
             "glint",
             "--package",
+            "glint-genie-hook",
+            "--package",
             "glint-setup",
         ]),
         "cargo build --release",
@@ -52,6 +54,11 @@ pub fn build(root: &Path) -> Result<String, String> {
             .arg(format!(
                 "glint.ico={}",
                 root.join("branding").join("glint.ico").display()
+            ))
+            .arg("--file")
+            .arg(format!(
+                "glint_genie_hook.dll={}",
+                release.join("glint_genie_hook.dll").display()
             ))
             .arg("--out")
             .arg(&out),

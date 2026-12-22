@@ -4,6 +4,8 @@
 
 //! The settings, applied.
 
+use glint_settings::GenieMethod;
+
 use super::*;
 
 impl Dock {
@@ -25,6 +27,7 @@ impl Dock {
             glass::set_fps(env.unwrap_or(s.glass_fps.cap()));
         }
         if changed_genie(before.as_ref(), &s) {
+            glint_genie::set_dll(s.genie_method == GenieMethod::Dll);
             glint_genie::set_duration(s.genie.duration_ms().map(Duration::from_millis));
         }
         // At launch too.
@@ -105,5 +108,5 @@ fn glass_look(g: &Glass) -> glass::Look {
 }
 
 fn changed_genie(before: Option<&DockSettings>, now: &DockSettings) -> bool {
-    before.is_none_or(|b| b.genie != now.genie)
+    before.is_none_or(|b| (b.genie, b.genie_method) != (now.genie, now.genie_method))
 }

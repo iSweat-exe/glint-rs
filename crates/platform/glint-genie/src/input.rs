@@ -2,16 +2,25 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The minimize button and Win+Down, caught before Windows acts on them, by
-//! low-level hooks that run in Glint (nothing goes into other programs).
-//! They only look at the watched window, and keep nothing of what is typed.
-//! They have a thread of their own: Windows waits for it at every input.
+//! Hearing of a minimize before Windows acts on it, on a thread of its own:
+//! Windows waits for it at every hooked call.
+//!
+//! - The DLL method installs `glint_genie_hook.dll` as a `WH_CBT` hook.
+//! - The standard one catches the minimize button and Win+Down with low-level
+//!   hooks that run in Glint: nothing goes into other programs, only the
+//!   watched window is looked at, nothing typed is kept. It is also what is
+//!   left when the DLL cannot be loaded.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc;
+use std::thread::JoinHandle;
+use windows::core::{HSTRING, s};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    FreeLibrary, HMODULE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -21,14 +30,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GA_ROOT, GetAncestor, GetForegroundWindow, GetMessageW, GetWindowPlacement,
-    GetWindowRect, HTMINBUTTON, IsZoomed, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE,
-    PeekMessageW, PostMessageW, PostThreadMessageW, SC_MINIMIZE, SMTO_ABORTIFHUNG,
-    SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL,
-    WINDOWPLACEMENT, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NCHITTEST, WM_QUIT,
-    WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_USER, WindowFromPoint,
+    GetWindowRect, HHOOK, HOOKPROC, HTMINBUTTON, HWND_BROADCAST, IsZoomed, KBDLLHOOKSTRUCT, MSG,
+    MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostMessageW, PostThreadMessageW, SC_MINIMIZE,
+    SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx, WH_CBT,
+    WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOWPLACEMENT, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_NCHITTEST, WM_NULL, WM_QUIT, WM_SYSCOMMAND, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_USER, WindowFromPoint,
 };
 
-use crate::WATCHED;
+use crate::{DLL, HOOKED, WATCHED};
 
 /// A key nothing uses: pressed so that Windows does not take the Windows key,
 /// released alone, for a call to the Start menu.
@@ -36,7 +46,7 @@ const MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
 /// A title bar is no taller, px at 96 dpi.
 const TITLE_BAR: i32 = 64;
 
-static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+static THREAD: Mutex<Option<(u32, JoinHandle<()>)>> = Mutex::new(None);
 /// The window whose minimize button is being held.
 static PRESSED: AtomicIsize = AtomicIsize::new(0);
 /// Down is being held after Win+Down.
@@ -47,24 +57,52 @@ pub(crate) fn listen(on: bool) {
     let Ok(mut thread) = THREAD.lock() else {
         return;
     };
-    match (*thread, on) {
-        (None, true) => {
-            let (ready, started) = mpsc::channel();
-            let spawned = std::thread::Builder::new()
-                .name("genie-input".into())
-                .spawn(move || run(&ready));
-            match spawned {
-                Ok(_) => *thread = started.recv().ok(),
-                Err(e) => log::warn!("genie: {e}"),
-            }
-        }
-        (Some(id), false) => {
+    if !on {
+        if let Some((id, running)) = thread.take() {
             unsafe {
                 let _ = PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0));
             }
-            *thread = None;
+            // Gone before another may start: they share what is hooked.
+            let _ = running.join();
         }
-        _ => {}
+        return;
+    }
+    if thread.is_some() {
+        return;
+    }
+    let (ready, started) = mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("genie-input".into())
+        .spawn(move || run(&ready));
+    match spawned {
+        Ok(running) => *thread = started.recv().ok().map(|id| (id, running)),
+        Err(e) => log::warn!("genie: {e}"),
+    }
+}
+
+/// The DLL's hook, installed for every program of the desktop.
+fn hook_dll() -> Option<(HHOOK, HMODULE)> {
+    let path = std::env::current_exe()
+        .ok()?
+        .with_file_name("glint_genie_hook.dll");
+    unsafe {
+        let dll = LoadLibraryW(&HSTRING::from(path.as_os_str()))
+            .map_err(|e| log::warn!("genie: {}: {e}", path.display()))
+            .ok()?;
+        let proc = GetProcAddress(dll, s!("glint_cbt_proc"))?;
+        // The exported function is the hook procedure (`glint-genie-hook`).
+        let proc: HOOKPROC = Some(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn(i32, WPARAM, LPARAM) -> LRESULT,
+        >(proc));
+        match SetWindowsHookExW(WH_CBT, proc, Some(dll.into()), 0) {
+            Ok(hook) => Some((hook, dll)),
+            Err(e) => {
+                log::warn!("genie: hook: {e}");
+                let _ = FreeLibrary(dll);
+                None
+            }
+        }
     }
 }
 
@@ -73,12 +111,25 @@ fn run(ready: &mpsc::Sender<u32>) {
         let mut msg = MSG::default();
         // Makes the message queue before anyone posts to it.
         let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
-        let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), None, 0);
-        let key_hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), None, 0);
+        let dll = DLL.load(Ordering::SeqCst).then(hook_dll).flatten();
+        HOOKED.store(dll.is_some(), Ordering::SeqCst);
+        let own = dll.is_none().then(|| {
+            [
+                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), None, 0),
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), None, 0),
+            ]
+        });
         let _ = ready.send(GetCurrentThreadId());
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
-        for hook in [mouse_hook, key_hook].into_iter().flatten() {
+        for hook in own.into_iter().flatten().flatten() {
             let _ = UnhookWindowsHookEx(hook);
+        }
+        if let Some((hook, dll)) = dll {
+            HOOKED.store(false, Ordering::SeqCst);
+            let _ = UnhookWindowsHookEx(hook);
+            // Programs let go of the DLL at their next message.
+            let _ = PostMessageW(Some(HWND_BROADCAST), WM_NULL, WPARAM(0), LPARAM(0));
+            let _ = FreeLibrary(dll);
         }
     }
 }

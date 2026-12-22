@@ -351,17 +351,9 @@ impl Overlay {
         }
     }
 
-    /// Runs an animation, to the dock or (`back`) from it. `covered` runs once
-    /// the first frame is on screen, `arrived` under the last of a way back.
-    pub(crate) fn fly(
-        &mut self,
-        picture: &Picture,
-        flight: &Flight,
-        duration: Duration,
-        back: bool,
-        covered: impl FnOnce(),
-        arrived: impl FnOnce(),
-    ) -> Result<()> {
+    /// Puts the first frame of an animation on screen, to the dock or
+    /// (`back`) from it.
+    pub(crate) fn open(&mut self, picture: &Picture, flight: &Flight, back: bool) -> Result<Scene> {
         let area = area(flight);
         let size = (
             (area.right - area.left).max(1) as u32,
@@ -375,9 +367,8 @@ impl Overlay {
             top: flight.top,
             uv: picture.uv,
         };
-        let at = |x: f32| if back { 1.0 - x } else { x };
         let mut mesh = Vec::with_capacity(VERTICES);
-        mesh::build(&scene, at(0.0), &mut mesh);
+        mesh::build(&scene, if back { 1.0 } else { 0.0 }, &mut mesh);
         self.draw(&mesh, picture)?;
         unsafe {
             SetWindowPos(
@@ -392,11 +383,25 @@ impl Overlay {
             // The frame is composed before anything under it goes.
             let _ = DwmFlush();
         }
-        covered();
+        Ok(scene)
+    }
+
+    /// Runs what `open` began; `arrived` runs under the last frame of a way
+    /// back.
+    pub(crate) fn run(
+        &mut self,
+        picture: &Picture,
+        scene: &Scene,
+        duration: Duration,
+        back: bool,
+        arrived: impl FnOnce(),
+    ) -> Result<()> {
+        let at = |x: f32| if back { 1.0 - x } else { x };
+        let mut mesh = Vec::with_capacity(VERTICES);
         let start = Instant::now();
         loop {
             let x = (start.elapsed().as_secs_f32() / duration.as_secs_f32().max(0.001)).min(1.0);
-            mesh::build(&scene, at(x), &mut mesh);
+            mesh::build(scene, at(x), &mut mesh);
             self.draw(&mesh, picture)?;
             if x >= 1.0 {
                 break;

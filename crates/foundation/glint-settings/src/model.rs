@@ -124,6 +124,22 @@ impl Spacing {
     pub const ALL: [Spacing; 3] = [Spacing::Compact, Spacing::Normal, Spacing::Large];
 }
 
+/// How the genie hears of a minimize.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GenieMethod {
+    /// A DLL loaded into other programs: no flash, but anti-cheat and
+    /// antivirus software may object.
+    #[default]
+    Dll,
+    /// Nothing outside Glint: a short flash may show.
+    Standard,
+}
+
+impl GenieMethod {
+    pub const ALL: [Self; 2] = [Self::Dll, Self::Standard];
+}
+
 /// The genie animation of minimized windows, and its speed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -402,6 +418,7 @@ pub struct DockSettings {
     pub spacing: Spacing,
     pub timing: DockTiming,
     pub genie: Genie,
+    pub genie_method: GenieMethod,
     /// The bar at the top of the screen, as macOS has one.
     pub menu_bar: bool,
     pub wiggle: bool,
@@ -449,6 +466,7 @@ impl Default for DockSettings {
             spacing: Spacing::Normal,
             timing: DockTiming::default(),
             genie: Genie::Off,
+            genie_method: GenieMethod::default(),
             menu_bar: false,
             wiggle: true,
             language: Language::System,

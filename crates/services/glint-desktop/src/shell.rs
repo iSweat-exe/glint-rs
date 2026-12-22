@@ -5,10 +5,10 @@
 //! The dock as the desktop's shell: hiding the Windows taskbar, reserving
 //! space as an official app bar.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Once, mpsc};
 
-use glint_platform::{RECT, hwnd, taskbar, work_area};
+use glint_platform::{RECT, hwnd, taskbar};
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Shell::{
@@ -23,11 +23,6 @@ use windows::core::w;
 
 /// Hides Windows' taskbar (and keeps it hidden), or puts it back.
 pub fn set_hide_taskbar(on: bool) {
-    // Hidden, the work area is Glint's to set: the app bars step aside.
-    HIDDEN.store(on, Ordering::SeqCst);
-    for (index, strip) in STRIPS.lock().into_iter().enumerate() {
-        app_bar(index, strip.filter(|_| !on));
-    }
     if let Some(dir) = glint_core::paths::config_dir() {
         taskbar::set_hidden(on, dir.join("taskbar-state.txt"));
     }
@@ -97,17 +92,7 @@ pub fn reserve_top(strip: Option<Strip>) {
     set(TOP, strip);
 }
 
-/// Glint's strips, and whether Windows' taskbar is hidden.
-static STRIPS: Mutex<[Option<Strip>; 2]> = Mutex::new([None; 2]);
-static HIDDEN: AtomicBool = AtomicBool::new(false);
-
 fn set(index: usize, strip: Option<Strip>) {
-    STRIPS.lock()[index] = strip;
-    work_area::keep_free(index, strip.map(|(edge, r)| (edge == Edge::Top, r)));
-    app_bar(index, strip.filter(|_| !HIDDEN.load(Ordering::SeqCst)));
-}
-
-fn app_bar(index: usize, strip: Option<Strip>) {
     let bar = &BARS[index];
     {
         let mut wanted = bar.wanted.lock();
@@ -237,6 +222,10 @@ fn taskbar_created() -> u32 {
 }
 
 fn apply(h: HWND) {
+    taskbar::explorer_first(|| apply_now(h));
+}
+
+fn apply_now(h: HWND) {
     let Some(bar) = bar_of(h) else {
         return;
     };

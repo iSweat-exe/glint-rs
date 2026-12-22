@@ -37,6 +37,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | `glint-platform` | monitors, windows, regions, input, time, the vblank clock, HTTP, secrets, registry, processes, pictures, dialogs |
 | `glint-glass` | the Clear Glass: capture, renderer, shaders, the glass window |
 | `glint-genie` | the genie animation of minimized windows |
+| `glint-genie-hook` | the DLL of the genie's "DLL" method |
 | **services** | |
 | `glint-apps` | pinned, running and installed apps, icons, launching, previews, attention |
 | `glint-clipboard` | clipboard history, encrypted pins |

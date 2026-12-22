@@ -10,7 +10,9 @@ use gpui::{
 };
 
 use glint_i18n::{pick, t};
-use glint_settings::{BarSize, DockSettings, DockTiming, Genie, Position, Preset, Spacing};
+use glint_settings::{
+    BarSize, DockSettings, DockTiming, Genie, GenieMethod, Position, Preset, Spacing,
+};
 use glint_ui::{self as ui, Btn, Theme};
 
 use super::{SettingsPanel, on};
@@ -307,6 +309,25 @@ impl SettingsPanel {
                             Genie::ALL.iter().position(|v| *v == s.genie),
                             th,
                             on(st, move |d, i: usize| d.genie = Genie::ALL[i]),
+                        ),
+                    )
+                    .into_any_element(),
+                    ui::row(
+                        pick("Genie method", "Méthode du génie"),
+                        Some(
+                            pick(
+                                "DLL: the smoothest, loads a small library into other programs. Anti-cheat software and Windows antivirus may flag or block it. Standard: nothing is loaded elsewhere, but a short flash may show.",
+                                "DLL : le plus fluide, charge une petite bibliothèque dans les autres programmes. Les anti-triche et l’antivirus de Windows peuvent la signaler ou la bloquer. Standard : rien n’est chargé ailleurs, mais un bref flash peut apparaître.",
+                            )
+                            .into(),
+                        ),
+                        th,
+                        ui::segmented(
+                            "genie-method",
+                            vec!["DLL".into(), "Standard".into()],
+                            GenieMethod::ALL.iter().position(|v| *v == s.genie_method),
+                            th,
+                            on(st, move |d, i: usize| d.genie_method = GenieMethod::ALL[i]),
                         ),
                     )
                     .into_any_element(),

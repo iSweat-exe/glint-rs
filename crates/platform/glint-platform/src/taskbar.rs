@@ -10,31 +10,77 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock, TryLockError};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
-use windows::Win32::UI::Shell::{ABM_GETSTATE, ABM_SETSTATE, APPBARDATA, SHAppBarMessage};
+use windows::Win32::UI::Shell::{
+    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowExW, GetMessageW, GetShellWindow,
-    GetWindowThreadProcessId, IsWindowVisible, MSG, RegisterClassW, SW_HIDE, SW_SHOWNA, SetTimer,
-    ShowWindow, WM_ENDSESSION, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    GetWindowThreadProcessId, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IsWindowVisible, MSG,
+    RegisterClassW, SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetTimer,
+    SetWindowPos, ShowWindow, WM_ENDSESSION, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
-use crate::work_area;
-
-/// Neither auto-hidden nor on top: apps leave no strip free for it.
-const SHOWN: u32 = 0;
-
-/// Where the work areas as they were are remembered, next to the marker.
-fn areas(marker: &Path) -> PathBuf {
-    marker.with_extension("areas")
-}
-
 /// Explorer shows its taskbar again on some events: checked this often, ms.
 const CHECK: u32 = 500;
+
+/// Held while Explorer is spoken to directly.
+static DIRECT: Mutex<()> = Mutex::new(());
+
+/// Glint's own `Shell_TrayWnd` windows (the tray listener).
+fn own_trays() -> Vec<HWND> {
+    let own = std::process::id();
+    let mut out = Vec::new();
+    let mut last = None;
+    while let Ok(next) = unsafe { FindWindowExW(None, last, w!("Shell_TrayWnd"), None) } {
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(next, Some(&mut pid)) };
+        if pid == own {
+            out.push(next);
+        }
+        last = Some(next);
+    }
+    out
+}
+
+fn place(window: HWND, after: HWND) {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    let _ = unsafe { SetWindowPos(window, Some(after), 0, 0, 0, 0, flags) };
+}
+
+/// Runs a `SHAppBarMessage` call with Explorer's taskbar found first. Through
+/// the tray listener's forwarding, Explorer answers that it did reserve a bar's
+/// space, and does not.
+pub fn explorer_first<T>(call: impl FnOnce() -> T) -> T {
+    let _held = DIRECT.lock().unwrap_or_else(|e| e.into_inner());
+    let own = own_trays();
+    for &w in &own {
+        place(w, HWND_NOTOPMOST);
+        place(w, HWND_BOTTOM);
+    }
+    let out = call();
+    for &w in &own {
+        place(w, HWND_TOPMOST);
+    }
+    out
+}
+
+/// For the tray listener to stay in front: not while this is held elsewhere.
+pub fn may_go_first() -> Option<MutexGuard<'static, ()>> {
+    DIRECT.try_lock().ok()
+}
+
+/// Windows' taskbar is being kept hidden.
+pub fn is_hidden() -> bool {
+    HIDDEN.load(Ordering::SeqCst)
+}
+
+static HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// What hiding needs from Windows; tests use a fake.
 trait Tray {
@@ -118,7 +164,7 @@ impl Tray for Explorer {
     }
 }
 
-/// Taken out of auto-hide, then hidden; `work_area` releases its space.
+/// Auto-hide releases the space the taskbar reserves; then it is hidden.
 fn hide_with(t: &impl Tray, marker: &Path) {
     let trays = t.windows();
     let Some(&main) = trays.first() else {
@@ -133,7 +179,7 @@ fn hide_with(t: &impl Tray, marker: &Path) {
         if written.is_err() {
             return;
         }
-        t.set_state(main, SHOWN);
+        t.set_state(main, ABS_AUTOHIDE);
     }
     for w in trays {
         if t.is_visible(w) {
@@ -172,6 +218,7 @@ static ENDING: AtomicBool = AtomicBool::new(false);
 /// Hides the taskbar and keeps it hidden, or puts it back. `marker`: the file
 /// that remembers its state. Returns at once: Explorer is never waited for.
 pub fn set_hidden(hidden: bool, marker: PathBuf) {
+    HIDDEN.store(hidden, Ordering::SeqCst);
     {
         let mut wanted = WANTED.lock().unwrap_or_else(|e| e.into_inner());
         *wanted = Some(Wanted { marker, hidden });
@@ -196,10 +243,6 @@ pub fn restore() {
     };
     if let Some(w) = wanted.as_ref() {
         restore_with(&Explorer, &w.marker);
-        let areas = areas(&w.marker);
-        // Unlocked: Windows tells every window, this thread's too.
-        drop(wanted);
-        work_area::restore(&areas);
     }
 }
 
@@ -207,7 +250,6 @@ pub fn restore() {
 /// uninstaller's `--restore-taskbar`): nothing else of the module runs.
 pub fn restore_marker(marker: &Path) {
     restore_with(&Explorer, marker);
-    work_area::restore(&areas(marker));
 }
 
 /// What is wanted, done; the first time, after a restore (a previous run may
@@ -224,10 +266,6 @@ fn check(first: bool) {
     if w.hidden {
         hide_with(&Explorer, &w.marker);
     }
-    let (hidden, areas) = (w.hidden, areas(&w.marker));
-    // Unlocked: Windows tells every window, one may be waiting for the lock.
-    drop(wanted);
-    work_area::apply(hidden, &areas);
 }
 
 fn guard_exits() {
@@ -342,7 +380,7 @@ mod tests {
         // Twice: auto-hide is never taken for the original state.
         hide_with(&t, &m);
         hide_with(&t, &m);
-        assert_eq!(*t.state.borrow(), SHOWN);
+        assert_eq!(*t.state.borrow(), ABS_AUTOHIDE);
         assert_eq!(*t.hidden.borrow(), [true, true]);
         restore_with(&t, &m);
         assert_eq!(*t.state.borrow(), ON_TOP);
@@ -362,10 +400,9 @@ mod tests {
 
     #[test]
     fn without_a_marker_the_user_s_setting_stays() {
-        const AUTOHIDE: u32 = 1;
-        let t = Fake::new(1, AUTOHIDE);
+        let t = Fake::new(1, ABS_AUTOHIDE);
         restore_with(&t, &marker("none"));
-        assert_eq!(*t.state.borrow(), AUTOHIDE);
+        assert_eq!(*t.state.borrow(), ABS_AUTOHIDE);
     }
 
     #[test]

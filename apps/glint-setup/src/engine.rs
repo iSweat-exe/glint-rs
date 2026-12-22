@@ -159,6 +159,17 @@ fn write_file(
     }
     out.flush()?;
     drop(out);
+    // A DLL other programs still have loaded cannot be replaced, but it can
+    // be moved aside.
+    if to
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dll"))
+        && to.exists()
+    {
+        let old = to.with_extension("old");
+        let _ = fs::remove_file(&old);
+        let _ = fs::rename(to, &old);
+    }
     // An antivirus may hold the new file for a moment.
     let mut last = None;
     for _ in 0..30 {

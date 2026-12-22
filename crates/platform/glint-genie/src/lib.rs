@@ -6,9 +6,12 @@
 //! and comes back out of it. No code goes into other programs: the window in
 //! front is watched (its last frame is kept by Windows Graphics Capture) and
 //! its own minimize animation is turned off; when it minimizes, that frame
-//! is animated by `overlay.rs`. A click on its minimize button and Win+Down
-//! are caught first (`input.rs`): the frame is on screen before the window
-//! goes, so the desktop never shows through.
+//! is animated by `overlay.rs`.
+//!
+//! The frame must be on screen before the window goes, or the desktop shows
+//! through. Two ways to hear in time (`input.rs`): the DLL of
+//! `glint-genie-hook`, or, with nothing loaded elsewhere, catching a click on
+//! the minimize button and Win+Down.
 //!
 //! All of it happens on one thread of its own, fed by Windows' window events.
 
@@ -58,6 +61,18 @@ static TARGETS: Mutex<Option<Targets>> = Mutex::new(None);
 static KEPT: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 static ON: AtomicBool = AtomicBool::new(false);
+/// The DLL method is chosen.
+static DLL: AtomicBool = AtomicBool::new(true);
+/// The DLL's hook is in place.
+static HOOKED: AtomicBool = AtomicBool::new(false);
+
+/// Which way to hear of a minimize: the DLL, or nothing outside Glint.
+pub fn set_dll(dll: bool) {
+    if DLL.swap(dll, Ordering::SeqCst) != dll && ON.load(Ordering::SeqCst) {
+        input::listen(false);
+        input::listen(true);
+    }
+}
 /// The window whose picture is being taken (0: none).
 static WATCHED: AtomicIsize = AtomicIsize::new(0);
 

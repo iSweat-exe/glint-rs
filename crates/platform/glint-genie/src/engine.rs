@@ -7,29 +7,32 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
-use std::sync::mpsc;
+use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_DESTROY, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-    EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetForegroundWindow,
-    GetMessageW, GetWindowLongPtrW, IsIconic, IsWindowVisible, MSG, OBJID_WINDOW, PM_NOREMOVE,
-    PeekMessageW, PostThreadMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow,
-    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_USER, WS_EX_TOOLWINDOW,
-    WS_MINIMIZEBOX,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_OBJECT_DESTROY,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT,
+    GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
+    IsIconic, IsWindowVisible, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    RegisterClassW, RegisterWindowMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_USER, WNDCLASSW,
+    WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_POPUP,
 };
 
 use glint_platform::process;
+use windows::core::w;
 
 use crate::capture::{Picture, Watch};
 use crate::input::post_minimize;
+use crate::mesh::Scene;
 use crate::overlay::{Flight, Overlay};
-use crate::{COMMAND, Command, KEPT, THREAD, WATCHED, commands, targets};
+use crate::{COMMAND, Command, HOOKED, KEPT, THREAD, WATCHED, commands, targets};
 
 /// A frame of the watched window arrived.
 pub(crate) const FRAME: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 2;
@@ -114,6 +117,20 @@ struct Engine {
     /// The minimized windows' pictures, the newest last.
     kept: Vec<(isize, Picture)>,
     apps: HashMap<isize, String>,
+    /// On screen, waiting for the window to go.
+    pending: Option<Departure>,
+}
+
+/// A window on its way to the dock.
+struct Departure {
+    window: isize,
+    picture: Picture,
+    scene: Scene,
+    duration: Duration,
+}
+
+thread_local! {
+    static ENGINE: RefCell<Engine> = RefCell::default();
 }
 
 impl Engine {
@@ -187,24 +204,78 @@ impl Engine {
         self.watch.take()
     }
 
-    /// Asked to before the window goes: its picture covers it first.
+    /// Asked to by the dock.
     fn minimize(&mut self, window: isize) {
-        if self.watch.as_ref().is_none_or(|w| w.window != window)
-            || unsafe { IsIconic(hwnd(window)) }.as_bool()
-        {
+        // The DLL tells of this one too, and its way is followed.
+        if HOOKED.load(Ordering::SeqCst) {
             post_minimize(window);
             return;
         }
-        self.fly_away(window, || {
-            post_minimize(window);
-            // Gone before the picture leaves its place.
-            let asked = Instant::now();
-            while !unsafe { IsIconic(hwnd(window)) }.as_bool()
-                && asked.elapsed() < Duration::from_millis(100)
-            {
-                std::thread::sleep(Duration::from_millis(1));
+        self.cover(window);
+        post_minimize(window);
+        // Gone before the picture leaves its place.
+        let asked = Instant::now();
+        while self.pending.is_some()
+            && !unsafe { IsIconic(hwnd(window)) }.as_bool()
+            && asked.elapsed() < Duration::from_millis(100)
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.depart();
+    }
+
+    /// Puts the watched window's picture over it.
+    fn cover(&mut self, window: isize) {
+        if self.watch.as_ref().is_none_or(|w| w.window != window) {
+            return;
+        }
+        let Some(duration) = self.duration else {
+            return;
+        };
+        let Some(picture) = self.unwatch().and_then(Watch::into_picture) else {
+            return;
+        };
+        let Some(flight) = self.flight(window, picture.rect) else {
+            return;
+        };
+        let Some(overlay) = self.overlay() else {
+            return;
+        };
+        match overlay.open(&picture, &flight, false) {
+            Ok(scene) => {
+                self.pending = Some(Departure {
+                    window,
+                    picture,
+                    scene,
+                    duration,
+                });
             }
-        });
+            Err(e) => {
+                log::warn!("genie: {e}");
+                self.overlay = None;
+            }
+        }
+    }
+
+    /// The covered window's way into the dock.
+    fn depart(&mut self) {
+        let Some(d) = self.pending.take() else {
+            return;
+        };
+        let Some(overlay) = self.overlay.as_mut() else {
+            return;
+        };
+        if let Err(e) = overlay.run(&d.picture, &d.scene, d.duration, false, || {}) {
+            log::warn!("genie: {e}");
+            self.overlay = None;
+            return;
+        }
+        self.kept.retain(|k| k.0 != d.window);
+        self.kept.push((d.window, d.picture));
+        if self.kept.len() > KEEP {
+            self.kept.remove(0);
+        }
+        self.publish();
     }
 
     fn flight(&self, window: isize, from: RECT) -> Option<Flight> {
@@ -225,38 +296,8 @@ impl Engine {
 
     /// The window went by itself (its own button, another program).
     fn minimized(&mut self, window: isize) {
-        if self.watch.as_ref().is_some_and(|w| w.window == window) {
-            self.fly_away(window, || {});
-        }
-    }
-
-    /// The watched window into the dock; `leave` runs once its picture is on
-    /// screen, and is run even without one.
-    fn fly_away(&mut self, window: isize, leave: impl FnOnce()) {
-        let flight = self.duration.and_then(|duration| {
-            let picture = self.unwatch()?.into_picture()?;
-            let flight = self.flight(window, picture.rect)?;
-            Some((duration, picture, flight))
-        });
-        let Some((duration, picture, flight)) = flight else {
-            leave();
-            return;
-        };
-        let Some(overlay) = self.overlay() else {
-            leave();
-            return;
-        };
-        if let Err(e) = overlay.fly(&picture, &flight, duration, false, leave, || {}) {
-            log::warn!("genie: {e}");
-            self.overlay = None;
-            return;
-        }
-        self.kept.retain(|k| k.0 != window);
-        self.kept.push((window, picture));
-        if self.kept.len() > KEEP {
-            self.kept.remove(0);
-        }
-        self.publish();
+        self.cover(window);
+        self.depart();
     }
 
     fn restore(&mut self, window: isize) {
@@ -278,7 +319,10 @@ impl Engine {
                     show();
                     return;
                 };
-                if let Err(e) = overlay.fly(&picture, &flight, duration, true, || {}, show) {
+                if let Err(e) = overlay
+                    .open(&picture, &flight, true)
+                    .and_then(|scene| overlay.run(&picture, &scene, duration, true, show))
+                {
                     log::warn!("genie: {e}");
                     self.overlay = None;
                     show();
@@ -311,6 +355,61 @@ impl Engine {
     }
 }
 
+/// The registered message of the DLL (`glint-genie-hook`).
+fn pre_minimize() -> u32 {
+    static ID: OnceLock<u32> = OnceLock::new();
+    *ID.get_or_init(|| unsafe { RegisterWindowMessageW(w!("Glint.PreMinimize")) })
+}
+
+/// The DLL's notice: the program waits while the picture goes up.
+unsafe extern "system" fn link_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if msg == pre_minimize() {
+        ENGINE.with(|engine| {
+            // Busy with another window: this one goes without.
+            if let Ok(mut engine) = engine.try_borrow_mut() {
+                let window = w.0 as isize;
+                if !unsafe { IsIconic(hwnd(window)) }.as_bool() {
+                    engine.cover(window);
+                }
+            }
+        });
+        // The loop takes it from here.
+        unsafe {
+            let _ = PostThreadMessageW(GetCurrentThreadId(), COMMAND, WPARAM(0), LPARAM(0));
+        }
+        return LRESULT(0);
+    }
+    unsafe { DefWindowProcW(h, msg, w, l) }
+}
+
+/// The hidden window the DLL looks for.
+fn make_link() -> Option<HWND> {
+    let class = w!("GlintGenieLink");
+    unsafe {
+        RegisterClassW(&WNDCLASSW {
+            lpszClassName: class,
+            lpfnWndProc: Some(link_proc),
+            ..Default::default()
+        });
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class,
+            w!(""),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        )
+        .map_err(|e| log::warn!("genie: {e}"))
+        .ok()
+    }
+}
+
 pub(crate) fn run(ready: &mpsc::Sender<()>) {
     unsafe {
         let _ = RoInitialize(RO_INIT_MULTITHREADED);
@@ -336,40 +435,49 @@ pub(crate) fn run(ready: &mpsc::Sender<()>) {
             )
         })
         .collect();
+        let link = make_link();
         let _ = ready.send(());
 
-        let mut engine = Engine::default();
         // Commands sent before the thread could be posted to.
         let mut first = true;
         while first || GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             if !first {
                 if msg.hwnd.0.is_null() && msg.message == FRAME {
-                    if let Some(watch) = engine.watch.as_mut() {
-                        watch.take_frame();
-                    }
+                    ENGINE.with_borrow_mut(|engine| {
+                        if let Some(watch) = engine.watch.as_mut() {
+                            watch.take_frame();
+                        }
+                    });
                 } else if !(msg.hwnd.0.is_null() && msg.message == COMMAND) {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
             }
             first = false;
-            for (event, window) in EVENTS.with_borrow_mut(std::mem::take) {
-                engine.event(event, window);
-            }
-            for command in commands() {
-                match command {
-                    Command::Speed(duration) => engine.set_duration(duration),
-                    Command::Restore(window) => engine.restore(window),
-                    Command::Minimize(window) => engine.minimize(window),
-                    Command::Stop(done) => {
-                        engine.set_duration(None);
-                        let _ = done.send(());
+            ENGINE.with_borrow_mut(|engine| {
+                // Covered by the DLL's notice: the window is going now.
+                engine.depart();
+                for (event, window) in EVENTS.with_borrow_mut(std::mem::take) {
+                    engine.event(event, window);
+                }
+                for command in commands() {
+                    match command {
+                        Command::Speed(duration) => engine.set_duration(duration),
+                        Command::Restore(window) => engine.restore(window),
+                        Command::Minimize(window) => engine.minimize(window),
+                        Command::Stop(done) => {
+                            engine.set_duration(None);
+                            let _ = done.send(());
+                        }
                     }
                 }
-            }
+            });
         }
         for hook in hooks {
             let _ = UnhookWinEvent(hook);
+        }
+        if let Some(link) = link {
+            let _ = DestroyWindow(link);
         }
     }
 }

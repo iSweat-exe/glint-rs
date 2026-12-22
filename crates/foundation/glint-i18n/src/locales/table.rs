@@ -622,6 +622,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ["Eigener Host", "Host personalizado", "Host personalizzato"],
     ),
     ("Customize", ["Anpassen", "Personalizar", "Personalizza"]),
+    (
+        "DLL: the smoothest, loads a small library into other programs. Anti-cheat software and Windows antivirus may flag or block it. Standard: nothing is loaded elsewhere, but a short flash may show.",
+        [
+            "DLL: am flüssigsten, lädt eine kleine Bibliothek in andere Programme. Anti-Cheat-Software und der Windows-Virenschutz können sie melden oder blockieren. Standard: Nichts wird woanders geladen, ein kurzes Aufblitzen ist möglich.",
+            "DLL: la opción más fluida; carga una pequeña biblioteca en otros programas. Los anticheat y el antivirus de Windows pueden marcarla o bloquearla. Estándar: no se carga nada fuera, pero puede verse un breve destello.",
+            "DLL: il più fluido, carica una piccola libreria negli altri programmi. Gli anti-cheat e l’antivirus di Windows possono segnalarla o bloccarla. Standard: nulla viene caricato altrove, ma può apparire un breve lampo.",
+        ],
+    ),
     ("Dark", ["Dunkel", "Oscuro", "Scuro"]),
     (
         "Dark / Light Mode",
@@ -861,6 +869,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "Genie effect",
         ["Dschinn-Effekt", "Efecto genio", "Effetto genio"],
+    ),
+    (
+        "Genie method",
+        [
+            "Dschinn-Methode",
+            "Método del efecto genio",
+            "Metodo dell’effetto genio",
+        ],
     ),
     (
         "Get a key on steamcommunity.com",

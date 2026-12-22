@@ -5,7 +5,8 @@
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*/*", "tools/*"]
-default-members = ["apps/glint"]
+# The DLL is loaded at run time: nothing depends on it, so it is named here.
+default-members = ["apps/glint", "crates/platform/glint-genie-hook"]
 
 [workspace.package]
 version = "0.3.0"

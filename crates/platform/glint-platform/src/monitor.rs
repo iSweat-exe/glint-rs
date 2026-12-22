@@ -4,12 +4,10 @@
 
 //! Screens.
 
-use windows::Win32::Foundation::{LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromPoint,
+    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
-use windows::core::BOOL;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Monitor {
@@ -45,19 +43,4 @@ pub fn monitor_by_handle(handle: isize) -> Option<Monitor> {
 /// Monitor under a screen point (the nearest one if the point is off-screen).
 pub fn monitor_at(x: i32, y: i32) -> Option<Monitor> {
     monitor_info(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
-}
-
-/// Every screen.
-pub fn monitors() -> Vec<Monitor> {
-    unsafe extern "system" fn each(h: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> BOOL {
-        // The vector below, alive while Windows calls.
-        let out = unsafe { &mut *(out.0 as *mut Vec<Monitor>) };
-        out.extend(monitor_info(h));
-        true.into()
-    }
-    let mut out: Vec<Monitor> = Vec::new();
-    unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut out as isize));
-    }
-    out
 }
