@@ -9,7 +9,8 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
 use std::ptr::null_mut;
 
-#[link(name = "winsqlite3.dll", kind = "raw-dylib")]
+// Without ".dll": Rust adds it.
+#[link(name = "winsqlite3", kind = "raw-dylib")]
 unsafe extern "system" {
     fn sqlite3_open_v2(
         name: *const c_char,
