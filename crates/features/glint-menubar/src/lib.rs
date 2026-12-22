@@ -21,7 +21,7 @@ use glint_desktop::shell::{self, Edge};
 use glint_desktop::tray;
 use glint_geometry::motion::{LINEAR, RISE, Slide};
 use glint_host::{MenuKind, Settings};
-use glint_i18n::{pick, t};
+use glint_i18n::pick;
 use glint_media::playback;
 use glint_platform::{self as win, HWND, RECT};
 use glint_ui as ui;
@@ -44,6 +44,8 @@ const MENU_WIDTH: f32 = 240.0;
 const MENU_ROW: f32 = 30.0;
 /// Notification icons shown.
 const TRAY: usize = 8;
+/// Device batteries shown.
+const DEVICES: usize = 3;
 const TICK: Duration = Duration::from_millis(100);
 
 /// Opens one of the dock's menus (Settings).
@@ -110,6 +112,8 @@ struct View {
     open: Slide,
     /// The pointer left the open drop.
     left: Option<Instant>,
+    /// The notification icons are out from under the chevron.
+    tray_open: bool,
     /// The region last given to the window.
     region: Vec<(RECT, i32)>,
     _tick: Task<()>,
@@ -136,20 +140,6 @@ fn front_app() -> Option<String> {
 fn minute() -> (u16, u16) {
     let (.., hour, minute) = win::time::local_now();
     (hour, minute)
-}
-
-/// "Tue 22 Dec  11:42".
-fn clock() -> String {
-    let (_, month, day, weekday, hour, minute) = win::time::local_now();
-    let c = &t().common;
-    let month: String = c.months[usize::from(month.clamp(1, 12) - 1)]
-        .chars()
-        .take(3)
-        .collect();
-    format!(
-        "{} {day} {month}  {hour:02}:{minute:02}",
-        c.weekdays[usize::from(weekday.min(6))]
-    )
 }
 
 impl View {
@@ -187,6 +177,7 @@ impl View {
             behind: false,
             open: Slide::new(0.0, 0.0, Instant::now(), Duration::ZERO, LINEAR),
             left: None,
+            tray_open: false,
             region: Vec::new(),
             _tick: tick,
         };
@@ -364,6 +355,7 @@ impl View {
             glint_media::audio::output(),
             glint_system::hardware::snapshot(),
             glint_controls::controls(),
+            glint_controls::bluetooth::devices(),
             tray::items(),
             glint_online::ai_usage::usage(),
             playback::media(),
@@ -479,6 +471,68 @@ fn icon(name: &'static str, size: f32) -> AnyElement {
     drop::floating(move |color| ui::glyph(name, size, color).into_any_element())
 }
 
+fn device_icon(kind: glint_controls::bluetooth::Kind) -> &'static str {
+    use glint_controls::bluetooth::Kind;
+    match kind {
+        Kind::Headphones => "headphones",
+        Kind::Mouse => "device-mouse",
+        Kind::Keyboard => "keyboard",
+        Kind::Gamepad => "device-gamepad",
+        Kind::Phone => "device-phone",
+        Kind::Watch => "device-watch",
+        Kind::Speaker => "speaker",
+        Kind::Computer | Kind::Other => "bluetooth",
+    }
+}
+
+/// The PC's battery: filled to its level, green and with a bolt on the mains.
+fn battery_icon(level: f32, plugged: bool) -> impl IntoElement {
+    let fill = if plugged {
+        gpui::rgb(0x34c759)
+    } else if level <= 0.2 {
+        gpui::rgb(0xff453a)
+    } else {
+        gpui::rgb(0xffffff)
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(1.0))
+        .child(
+            div()
+                .relative()
+                .w(px(22.0))
+                .h(px(11.0))
+                .rounded(px(3.0))
+                .border_1()
+                .border_color(gpui::white().opacity(0.85))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(1.0))
+                        .top(px(1.0))
+                        .h(px(7.0))
+                        .w(px(18.0 * level.clamp(0.0, 1.0)))
+                        .rounded(px(1.0))
+                        .bg(fill),
+                )
+                .children(plugged.then(|| {
+                    div().absolute().left(px(6.0)).top(px(0.0)).child(ui::glyph(
+                        "bolt",
+                        9.0,
+                        gpui::white(),
+                    ))
+                })),
+        )
+        .child(
+            div()
+                .w(px(2.0))
+                .h(px(4.0))
+                .rounded(px(1.0))
+                .bg(gpui::white().opacity(0.85)),
+        )
+}
+
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.settings.read(cx).v.menu_bar_theme;
@@ -491,10 +545,17 @@ impl Render for View {
             .map_or(0.0, |w| (w.right - w.left) as f32 / window.scale_factor());
         let audio = glint_media::audio::output();
         let battery = glint_system::hardware::snapshot().and_then(|s| s.battery.clone());
-        let language = glint_controls::controls().and_then(|c| c.language.clone());
+        let controls = glint_controls::controls();
+        let language = controls
+            .as_ref()
+            .filter(|c| c.layouts > 1)
+            .and_then(|c| c.language.clone());
+        let quiet = controls.as_ref().is_some_and(|c| c.quiet);
+        let bluetooth = glint_controls::bluetooth::devices();
 
         let tray = tray::items().unwrap_or_default();
-        let icons = tray.iter().take(TRAY).enumerate().map(|(i, icon)| {
+        let shown = if self.tray_open { TRAY } else { 0 };
+        let icons = tray.iter().take(shown).enumerate().map(|(i, icon)| {
             let (left, right) = (icon.path.clone(), icon.path.clone());
             item(format!("menu-bar-tray-{i}"))
                 .aria_label(SharedString::from(icon.name.clone()))
@@ -527,7 +588,7 @@ impl Render for View {
             // A click mutes, the wheel changes the volume.
             item("menu-bar-sound")
                 .child(icon(glyph, 14.0))
-                .child(label(format!("{:.0}%", volume * 100.0), 12.0))
+                .aria_label(SharedString::from(format!("{:.0}%", volume * 100.0)))
                 .on_click(move |_, _, _| glint_media::audio::mute_master(!muted))
                 .on_scroll(move |e: &ScrollEvent, _, _| {
                     let y = match e.delta {
@@ -541,28 +602,61 @@ impl Render for View {
                 })
         });
 
+        let chevron = (!tray.is_empty()).then(|| {
+            item("menu-bar-chevron")
+                .child(icon(
+                    if self.tray_open {
+                        "chevron-right"
+                    } else {
+                        "tray-chevron"
+                    },
+                    13.0,
+                ))
+                .on_click(cx.listener(|bar, _, _, cx| {
+                    bar.tray_open = !bar.tray_open;
+                    cx.notify();
+                }))
+        });
+
+        // The batteries of the Bluetooth devices that tell theirs.
+        let devices = bluetooth
+            .iter()
+            .flat_map(|d| &d.devices)
+            .filter_map(|d| Some((d, d.battery?)))
+            .take(DEVICES)
+            .enumerate()
+            .map(|(i, (device, level))| {
+                item(format!("menu-bar-device-{i}"))
+                    .aria_label(SharedString::from(device.name.clone()))
+                    .child(icon(device_icon(device.kind), 14.0))
+                    .child(label(format!("{level}%"), 12.0))
+                    .on_click(|_, _, _| glint_controls::bluetooth::open_settings())
+            });
+
         let right = div()
             .flex()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(2.0))
             .children(icons)
+            .children(chevron)
+            .children(devices)
+            .children(battery.map(|b| {
+                item("menu-bar-battery")
+                    .aria_label(SharedString::from(format!("{:.0}%", b.level * 100.0)))
+                    .child(battery_icon(b.level, b.plugged))
+                    .on_click(|_, _, _| win::process::open("ms-settings:batterysaver"))
+            }))
+            .children(sound)
             .child(
                 item("menu-bar-network")
                     .child(icon("wifi", 14.0))
                     .on_click(|_, _, _| win::process::open("ms-availablenetworks:")),
             )
-            .children(sound)
-            .children(battery.map(|b| {
-                item("menu-bar-battery")
-                    .child(label(
-                        format!(
-                            "{}{:.0}%",
-                            if b.charging { "⚡" } else { "" },
-                            b.level * 100.0
-                        ),
-                        12.0,
-                    ))
-                    .on_click(|_, _, _| win::process::open("ms-settings:batterysaver"))
+            .children(bluetooth.as_ref().and_then(|d| d.radio).map(|on| {
+                item("menu-bar-bluetooth")
+                    .opacity(if on { 1.0 } else { 0.45 })
+                    .child(icon("bluetooth", 14.0))
+                    .on_click(|_, _, _| glint_controls::bluetooth::open_settings())
             }))
             .children(language.map(|(code, _)| {
                 item("menu-bar-language")
@@ -570,8 +664,18 @@ impl Render for View {
                     .on_click(|_, _, _| glint_controls::next_language())
             }))
             .child(
+                item("menu-bar-quick-settings")
+                    .child(icon("quick-settings", 14.0))
+                    .on_click(|_, _, _| glint_controls::quick_settings()),
+            )
+            .child(
                 item("menu-bar-clock")
-                    .child(label(clock(), 12.5))
+                    .child(label(win::time::local_time_text(), 12.5))
+                    .on_click(|_, _, _| glint_controls::notifications()),
+            )
+            .child(
+                item("menu-bar-bell")
+                    .child(icon(if quiet { "bell-off" } else { "bell" }, 14.0))
                     .on_click(|_, _, _| glint_controls::notifications()),
             );
 

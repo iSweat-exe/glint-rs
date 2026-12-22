@@ -8,11 +8,13 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
 use windows::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation, GetDynamicTimeZoneInformation,
     SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx, TzSpecificLocalTimeToSystemTime,
 };
+use windows::core::PCWSTR;
 
 /// The local time now: (year, month 1..12, day, weekday 0 = Monday, hour, minute).
 pub fn local_now() -> (u16, u16, u16, u16, u16, u16) {
@@ -170,6 +172,22 @@ fn systemtime(secs: i64) -> SYSTEMTIME {
         wSecond: (s % 60) as u16,
         ..Default::default()
     }
+}
+
+/// The local time without seconds, as the user's settings write it (12 or 24
+/// hours).
+pub fn local_time_text() -> String {
+    let mut buf = [0u16; 64];
+    let len = unsafe {
+        GetTimeFormatEx(
+            PCWSTR::null(),
+            TIME_NOSECONDS,
+            None,
+            PCWSTR::null(),
+            Some(&mut buf),
+        )
+    };
+    String::from_utf16_lossy(&buf[..(len.max(1) - 1) as usize])
 }
 
 #[cfg(test)]
