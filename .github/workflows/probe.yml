@@ -12,6 +12,31 @@ jobs:
           Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing @'
           using System; using System.Runtime.InteropServices; using System.Threading; using System.Windows.Forms;
           public static class P {
+            public delegate IntPtr WP(IntPtr h, uint m, IntPtr w, IntPtr l);
+            [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct WC { public uint style; public WP proc; public int a,b; public IntPtr inst,icon,cursor,bg; public string menu; public string name; }
+            [DllImport("user32", CharSet=CharSet.Unicode, EntryPoint="RegisterClassW")] static extern ushort Reg(ref WC c);
+            [DllImport("user32", CharSet=CharSet.Unicode, EntryPoint="CreateWindowExW")] static extern IntPtr Create(uint ex,string c,string t,uint st,int x,int y,int w,int h,IntPtr p,IntPtr m,IntPtr i,IntPtr pa);
+            [DllImport("user32", EntryPoint="DefWindowProcW")] static extern IntPtr Def(IntPtr h,uint m,IntPtr w,IntPtr l);
+            [DllImport("user32", EntryPoint="SendMessageW")] static extern IntPtr Send(IntPtr h,uint m,IntPtr w,IntPtr l);
+            [DllImport("user32")] static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int cx,int cy,uint f);
+            [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p,IntPtr a,string c,string t);
+            static IntPtr real, spy, bar; static WP spyProc, barProc; static int seen; static string log="";
+            static IntPtr SpyProc(IntPtr h,uint m,IntPtr w,IntPtr l){ if(m==0x4A){ seen++; long kind=Marshal.ReadInt64(l); int len=Marshal.ReadInt32(l,8); IntPtr data=Marshal.ReadIntPtr(l,16); IntPtr r=Send(real,m,w,l); if(seen<12) log+=" (kind "+kind+" len "+len+" msg@40 "+(len>44?Marshal.ReadInt32(data,40):-1)+" -> "+r+")"; return r; } return Def(h,m,w,l); }
+            static IntPtr BarProc(IntPtr h,uint m,IntPtr w,IntPtr l){ if(m==0x8048){ ABD d=Data(h); IntPtr n=SHAppBarMessage(0,ref d); d.edge=1; d.rc=new R(); d.rc.r=1024; d.rc.b=30; IntPtr q=SHAppBarMessage(2,ref d); d.rc.b=d.rc.t+30; IntPtr sp=SHAppBarMessage(3,ref d); Console.WriteLine("in sent message: NEW="+n+" QUERY="+q+" SETPOS="+sp+" "+d.rc); return IntPtr.Zero; } return Def(h,m,w,l); }
+            static IntPtr Make(string cls, WP proc, uint ex){ WC c=new WC(); c.proc=proc; c.name=cls; Reg(ref c); return Create(ex,cls,"",0,0,0,0,0,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero); }
+            static void Threaded(Action make){ var ready=new ManualResetEvent(false); var t=new Thread(()=>{ make(); ready.Set(); Application.Run(); }); t.IsBackground=true; t.Start(); ready.WaitOne(); }
+            static void Spy(Form max){
+              real=FindWindow("Shell_TrayWnd",null);
+              Threaded(()=>{ spyProc=SpyProc; spy=Make("Shell_TrayWnd",spyProc,0x88); SetWindowPos(spy,(IntPtr)(-1),0,0,0,0,0x13); });
+              Console.WriteLine("real "+real+" spy "+spy+" first found "+FindWindow("Shell_TrayWnd",null));
+              AppBar("THROUGH SPY, hidden window",false,max);
+              Console.WriteLine("spy saw "+seen+log);
+              Threaded(()=>{ barProc=BarProc; bar=Make("GlintAppBar",barProc,0x80); });
+              Send(bar,0x8048,IntPtr.Zero,IntPtr.Zero); Watch("THROUGH SPY, inside sent message",max);
+              Console.WriteLine("spy saw "+seen+log);
+              ABD d=Data(bar); Console.WriteLine("autohide bar at bottom seen by apps: "+Auto(d)); SHAppBarMessage(1,ref d);
+            }
+            static IntPtr Auto(ABD d){ d.edge=3; return SHAppBarMessage(7,ref d); }
             [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; public override string ToString(){return l+","+t+","+r+","+b;} }
             [StructLayout(LayoutKind.Sequential)] public struct ABD { public int cbSize; public IntPtr hWnd; public uint msg; public uint edge; public R rc; public IntPtr lParam; }
             [DllImport("shell32")] static extern IntPtr SHAppBarMessage(uint m, ref ABD d);
@@ -36,14 +61,10 @@ jobs:
               IntPtr tray=FindWindow("Shell_TrayWnd",null);
               Console.WriteLine("screen "+Screen.PrimaryScreen.Bounds+" tray "+tray+" work "+Work());
               Form max=new Form(); max.WindowState=FormWindowState.Maximized; max.Show(); Watch("start",max);
-              AppBar("appbar hidden window, taskbar shown",false,max);
-              AppBar("appbar visible window, taskbar shown",true,max);
               State(tray,1); Watch("autohide",max);
-              AppBar("appbar hidden window, autohide",false,max);
-              R full=Work(); R top=full; top.t=30; Set(top); Watch("autohide + SPI top 30",max); Set(full);
-              ShowWindow(tray,0); Set(top); Watch("autohide, tray hidden + SPI top 30",max); Set(full);
-              State(tray,0); ShowWindow(tray,0); Pump(1000);
-              R b=new R(); b.r=Screen.PrimaryScreen.Bounds.Width; b.b=Screen.PrimaryScreen.Bounds.Height; b.t=30; Set(b); Watch("NOT autohide, tray hidden + SPI",max);
+              AppBar("no spy, autohide",false,max);
+              Spy(max);
+              State(tray,0); Pump(1000);
               ShowWindow(tray,8); max.Close(); }
           }
           '@
