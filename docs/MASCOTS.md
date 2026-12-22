@@ -1,0 +1,33 @@
+# Mascots
+
+A mascot is a folder holding `mascot.json` and one PNG strip per animation:
+the frames side by side, **one image pixel per art pixel**, transparent
+background. Glint shows each art pixel 2 px wide (before Windows' scaling).
+
+```json
+{
+  "name": "My mascot",
+  "cell": [23, 24],
+  "ground": 22,
+  "animations": {
+    "idle":  { "fps": 3 },
+    "walk":  { "fps": 6 },
+    "sleep": { "fps": 2.2 },
+    "react": { "fps": 9 },
+    "happy": { "fps": 10 }
+  }
+}
+```
+
+- `cell`: width and height of one frame, up to 64.
+- `ground`: the row the feet stand on, from 0 at the top.
+- `animations`: each needs `<name>.png`. Only `idle` is required; a missing
+  one shows `idle`. `walk` is shown while it moves, `sleep` when the PC has been
+  left for a minute, `react` on a click, `happy` when an app notifies.
+
+**For yourself:** put the folder in `%APPDATA%\Glint\mascots\<name>\` and pick
+it in Settings (restart Glint if Settings was open).
+
+**With Glint:** put it in `crates/ui/glint-assets/assets/mascots/<name>/`, with
+a `CREDITS.md` saying whose art it is and under which licence. It is embedded
+at the next build; no code changes.

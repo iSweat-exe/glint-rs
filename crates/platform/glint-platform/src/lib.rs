@@ -27,7 +27,7 @@ pub mod time;
 mod window;
 pub mod winrt;
 
-pub use input::{animations_enabled, cursor, mouse_button_down};
+pub use input::{animations_enabled, cursor, idle_time, mouse_button_down};
 pub use monitor::{Monitor, monitor_at, monitor_by_handle};
 pub use region::{region, set_region};
 pub use window::{

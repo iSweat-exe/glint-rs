@@ -59,6 +59,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | `glint-settings-panel` | Settings, one file per page |
 | `glint-dock` | the dock's window, bar, menus and motion |
 | `glint-menubar` | the bar at the top of the screen |
+| `glint-mascot` (ui) | the mascot on the dock ([MASCOTS.md](MASCOTS.md)) |
 
 ## Rules
 

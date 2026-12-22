@@ -45,6 +45,7 @@ impl Render for Dock {
             window.request_animation_frame();
         }
         self.update_region(window, Instant::now());
+        self.publish_perch(window);
         let th = self.theme(cx);
         let pill = self.pill(window);
 

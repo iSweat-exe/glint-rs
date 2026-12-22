@@ -1,0 +1,26 @@
+{
+  "name": "Clawd",
+  "credit": "Pixel art: alwinecor/clawd-stickers, CC BY-NC-SA 4.0. Clawd is Anthropic's character; unofficial, non-commercial.",
+  "cell": [
+    23,
+    24
+  ],
+  "ground": 22,
+  "animations": {
+    "idle": {
+      "fps": 3.0
+    },
+    "walk": {
+      "fps": 6.0
+    },
+    "sleep": {
+      "fps": 2.2
+    },
+    "react": {
+      "fps": 9.0
+    },
+    "happy": {
+      "fps": 10.0
+    }
+  }
+}

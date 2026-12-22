@@ -367,6 +367,33 @@ impl SettingsPanel {
                         ),
                     )
                     .into_any_element(),
+                    ui::row(
+                        pick("Mascot", "Mascotte"),
+                        Some(
+                            pick(
+                                "A companion that walks on top of the dock.",
+                                "Un compagnon qui marche sur le dock.",
+                            )
+                            .into(),
+                        ),
+                        th,
+                        {
+                            let packs = glint_mascot::packs();
+                            let ids: Vec<String> = std::iter::once(String::new())
+                                .chain(packs.iter().map(|(id, _)| id.clone()))
+                                .collect();
+                            let mut names = vec![pick("None", "Aucune").into()];
+                            names.extend(packs.into_iter().map(|(_, name)| name.into()));
+                            ui::segmented(
+                                "mascot",
+                                names,
+                                ids.iter().position(|id| *id == s.mascot),
+                                th,
+                                on(st, move |d, i: usize| d.mascot = ids[i].clone()),
+                            )
+                        },
+                    )
+                    .into_any_element(),
                 ],
             )
             .into_any_element(),

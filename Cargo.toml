@@ -33,6 +33,7 @@ glint-home = { path = "crates/services/glint-home" }
 glint-host = { path = "crates/ui/glint-host" }
 glint-i18n = { path = "crates/foundation/glint-i18n" }
 glint-launcher = { path = "crates/features/glint-launcher" }
+glint-mascot = { path = "crates/ui/glint-mascot" }
 glint-media = { path = "crates/services/glint-media" }
 glint-menubar = { path = "crates/features/glint-menubar" }
 glint-online = { path = "crates/services/glint-online" }

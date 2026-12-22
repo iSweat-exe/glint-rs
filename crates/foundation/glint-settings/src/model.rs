@@ -437,6 +437,8 @@ pub struct DockSettings {
     /// The bar at the top of the screen, as macOS has one.
     pub menu_bar: bool,
     pub menu_bar_theme: BarTheme,
+    /// The mascot on the dock, by folder name; empty: none.
+    pub mascot: String,
     pub wiggle: bool,
     pub language: Language,
     pub hide_native_taskbar: bool,
@@ -485,6 +487,7 @@ impl Default for DockSettings {
             genie_method: GenieMethod::default(),
             menu_bar: false,
             menu_bar_theme: BarTheme::default(),
+            mascot: String::new(),
             wiggle: true,
             language: Language::System,
             hide_native_taskbar: true,

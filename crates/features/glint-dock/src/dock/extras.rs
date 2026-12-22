@@ -53,6 +53,67 @@ impl Dock {
         });
     }
 
+    pub(super) fn apply_mascot(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.mascot.as_ref().is_some_and(|(out, _)| *out == id) {
+            return;
+        }
+        if let Some((_, mascot)) = self.mascot.take() {
+            cx.defer(move |cx| mascot.close(cx));
+        }
+        if id.is_empty() {
+            return;
+        }
+        let dock = cx.entity().downgrade();
+        // A window cannot open while the dock is being updated.
+        cx.defer(move |cx| {
+            let Some(me) = dock.upgrade() else {
+                return;
+            };
+            if me.read(cx).mascot.is_some() || me.read(cx).settings.read(cx).v.mascot != id {
+                return;
+            }
+            let mascot = glint_mascot::open(&id, cx);
+            me.update(cx, |dock, cx| {
+                dock.mascot = mascot.map(|m| (id, m));
+                cx.notify();
+            });
+        });
+    }
+
+    /// Where the mascot can walk: the bar's edge while the bar is at rest and
+    /// nothing is open over it.
+    pub(super) fn publish_perch(&self, window: &Window) {
+        // As the frame being drawn: the slide's last one counts as at rest.
+        let rest = self.slide.target() == 0.0 && self.slide.done(clock::next_vblank());
+        let pill = self.pill(window);
+        // Past the rounded corners.
+        let inset = self.m.radius.min(pill.w / 4.0);
+        let edge = (self.mascot.is_some() && rest && self.menus.is_empty())
+            .then(|| {
+                self.on_screen(
+                    Shape {
+                        x: pill.x + inset,
+                        w: pill.w - 2.0 * inset,
+                        ..pill
+                    },
+                    window,
+                )
+            })
+            .flatten();
+        glint_mascot::set_perch(edge.map(|r| {
+            glint_mascot::Perch {
+                left: r.left,
+                right: r.right,
+                y: if self.top { r.bottom } else { r.top },
+                under: self.top,
+                excited: self
+                    .apps
+                    .iter()
+                    .any(|a| glint_apps::wants_attention(&a.app).is_some()),
+            }
+        }));
+    }
+
     /// The icons' places on screen, for the genie.
     pub(super) fn publish_genie_targets(&self, window: &Window) {
         if self.settings_genie_off() || self.placed.is_none() {

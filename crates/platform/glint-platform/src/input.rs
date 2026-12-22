@@ -5,7 +5,10 @@
 //! The mouse, and how the user wants things to move.
 
 use windows::Win32::Foundation::POINT;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
 };
@@ -23,6 +26,19 @@ pub fn mouse_button_down() -> bool {
     unsafe {
         GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0
     }
+}
+
+/// How long ago the user last did something.
+pub fn idle_time() -> std::time::Duration {
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    if !unsafe { GetLastInputInfo(&mut last) }.as_bool() {
+        return std::time::Duration::ZERO;
+    }
+    let ms = unsafe { GetTickCount() }.wrapping_sub(last.dwTime);
+    std::time::Duration::from_millis(ms.into())
 }
 
 /// Settings › Accessibility › Visual effects › Animation effects (on when
