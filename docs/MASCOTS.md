@@ -22,8 +22,16 @@ background. Glint shows each art pixel 2 px wide (before Windows' scaling).
 - `cell`: width and height of one frame, up to 64.
 - `ground`: the row the feet stand on, from 0 at the top.
 - `animations`: each needs `<name>.png`. Only `idle` is required; a missing
-  one shows `idle`. `walk` is shown while it moves, `sleep` when the PC has been
-  left for a minute, `react` on a click, `happy` when an app notifies.
+  one shows `idle`:
+  - `walk` while it moves, `sleep` when the PC has been left for a minute;
+  - `react` on a click, `dizzy` after three quick ones, `happy` when an app
+    notifies;
+  - `limit` when an AI limit is nearly used up, `music` while something plays,
+    `late` between midnight and 5;
+  - `jump` for hops (and before a parachute), `chute` under the parachute.
+    Without these pictures the mascot stays on the ground.
+- `pauses`: names of other animations of yours, played at random between two
+  walks, e.g. `"pauses": ["coffee", "read"]` (listed in `animations` too).
 
 **For yourself:** put the folder in `%APPDATA%\Glint\mascots\<name>\` and pick
 it in Settings (restart Glint if Settings was open).

@@ -100,12 +100,28 @@ impl Dock {
                 )
             })
             .flatten();
+        // Only asked while the mascot is out: asking has them read.
+        let out = edge.is_some();
+        let limit = out
+            && glint_online::ai_usage::usage().is_some_and(|u| {
+                let claude = u.claude.as_ref().and_then(|c| c.limits.as_ref());
+                claude.is_some_and(|l| l.five_hour.used >= 0.9)
+                    || u.codex
+                        .iter()
+                        .flat_map(|c| &c.limits)
+                        .any(|l| l.used >= 0.9)
+            });
+        let music = out
+            && glint_media::playback::media()
+                .is_some_and(|m| m.playing.as_ref().is_some_and(|p| p.playing));
         glint_mascot::set_perch(edge.map(|r| {
             glint_mascot::Perch {
                 left: r.left,
                 right: r.right,
                 y: if self.top { r.bottom } else { r.top },
                 under: self.top,
+                limit,
+                music,
                 excited: self
                     .apps
                     .iter()

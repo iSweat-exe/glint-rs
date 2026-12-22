@@ -21,6 +21,50 @@
     },
     "happy": {
       "fps": 10.0
+    },
+    "coffee": {
+      "fps": 0.9
+    },
+    "think": {
+      "fps": 4.8
+    },
+    "fish": {
+      "fps": 3.6
+    },
+    "bug": {
+      "fps": 4.2
+    },
+    "duck": {
+      "fps": 0.8
+    },
+    "type": {
+      "fps": 7.1
+    },
+    "limit": {
+      "fps": 0.3
+    },
+    "late": {
+      "fps": 0.5
+    },
+    "dizzy": {
+      "fps": 5.6
+    },
+    "music": {
+      "fps": 5.0
+    },
+    "jump": {
+      "fps": 1.0
+    },
+    "chute": {
+      "fps": 2.0
     }
-  }
+  },
+  "pauses": [
+    "coffee",
+    "think",
+    "fish",
+    "bug",
+    "duck",
+    "type"
+  ]
 }

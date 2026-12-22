@@ -16,10 +16,12 @@ use gpui::{
 use parking_lot::Mutex;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::life::{Act, Life};
+use crate::life::{Act, Life, World};
 use crate::pack::{self, Pack};
 
 const TICK: Duration = Duration::from_millis(50);
+/// In the air, where 20 steps a second would show.
+const AIR_TICK: Duration = Duration::from_millis(16);
 /// An art pixel, logical px.
 const PIXEL: f32 = 2.0;
 
@@ -33,6 +35,9 @@ pub struct Perch {
     pub under: bool,
     /// A notification is waiting.
     pub excited: bool,
+    /// An AI limit is nearly used up.
+    pub limit: bool,
+    pub music: bool,
 }
 
 static PERCH: Mutex<Option<Perch>> = Mutex::new(None);
@@ -105,14 +110,13 @@ impl View {
         };
         win::prepare_overlay(hwnd);
         let tick = cx.spawn_in(window, async move |this, cx| {
+            let mut wait = TICK;
             loop {
-                cx.background_executor().timer(TICK).await;
-                if this
-                    .update_in(cx, |view, window, cx| view.tick(window, cx))
-                    .is_err()
-                {
+                cx.background_executor().timer(wait).await;
+                let Ok(next) = this.update_in(cx, |view, window, cx| view.tick(window, cx)) else {
                     break;
-                }
+                };
+                wait = next;
             }
         });
         let now = Instant::now();
@@ -138,7 +142,8 @@ impl View {
         (t * strip.fps) as usize % strip.frames.len()
     }
 
-    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// One step; how long until the next.
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Duration {
         let perch = *PERCH.lock();
         let perch = perch.filter(|p| {
             !win::monitor_at((p.left + p.right) / 2, p.y)
@@ -150,7 +155,7 @@ impl View {
             win::set_visible(self.hwnd, self.shown);
         }
         let Some(perch) = perch else {
-            return;
+            return TICK;
         };
         let now = Instant::now();
         let k = window.scale_factor();
@@ -160,8 +165,22 @@ impl View {
             self.pack.cell.1 as i32 * cell,
         );
         let room = (perch.right - perch.left - w).max(0);
-        self.life
-            .step(now, room as f32 / k, win::idle_time(), perch.excited);
+        let (.., hour, _) = win::time::local_now();
+        self.life.step(
+            now,
+            World {
+                width: room as f32 / k,
+                away: win::idle_time(),
+                excited: perch.excited,
+                limit: perch.limit,
+                night: hour < 5,
+                music: perch.music,
+                // Under a dock at the top there is no room to fly.
+                hops: !perch.under && self.pack.has(Act::Jump),
+                chutes: !perch.under && self.pack.has(Act::Chute),
+                pauses: self.pack.pauses,
+            },
+        );
         // Whole art pixels at a time, as pixel art moves.
         let x = perch.left + (room as f32 * self.life.at) as i32 / cell * cell;
         // The ground's row on the edge; under it, the body hangs below.
@@ -169,7 +188,7 @@ impl View {
         let y = if perch.under {
             perch.y - ground + 11 * cell
         } else {
-            perch.y - ground
+            perch.y - ground - (self.life.lift(now) * k).round() as i32
         };
         if (x, y) != self.put
             && let (Some(whole), Some(client)) =
@@ -189,6 +208,11 @@ impl View {
         }
         if (self.life.act, self.frame(now)) != self.drawn {
             cx.notify();
+        }
+        if self.life.act.airborne() {
+            AIR_TICK
+        } else {
+            TICK
         }
     }
 }

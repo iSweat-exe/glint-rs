@@ -27,6 +27,9 @@ struct Manifest {
     /// The row the feet stand on.
     ground: u32,
     animations: HashMap<String, Animation>,
+    /// Animations of its own, played now and then between two walks.
+    #[serde(default)]
+    pauses: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -51,6 +54,8 @@ pub(crate) struct Strip {
 pub(crate) struct Pack {
     pub cell: (u32, u32),
     pub ground: u32,
+    /// How many breaks it has: `Act::Pause(0..pauses)`.
+    pub pauses: u8,
     /// Only what the folder has; `idle` always.
     strips: HashMap<Act, Strip>,
 }
@@ -59,6 +64,10 @@ impl Pack {
     /// The strip for an act, `idle`'s when the mascot has none.
     pub fn strip(&self, act: Act) -> &Strip {
         self.strips.get(&act).unwrap_or(&self.strips[&Act::Idle])
+    }
+
+    pub fn has(&self, act: Act) -> bool {
+        self.strips.contains_key(&act)
     }
 }
 
@@ -168,16 +177,31 @@ pub(crate) fn load(id: &str) -> Result<Pack, String> {
     if !(1..=MAX_CELL).contains(&w) || !(1..=MAX_CELL).contains(&h) || manifest.ground >= h {
         return Err("a cell of 1 to 64 px, with the ground inside".into());
     }
-    let mut strips = HashMap::new();
-    for act in Act::ALL {
-        let name = act.name();
+    let strip = |name: &str| -> Result<Option<Strip>, String> {
         let Some(animation) = manifest.animations.get(name) else {
-            continue;
+            return Ok(None);
         };
+        // A file of this folder, never a path.
+        if name.contains(['/', '\\', ':', '.']) {
+            return Err(format!("{name}: not an animation's name"));
+        }
         let png = read(id, &format!("{name}.png")).ok_or(format!("no {name}.png"))?;
         let frames = frames(&png, (w, h)).map_err(|e| format!("{name}.png: {e}"))?;
         let fps = animation.fps.clamp(0.5, 30.0);
-        strips.insert(act, Strip { fps, frames });
+        Ok(Some(Strip { fps, frames }))
+    };
+    let mut strips = HashMap::new();
+    for act in Act::BASE {
+        if let Some(found) = strip(act.name())? {
+            strips.insert(act, found);
+        }
+    }
+    let mut pauses = 0u8;
+    for name in manifest.pauses.iter().take(32) {
+        if let Some(found) = strip(name)? {
+            strips.insert(Act::Pause(pauses), found);
+            pauses += 1;
+        }
     }
     if !strips.contains_key(&Act::Idle) {
         return Err("no idle animation".into());
@@ -185,6 +209,7 @@ pub(crate) fn load(id: &str) -> Result<Pack, String> {
     Ok(Pack {
         cell: (w, h),
         ground: manifest.ground,
+        pauses,
         strips,
     })
 }
@@ -196,8 +221,9 @@ mod tests {
     #[test]
     fn the_built_in_mascot_is_complete() {
         let pack = load("clawd").expect("clawd");
-        for act in Act::ALL {
-            assert!(!pack.strip(act).frames.is_empty());
+        assert_eq!(pack.pauses, 6);
+        for act in Act::BASE.into_iter().chain((0..6).map(Act::Pause)) {
+            assert!(pack.has(act), "{act:?}");
             assert!(pack.strip(act).frames.iter().all(|f| !f.is_empty()));
         }
         assert!(
