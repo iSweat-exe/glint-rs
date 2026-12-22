@@ -151,6 +151,8 @@ pub struct Dock {
     /// Apps that just came into the bar, since when, and the room (px) their
     /// arrival has not opened yet.
     arrivals: std::collections::HashMap<String, Instant>,
+    /// Windows the genie is bringing to an icon, by exe: when they land.
+    landings: std::collections::HashMap<String, Instant>,
     deficit: f32,
     /// The edit mode: items framed, with remove and keep badges, and "+".
     pub editing: bool,
@@ -325,6 +327,7 @@ impl Dock {
             layout,
             apps,
             arrivals: Default::default(),
+            landings: Default::default(),
             deficit: 0.0,
             apps_checked: Instant::now(),
             icons: 0,

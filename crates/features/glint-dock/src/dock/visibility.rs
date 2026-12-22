@@ -108,6 +108,7 @@ impl Dock {
         }
         self.reserve(window, cx);
         self.publish_genie_targets(window);
+        self.take_landings(now, cx);
         let Some(cursor) = win::cursor() else {
             return;
         };

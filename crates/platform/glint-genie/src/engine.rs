@@ -33,7 +33,7 @@ use crate::input::post_minimize;
 use crate::mesh::Scene;
 use crate::overlay::{Flight, Overlay};
 use crate::{
-    COMMAND, Command, FLYING, HOOKED, KEPT, RETURNING, THREAD, WATCHED, commands, targets,
+    COMMAND, Command, FLYING, HOOKED, KEPT, LANDINGS, RETURNING, THREAD, WATCHED, commands, targets,
 };
 
 /// A frame of the watched window arrived.
@@ -274,6 +274,11 @@ impl Engine {
         let Some(d) = self.pending.take() else {
             return;
         };
+        if let Some(app) = self.apps.get(&d.window) {
+            // Felt as the last of the window comes in.
+            let at = Instant::now() + d.duration.mul_f32(0.8);
+            LANDINGS.lock().push((app.clone(), at));
+        }
         let Some(overlay) = self.overlay.as_mut() else {
             return;
         };
@@ -305,6 +310,7 @@ impl Engine {
             window: from,
             slot,
             top: t.top,
+            under: t.under,
         })
     }
 

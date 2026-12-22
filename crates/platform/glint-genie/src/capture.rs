@@ -15,8 +15,9 @@ use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device,
-    ID3D11ShaderResourceView, ID3D11Texture2D,
+    D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_RESOURCE_MISC_GENERATE_MIPS,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11ShaderResourceView,
+    ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
@@ -169,18 +170,23 @@ fn copy(device: &ID3D11Device, frame: &Direct3D11CaptureFrame, rect: RECT) -> Re
     unsafe { source.GetDesc(&mut desc) };
     let size = (desc.Width.max(1), desc.Height.max(1));
     desc.Usage = D3D11_USAGE_DEFAULT;
-    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+    // With its smaller copies (mipmaps): shrunk from the full picture alone,
+    // text comes out jagged.
+    desc.MipLevels = 0;
+    desc.BindFlags = (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32;
     desc.CPUAccessFlags = 0;
-    desc.MiscFlags = 0;
+    desc.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS.0 as u32;
     let mut texture = None;
     let mut srv = None;
     unsafe {
         device.CreateTexture2D(&desc, None, Some(&mut texture))?;
         let texture = texture.ok_or_else(windows::core::Error::empty)?;
-        device
-            .GetImmediateContext()?
-            .CopyResource(&texture, &source);
+        let context = device.GetImmediateContext()?;
+        context.CopySubresourceRegion(&texture, 0, 0, 0, 0, &source, 0, None);
         device.CreateShaderResourceView(&texture, None, Some(&mut srv))?;
+        if let Some(srv) = &srv {
+            context.GenerateMips(srv);
+        }
     }
     Ok(Picture {
         srv: srv.ok_or_else(windows::core::Error::empty)?,

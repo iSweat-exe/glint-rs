@@ -40,6 +40,7 @@ impl Render for Dock {
             || !self.shifts.done(at)
             || self.wiggles(cx)
             || self.bouncing(at)
+            || !self.landings.is_empty()
             || !self.arrivals.is_empty();
         if animating {
             window.request_animation_frame();

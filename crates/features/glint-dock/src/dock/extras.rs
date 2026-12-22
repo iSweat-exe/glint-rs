@@ -76,6 +76,7 @@ impl Dock {
         };
         let mut targets = glint_genie::Targets {
             top: self.top,
+            under: if self.hidden { 0 } else { self.ui.0 as isize },
             fallback: place(pill.x + pill.w / 2.0).unwrap_or_default(),
             ..Default::default()
         };
@@ -88,6 +89,27 @@ impl Dock {
             }
         }
         glint_genie::set_targets(targets);
+    }
+
+    /// Windows on their way into an icon: it takes the blow when they land.
+    pub(super) fn take_landings(&mut self, now: Instant, cx: &mut Context<Self>) {
+        let new = glint_genie::take_landings();
+        self.landings.retain(|_, at| now < *at + bar::SWALLOW);
+        if !new.is_empty() && self.animations {
+            self.landings.extend(new);
+            cx.notify();
+        }
+    }
+
+    /// How far down an app's icon is pushed by a window landing in it.
+    pub(super) fn swallow(&self, app: &BarApp, at: Instant) -> f32 {
+        app.app
+            .matches
+            .iter()
+            .filter_map(|exe| self.landings.get(exe))
+            .map(|&landed| bar::swallow(landed, at))
+            .find(|dip| *dip != 0.0)
+            .unwrap_or(0.0)
     }
 
     fn settings_genie_off(&self) -> bool {

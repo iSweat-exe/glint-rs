@@ -4,7 +4,7 @@
 
 //! What the bar shows besides widgets: the apps and folders, separators.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glint_apps::App;
 use glint_settings::{Pin, PinnedApp};
@@ -85,6 +85,22 @@ pub fn bounce(since: Instant, at: Instant) -> f32 {
         return 0.0;
     }
     (t / TIME * std::f32::consts::PI * 3.0).sin().abs() * 12.0 * (1.0 - t / TIME)
+}
+
+/// How long an icon moves after a window landed in it.
+pub const SWALLOW: Duration = Duration::from_millis(450);
+
+/// How far an icon is pushed (px down) `at`, a window having landed in it at
+/// `landed`: it sinks, comes up past its place, and settles.
+pub fn swallow(landed: Instant, at: Instant) -> f32 {
+    let Some(t) = at.checked_duration_since(landed) else {
+        return 0.0;
+    };
+    let t = t.as_secs_f32() / SWALLOW.as_secs_f32();
+    if t >= 1.0 {
+        return 0.0;
+    }
+    (t * std::f32::consts::PI * 3.0).sin() * 11.0 * (1.0 - t) * (1.0 - t)
 }
 
 /// An app's slot (AppIcon.module.css): the 46 px lens 4 px above the bottom of
@@ -197,6 +213,16 @@ pub fn separator(th: &Theme) -> AnyElement {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_landing_pushes_the_icon_down_then_up_then_rests() {
+        let now = Instant::now();
+        let after = |ms| swallow(now, now + Duration::from_millis(ms));
+        assert_eq!(swallow(now + Duration::from_millis(10), now), 0.0);
+        assert!(after(75) > 4.0);
+        assert!(after(220) < -1.0);
+        assert_eq!(after(450), 0.0);
+    }
 
     #[test]
     fn icons_bounce_then_rest() {

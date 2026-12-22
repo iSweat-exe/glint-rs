@@ -27,7 +27,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
@@ -45,6 +45,9 @@ pub struct Targets {
     pub fallback: RECT,
     /// The dock is at the top of the screen.
     pub top: bool,
+    /// The dock's window: windows fly under it, under its icons (0: the dock
+    /// is away, over everything).
+    pub under: isize,
 }
 
 enum Command {
@@ -92,6 +95,15 @@ pub fn set_duration(duration: Option<Duration>) {
     }
     input::listen(on);
     send(Command::Speed(duration));
+}
+
+/// The apps a window is flying into, and when it gets there.
+static LANDINGS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+/// The landings since the last call: the app's exe (lowercase file name) and
+/// when its window reaches the icon, for the icon to take the blow.
+pub fn take_landings() -> Vec<(String, Instant)> {
+    std::mem::take(&mut *LANDINGS.lock())
 }
 
 /// Where the dock's icons are now.

@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Direct3D::{
 };
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_VERTEX_BUFFER, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_WRITE,
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_INPUT_ELEMENT_DESC,
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_FILTER_ANISOTROPIC, D3D11_INPUT_ELEMENT_DESC,
     D3D11_INPUT_PER_VERTEX_DATA, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE,
     D3D11_SAMPLER_DESC, D3D11_SDK_VERSION, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_USAGE_DYNAMIC,
     D3D11_VIEWPORT, D3D11CreateDevice, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext,
@@ -65,6 +65,8 @@ pub(crate) struct Flight {
     pub window: RECT,
     pub slot: RECT,
     pub top: bool,
+    /// The window to stay under (0: none).
+    pub under: isize,
 }
 
 pub(crate) struct Overlay {
@@ -182,7 +184,8 @@ impl Overlay {
             let mut sampler = None;
             device.CreateSamplerState(
                 &D3D11_SAMPLER_DESC {
-                    Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+                    Filter: D3D11_FILTER_ANISOTROPIC,
+                    MaxAnisotropy: 8,
                     AddressU: D3D11_TEXTURE_ADDRESS_CLAMP,
                     AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
                     AddressW: D3D11_TEXTURE_ADDRESS_CLAMP,
@@ -370,10 +373,15 @@ impl Overlay {
         let mut mesh = Vec::with_capacity(VERTICES);
         mesh::build(&scene, if back { 1.0 } else { 0.0 }, &mut mesh);
         self.draw(&mesh, picture)?;
+        // Right under the dock's window: over its glass, under its icons.
+        let after = match flight.under {
+            0 => HWND_TOPMOST,
+            dock => HWND(dock as *mut _),
+        };
         unsafe {
             SetWindowPos(
                 self.hwnd,
-                Some(HWND_TOPMOST),
+                Some(after),
                 area.left,
                 area.top,
                 size.0 as i32,
