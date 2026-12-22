@@ -223,7 +223,7 @@ impl Face<'_> {
     /// Drawn again at each of the screen's frames: something moves.
     pub fn moving(&mut self) {
         if !self.sample {
-            self.window.request_animation_frame();
+            glint_ui::frames::next_frame(self.window);
         }
     }
 

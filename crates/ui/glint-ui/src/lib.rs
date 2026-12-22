@@ -12,6 +12,7 @@ pub mod access;
 mod app_tile;
 pub mod bubble;
 mod controls;
+pub mod frames;
 mod layout;
 pub mod paint;
 mod photo;

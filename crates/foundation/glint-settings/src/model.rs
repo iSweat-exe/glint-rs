@@ -110,6 +110,43 @@ impl GlassFps {
     }
 }
 
+/// Frames a second at most for what Glint animates, the glass included:
+/// the screen's (VSync), or a limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FrameRate {
+    #[default]
+    Vsync,
+    Fps60,
+    Fps120,
+    Fps144,
+    Fps200,
+    Fps240,
+}
+
+impl FrameRate {
+    pub const ALL: [FrameRate; 6] = [
+        FrameRate::Vsync,
+        FrameRate::Fps60,
+        FrameRate::Fps120,
+        FrameRate::Fps144,
+        FrameRate::Fps200,
+        FrameRate::Fps240,
+    ];
+
+    /// Frames a second at most; 0: the screen's.
+    pub fn cap(self) -> u32 {
+        match self {
+            FrameRate::Vsync => 0,
+            FrameRate::Fps60 => 60,
+            FrameRate::Fps120 => 120,
+            FrameRate::Fps144 => 144,
+            FrameRate::Fps200 => 200,
+            FrameRate::Fps240 => 240,
+        }
+    }
+}
+
 /// The room between the icons of the dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -440,6 +477,7 @@ pub struct DockSettings {
     pub dock_style: DockStyle,
     pub glass: Glass,
     pub glass_fps: GlassFps,
+    pub frame_rate: FrameRate,
     pub accent_from_wallpaper: bool,
     pub accent: Accent,
     /// The last layout applied (Settings › Dock), for its Undo.
@@ -488,12 +526,25 @@ pub struct DockSettings {
     pub onboarded: bool,
 }
 
+impl DockSettings {
+    /// How often the glass captures what is behind it (0 = every refresh):
+    /// its own setting, within the frame rate's limit.
+    pub fn capture_fps(&self) -> u32 {
+        match (self.glass_fps.cap(), self.frame_rate.cap()) {
+            (0, limit) => limit,
+            (glass, 0) => glass,
+            (glass, limit) => glass.min(limit),
+        }
+    }
+}
+
 impl Default for DockSettings {
     fn default() -> Self {
         Self {
             dock_style: DockStyle::Clear,
             glass: Glass::default(),
             glass_fps: GlassFps::Auto,
+            frame_rate: FrameRate::Vsync,
             accent_from_wallpaper: false,
             accent: Accent::Blue,
             preset: None,
@@ -919,5 +970,17 @@ mod tests {
         assert_eq!(s.timing.rise_ms, DockTiming::MAX_SLIDE_MS);
         assert_eq!(s.timing.sink_ms, 0);
         assert_eq!(s.timing.hide_delay_ms, DockTiming::MAX_DELAY_MS);
+    }
+
+    #[test]
+    fn the_glass_captures_within_both_limits() {
+        let mut s = DockSettings::default();
+        assert_eq!(s.capture_fps(), 0);
+        s.frame_rate = FrameRate::Fps120;
+        assert_eq!(s.capture_fps(), 120);
+        s.glass_fps = GlassFps::Fps30;
+        assert_eq!(s.capture_fps(), 30);
+        s.frame_rate = FrameRate::Vsync;
+        assert_eq!(s.capture_fps(), 30);
     }
 }

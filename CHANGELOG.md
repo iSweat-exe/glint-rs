@@ -2,6 +2,26 @@
 
 One section per version, the newest first. Glint shows it after an update.
 
+## 0.4.0
+
+- Much smoother motion: the dock no longer draws at 30 frames a second. It now
+  follows your screen (VSync), or a limit of 60, 120, 144, 200 or 240 frames a
+  second (Settings > Animations).
+- New magnification: icons follow the pointer with no lag, and grow and shrink
+  without bouncing.
+- The dock comes out and goes away on a spring: turn it around halfway and it
+  keeps its momentum. It also answers sooner when the pointer reaches the
+  screen's edge.
+- When the dock moves to another screen, it is drawn there before it slides in.
+- Settings are now in eight pages: Appearance, Dock, Animations, Top bar,
+  Mascot, Claude, General and About.
+- What's new can be read again at any time, for every version and offline, in
+  Settings > About. Its popup now stays until you press "Continue".
+- The Claude logo replaces the orange dot in the top bar's drop.
+- Fixed: a thin line of wallpaper could remain under maximized windows with the
+  Windows taskbar hidden. Maximize an already maximized window again to see it
+  go.
+
 ## 0.3.0
 
 - Genie effect: minimized windows are drawn into their icon in the dock, and come back out of it (Settings > Dock: off, fast, normal or slow). Its DLL method is the smoothest, but anti-cheat and antivirus software may object to it: the Standard one loads nothing into other programs.

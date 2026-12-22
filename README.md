@@ -70,10 +70,10 @@ the public one to `crates/services/glint-update/release-key.pub`.
 | `GLINT_SECOND=1` | runs next to another Glint (without the tray listener) |
 | `GLINT_DOCK_EDIT=1` | the edit mode at launch |
 | `GLINT_DOCK_POINTER=<x>` | a cursor at that x over the bar, for the magnification |
-| `GLINT_DOCK_OPEN=…` | a menu open at launch: `settings`, `settings/dock`, `settings/general`, `gallery`, `launcher`, `tray`, `menu`, `panel:<kind>` (calendar, screen-time, media, clock, weather, system, osu, ai, wallpaper, audio, clipboard, home, posthog) |
+| `GLINT_DOCK_OPEN=…` | a menu open at launch: `settings`, `settings/<page>` (dock, animations, top-bar, mascot, claude, general, about), `gallery`, `launcher`, `tray`, `menu`, `panel:<kind>` (calendar, screen-time, media, clock, weather, system, osu, ai, wallpaper, audio, clipboard, home, posthog) |
 | `GLINT_GLASS=desktop` / `monitor` / `gdi` | other capture backends (default: composite) |
 | `GLINT_GLASS_GPU=0` | frames through the CPU instead of shared GPU textures |
-| `GLINT_GLASS_FPS=30` | capture rate cap (0 = every refresh; default 60) |
+| `GLINT_GLASS_FPS=30` | capture rate cap (0 = every refresh; default: the settings) |
 | `GLINT_GLASS_DEBUG=1` | tints the pixels the glass draws magenta |
 | `RUST_LOG=debug` | more logs (`glint.log`, and the console in debug builds) |
 

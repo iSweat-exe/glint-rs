@@ -143,7 +143,7 @@ pub fn run(dock: &mut Dock, row: usize, window: &mut Window, cx: &mut Context<Do
         Entry::Quit => cx.quit(),
         Entry::Settings => dock.open(MenuKind::Settings, window, cx),
         Entry::Update => {
-            glint_settings_panel::open_on_general();
+            glint_settings_panel::open_on_about();
             dock.open(MenuKind::Settings, window, cx)
         }
         Entry::AddWidgets => dock.open(MenuKind::Gallery, window, cx),

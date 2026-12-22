@@ -796,7 +796,7 @@ pub fn smart_stack(f: &mut Face) -> AnyElement {
     let gone = s.at.map_or(FLIP, |at| at.elapsed());
     let k = (gone.as_secs_f32() / FLIP.as_secs_f32()).min(1.0);
     if k < 1.0 {
-        f.window.request_animation_frame();
+        glint_ui::frames::next_frame(f.window);
     }
     // Ease out.
     let left = (1.0 - k).powi(3) * 64.0;

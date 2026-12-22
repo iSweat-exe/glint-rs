@@ -12,7 +12,8 @@
 //!   which evaluates the same motion for the same vblank.
 //! - The dock slides away while the window in front covers it, and comes back
 //!   when it does not, or when the cursor pushes the screen's edge under it.
-//!   Once away, both windows are hidden.
+//!   Once away, both windows are clipped to nothing and the glass rests; they
+//!   leave the screen only under a full screen app.
 //! - Menus close on a click outside them (any app), when another app comes
 //!   to the front, or when what opened them is clicked again.
 //! - `GLINT_DOCK_PEEK=0` keeps the dock up.
@@ -41,7 +42,7 @@ use std::time::{Duration, Instant};
 
 use glint_apps::AppWindow;
 use glint_desktop::shell::{self, Edge};
-use glint_geometry::motion::{RISE, SINK, Shape, Slide};
+use glint_geometry::motion::{Shape, Slide};
 use glint_geometry::scroll::Scroll;
 use glint_glass as glass;
 use glint_glass::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};
@@ -83,7 +84,9 @@ const SETTLE: Duration = Duration::from_millis(80);
 /// The cursor may go this far from the dock (screen px).
 const NEAR: i32 = 18;
 /// Pushing another screen's edge for this long calls the dock there.
-const SUMMON: Duration = Duration::from_millis(280);
+const SUMMON: Duration = Duration::from_millis(180);
+/// The dock rises on its new screen after this long, drawn or not.
+const DRAWN_LIMIT: Duration = Duration::from_millis(400);
 /// The window in front may still change for this long after a menu opened.
 const SETTLING: Duration = Duration::from_millis(700);
 /// Resting on an app for this long shows its windows.
@@ -92,6 +95,10 @@ const PREVIEW_DWELL: Duration = Duration::from_millis(520);
 const PREVIEW_GRACE: Duration = Duration::from_millis(300);
 /// How often the cursor is checked (to show or hide the dock).
 const POLL: Duration = Duration::from_millis(50);
+/// And with the cursor this near the dock's edge (screen px), or while the
+/// dock changes screen.
+const POLL_NEAR: Duration = Duration::from_millis(16);
+const NEAR_EDGE: i32 = 96;
 
 /// Opens the dock on the primary screen.
 pub fn open(cx: &mut App) -> anyhow::Result<()> {
@@ -117,6 +124,10 @@ pub fn open(cx: &mut App) -> anyhow::Result<()> {
             is_movable: false,
             is_resizable: false,
             is_minimizable: false,
+            // Never active: the chosen frame rate limits it (glint_ui::frames),
+            // not GPUI's 30 a second.
+            inactive_frame_interval: None,
+            low_power_frame_interval: None,
             ..Default::default()
         },
         |window, cx| cx.new(|cx| Dock::new(window, cx)),
@@ -211,14 +222,18 @@ pub struct Dock {
     home: isize,
     moving: Option<isize>,
     summon: Option<(isize, Instant)>,
+    /// When the window got to the screen it goes to.
+    landed: Option<Instant>,
     /// The dock's client area the glass was last placed on (screen px).
     placed: Option<RECT>,
     /// The work area the dock was last moved to.
     work: Option<RECT>,
     /// The region last given to both windows.
     region: Vec<(RECT, i32)>,
-    /// Both windows hidden (the dock is away).
+    /// The dock is away.
     hidden: bool,
+    /// The windows are on the screen (not under a full screen app).
+    mapped: bool,
     last_over: Instant,
     peek: bool,
     /// The content's scroll (more items than the screen has room for), when it
@@ -280,14 +295,16 @@ impl Dock {
         };
 
         let poll = cx.spawn_in(window, async move |this, cx| {
+            let mut wait = POLL;
             loop {
-                cx.background_executor().timer(POLL).await;
-                if this
-                    .update_in(cx, |dock, window, cx| dock.tick(window, cx))
-                    .is_err()
-                {
+                cx.background_executor().timer(wait).await;
+                let Ok(next) = this.update_in(cx, |dock, window, cx| {
+                    dock.tick(window, cx);
+                    dock.next_poll()
+                }) else {
                     break;
-                }
+                };
+                wait = next;
             }
         });
 
@@ -360,6 +377,7 @@ impl Dock {
             home: 0,
             moving: None,
             summon: None,
+            landed: None,
             // GLINT_DOCK_EDIT=1: in the edit mode at launch (development).
             editing: std::env::var("GLINT_DOCK_EDIT").is_ok_and(|v| v == "1"),
             edit_start: Instant::now(),
@@ -375,6 +393,7 @@ impl Dock {
             work: None,
             region: Vec::new(),
             hidden: false,
+            mapped: true,
             last_over: Instant::now(),
             peek: std::env::var("GLINT_DOCK_PEEK").map_or(true, |v| v != "0"),
             scroll: Scroll::default(),

@@ -109,7 +109,14 @@ platform may use each other (`glint-i18n` reads Windows' language,
   draw over the interface (`glint-glass/src/window.rs`).
 - **Motion without lag.** Nothing moves windows during a slide. The dock
   hands the same `Slide` or `Grow` to the glass, and both evaluate it for the
-  next vblank (`glint-platform/src/frame_clock.rs`).
+  next vblank (`glint-platform/src/frame_clock.rs`). The slide is a critically
+  damped spring: exact at any instant, and turned around without a jump.
+- **Ready to appear.** Away, the windows stay on the screen, clipped to
+  nothing: the next frame shows at once.
+- **Frame rate.** GPUI draws inactive windows at 30 frames a second, and
+  Glint's are never active: that limit is off, and views that move ask for
+  their frames through `glint_ui::frames`, which holds the limit chosen in
+  Settings (the screen's rate by default).
 - **One window over the screen, clipped.** A window region limits both
   windows to the pill and the open menus; elsewhere clicks reach the apps
   behind.

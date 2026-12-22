@@ -253,6 +253,35 @@ fn ring(used: f32, color: Hsla, track: Hsla) -> impl IntoElement {
 const CLAUDE: u32 = 0xd97757;
 const CODEX: u32 = 0x8fc4ff;
 
+/// What stands before an app's figures: Claude's logo, Codex's colour.
+#[derive(Clone, Copy)]
+enum Mark {
+    Claude,
+    Codex,
+}
+
+impl Mark {
+    fn color(self) -> Hsla {
+        let hex = match self {
+            Self::Claude => CLAUDE,
+            Self::Codex => CODEX,
+        };
+        rgba(hex, 1.0)
+    }
+
+    /// `dot`: the size of Codex's dot; the logo is drawn a bit larger.
+    fn view(self, dot: f32) -> AnyElement {
+        match self {
+            Self::Claude => ui::glyph("claude", dot + 5.0, self.color()).into_any_element(),
+            Self::Codex => div()
+                .size(zpx(dot))
+                .rounded_full()
+                .bg(self.color())
+                .into_any_element(),
+        }
+    }
+}
+
 fn percent(limit: Option<&Limit>) -> String {
     limit.map_or("—".into(), |l| format!("{:.0}%", l.used * 100.0))
 }
@@ -266,12 +295,13 @@ fn when(at: i64) -> String {
 /// One app's limits in the panel.
 fn usage_row(
     name: &'static str,
-    color: Hsla,
+    mark: Mark,
     five: Option<Limit>,
     week: Option<Limit>,
     look: &Look,
 ) -> impl IntoElement {
     let used = five.as_ref().map_or(0.0, |l| l.used.clamp(0.0, 1.0));
+    let color = mark.color();
     let resets = |l: Option<&Limit>| {
         l.and_then(|l| l.resets_at).map_or(String::new(), |at| {
             format!("{} {}", pick("Resets", "Remise à zéro"), when(at))
@@ -292,7 +322,7 @@ fn usage_row(
                         .flex()
                         .items_center()
                         .gap(zpx(8.0))
-                        .child(div().size(zpx(9.0)).rounded_full().bg(color))
+                        .child(mark.view(9.0))
                         .child(ui::strong(name, 13.0, look.fg)),
                 )
                 .child(ui::strong(
@@ -341,23 +371,22 @@ fn usage_row(
 
 /// The two percentages, in the drop.
 fn usage_head(u: &Usage, look: &Look) -> impl IntoElement {
-    let part = |color: u32, limit: Option<Limit>| {
+    let part = |mark: Mark, limit: Option<Limit>| {
         let used = limit.as_ref().map_or(0.0, |l| l.used);
-        let color = rgba(color, 1.0);
         div()
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(div().size(px(8.0)).rounded_full().bg(color))
+            .child(mark.view(8.0))
             .child(ui::strong(percent(limit.as_ref()), 12.5, look.fg))
-            .child(ring(used, color, look.track))
+            .child(ring(used, mark.color(), look.track))
     };
     div()
         .flex()
         .items_center()
         .gap(px(14.0))
-        .children(u.claude.as_ref().map(|_| part(CLAUDE, claude(u))))
-        .children(u.codex.as_ref().map(|_| part(CODEX, codex(u))))
+        .children(u.claude.as_ref().map(|_| part(Mark::Claude, claude(u))))
+        .children(u.codex.as_ref().map(|_| part(Mark::Codex, codex(u))))
 }
 
 fn usage_panel(u: &Usage, look: &Look) -> impl IntoElement {
@@ -392,12 +421,12 @@ fn usage_panel(u: &Usage, look: &Look) -> impl IntoElement {
         .children(
             u.claude
                 .as_ref()
-                .map(|_| usage_row("Claude Code", rgba(CLAUDE, 1.0), claude(u), week, look)),
+                .map(|_| usage_row("Claude Code", Mark::Claude, claude(u), week, look)),
         )
         .children(
             u.codex
                 .as_ref()
-                .map(|_| usage_row("Codex", rgba(CODEX, 1.0), codex(u), codex_week(u), look)),
+                .map(|_| usage_row("Codex", Mark::Codex, codex(u), codex_week(u), look)),
         )
         .children(unknown.then(|| {
             ui::text(

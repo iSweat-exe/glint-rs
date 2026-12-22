@@ -32,7 +32,7 @@ impl Render for Dock {
         let dy = self.slide.at(at);
         self.step_scroll(at, window, cx);
         self.magnify(at, window, cx);
-        let magnifying = !self.magnifier.settled();
+        let magnifying = self.magnifier.moving(at);
         let animating = magnifying
             || !self.slide.done(at)
             || self.menus.iter().any(|m| !m.grow.done(at))
@@ -41,8 +41,9 @@ impl Render for Dock {
             || self.bouncing()
             || !self.landings.is_empty()
             || !self.arrivals.is_empty();
-        if animating {
-            window.request_animation_frame();
+        // Away, nothing shows: nothing to draw at the screen's rate.
+        if animating && !self.hidden {
+            glint_ui::frames::next_frame(window);
         }
         self.update_region(window, Instant::now());
         self.publish_perch(window);
@@ -54,6 +55,8 @@ impl Render for Dock {
             shape: pill,
             grow: None,
             slides: true,
+            // While the icons change size, the glass draws every frame: it
+            // would be one behind them if it waited for each new size.
             live: magnifying || !self.arrivals.is_empty(),
             reach: self.magnify_zone(window).map(|(l, r, _)| (l, r)),
             shadow: PILL_SHADOW,
@@ -144,11 +147,6 @@ impl Render for Dock {
                     .gap(px(self.m.gap))
                     .px(px(self.m.pad))
                     .font_family(glint_ui::FONT)
-                    .on_mouse_move(cx.listener(|dock, _, window, cx| {
-                        if dock.magnify_stale(window, cx) {
-                            cx.notify();
-                        }
-                    }))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|dock, e: &gpui::MouseDownEvent, window, cx| {
@@ -179,9 +177,33 @@ impl Render for Dock {
             )
             .children(menus)
             .children(glint_ui::bubble::view(&th, window))
+            .child(pointer_events(cx.entity()))
             .children(self.drag.is_some().then(|| drag_events(cx.entity())))
             .children(self.pan.is_some().then(|| scroll::pan_events(cx.entity())))
     }
+}
+
+/// Magnifies as soon as the mouse moves, on the bar or on an icon risen
+/// above it (window-level events).
+fn pointer_events(dock: Entity<Dock>) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let moved = dock.clone();
+            window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    moved.update(cx, |dock, cx| dock.follow_pointer(window, cx));
+                }
+            });
+            window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, window, cx| {
+                if phase == gpui::DispatchPhase::Capture {
+                    dock.update(cx, |dock, cx| dock.follow_pointer(window, cx));
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 /// Follows the mouse during a drag, wherever it is (window-level events).

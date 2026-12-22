@@ -55,7 +55,7 @@ impl Dock {
             h - self.m.margin - self.m.height
         };
         Shape {
-            x: ((w - bar_w) / 2.0).round(),
+            x: self.snapped((w - bar_w) / 2.0),
             y,
             w: bar_w,
             h: self.m.height,
@@ -70,9 +70,14 @@ impl Dock {
             return self.pill(window).x - self.scrolled(window);
         }
         let (w, _) = Self::area(window);
-        ((w - self.base_width() - self.magnifier.widening()) / 2.0)
-            .round()
+        self.snapped((w - self.base_width() - self.magnifier.widening()) / 2.0)
             .max(0.0)
+    }
+
+    /// On a whole px at rest, for sharpness; not while the icons are
+    /// magnified, or they would step.
+    fn snapped(&self, x: f32) -> f32 {
+        if self.magnifier.zone() { x } else { x.round() }
     }
 
     /// Offset that takes the pill (and its shadow) out of the window.
@@ -209,7 +214,9 @@ impl Dock {
         let k = window.scale_factor();
         let px = |v: f32| (v * k).round() as i32;
         let mut parts: Vec<(RECT, i32)> = Vec::new();
-        let away = self.slide.target() != 0.0 && self.slide.done(now);
+        // Kept while changing screen: Windows does not paint a window clipped
+        // to nothing, and the dock is drawn there before it rises.
+        let away = self.slide.target() != 0.0 && self.slide.done(now) && self.moving.is_none();
         if !away {
             let p = self.pill(window);
             let (_, h) = Self::area(window);

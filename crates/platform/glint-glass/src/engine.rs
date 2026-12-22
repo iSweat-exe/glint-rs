@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use glint_platform::{self as win, HWND};
 
 use crate::capture::{Backend, open_backend_on, wgc};
-use crate::pacing::{IDLE_CHECK, WAKE, pace, poke, wait_for_poke};
+use crate::pacing::{IDLE_CHECK, WAKE, pace, pace_motion, poke, wait_for_poke};
 use crate::renderer;
 use crate::scene;
 use crate::target::{capture_rect, target, target_monitor};
@@ -115,6 +115,7 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
     let mut drawn_scene = u64::MAX;
     let mut visible = false;
     let (mut renders, mut since) = (0u32, Instant::now());
+    let mut due = Instant::now();
 
     while GENERATION[current_pane()].load(Ordering::SeqCst) == generation {
         let start = Instant::now();
@@ -215,9 +216,11 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
             );
             (renders, since) = (0, Instant::now());
         }
-        // While the dock slides, one frame per vblank: Present(1) with a
-        // frame latency of 1 already waits for it, so no extra sleep.
-        if !animating {
+        // While the dock slides, one frame per vblank (Present(1) with a
+        // frame latency of 1 already waits for it), unless a limit is set.
+        if animating {
+            pace_motion(&mut due);
+        } else {
             pace(start, woke);
         }
     }

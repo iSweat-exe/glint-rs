@@ -72,6 +72,10 @@ pub fn open(settings: Entity<Settings>, menus: OpenMenu, cx: &mut App) -> Option
             is_movable: false,
             is_resizable: false,
             is_minimizable: false,
+            // Never active: the chosen frame rate limits it (ui::frames), not
+            // GPUI's 30 a second.
+            inactive_frame_interval: None,
+            low_power_frame_interval: None,
             ..Default::default()
         },
         |window, cx| cx.new(|cx| View::new(settings, menus, window, cx)),
@@ -561,7 +565,7 @@ impl Render for View {
         let at = glint_platform::frame_clock::next_vblank();
         let open = self.open.at(at);
         if !self.open.done(at) {
-            window.request_animation_frame();
+            ui::frames::next_frame(window);
         }
         let width = win::client_rect(self.hwnd)
             .map_or(0.0, |w| (w.right - w.left) as f32 / window.scale_factor());

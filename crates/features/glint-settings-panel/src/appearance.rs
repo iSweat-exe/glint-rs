@@ -5,12 +5,12 @@
 //! Settings › Appearance.
 
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _, px, rgb,
 };
 
-use glint_i18n::{fmt, t};
-use glint_settings::{Accent, DockSettings, DockStyle, Glass, GlassFps, TINTED};
+use glint_i18n::t;
+use glint_settings::{Accent, DockSettings, DockStyle, Glass, TINTED};
 use glint_ui::{self as ui, Btn, Range, Theme};
 
 use super::{SettingsPanel, on};
@@ -210,38 +210,6 @@ impl SettingsPanel {
                                 },
                             ))
                             .into_any_element(),
-                    ],
-                )
-                .into_any_element(),
-            );
-
-            let fps: Vec<SharedString> = GlassFps::ALL
-                .iter()
-                .map(|f| match f {
-                    GlassFps::Auto => tt.auto.into(),
-                    GlassFps::Display => tt.display.into(),
-                    f => fmt(tt.fps, &[&f.cap()]).into(),
-                })
-                .collect();
-            out.push(
-                ui::section(
-                    tt.refresh,
-                    Some(tt.refresh_hint.into()),
-                    th,
-                    vec![
-                        ui::row(
-                            tt.frame_rate,
-                            None,
-                            th,
-                            ui::segmented(
-                                "glass-fps",
-                                fps,
-                                GlassFps::ALL.iter().position(|f| *f == s.glass_fps),
-                                th,
-                                on(st, |d, i: usize| d.glass_fps = GlassFps::ALL[i]),
-                            ),
-                        )
-                        .into_any_element(),
                     ],
                 )
                 .into_any_element(),

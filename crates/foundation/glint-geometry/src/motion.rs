@@ -2,8 +2,9 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The dock's slide (away when the cursor leaves it, back at the screen
-//! edge) as a function of time, shared by the UI and the glass.
+//! The dock's motion as functions of time, shared by the UI and the glass:
+//! the slide (away when the cursor leaves it, back at the screen edge), on a
+//! spring, and the menus' curves.
 //!
 //! Two windows, two swap chains: DWM shows whatever each one last presented.
 //! If the UI moved the pill frame by frame and told the glass where it went,
@@ -69,6 +70,29 @@ impl Curve {
     }
 }
 
+/// How far along its way a spring is when its time is up: `omega * duration`.
+/// At 8, less than half a px of 100 is left.
+const SETTLE: f32 = 8.0;
+
+/// A critically damped spring `t` seconds after being `offset` from its
+/// target at `velocity` (per second): its offset and velocity then. No
+/// bounce, and exact at any `t`: both windows can evaluate it for a vblank.
+pub fn spring(offset: f32, velocity: f32, omega: f32, t: f32) -> (f32, f32) {
+    let c = velocity + omega * offset;
+    let decay = (-omega * t).exp();
+    ((offset + c * t) * decay, (velocity - omega * c * t) * decay)
+}
+
+/// How a `Slide` gets there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Path {
+    Eased(Curve),
+    /// A spring leaving `from` at `velocity` per second.
+    Sprung {
+        velocity: f32,
+    },
+}
+
 /// A value going from `from` to `to` over `duration`, starting at `start`
 /// (logical px of vertical offset, here).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,7 +102,7 @@ pub struct Slide {
     /// None: not moving, at `to`.
     start: Option<Instant>,
     duration: Duration,
-    curve: Curve,
+    path: Path,
 }
 
 impl Slide {
@@ -88,7 +112,7 @@ impl Slide {
             to: at,
             start: None,
             duration: Duration::ZERO,
-            curve: SINK,
+            path: Path::Eased(SINK),
         }
     }
 
@@ -98,7 +122,7 @@ impl Slide {
             to,
             start: Some(start),
             duration,
-            curve,
+            path: Path::Eased(curve),
         }
     }
 
@@ -106,6 +130,41 @@ impl Slide {
     /// interrupted half way turns around without a jump.
     pub fn retarget(&self, now: Instant, to: f32, duration: Duration, curve: Curve) -> Self {
         Self::new(self.at(now), to, now, duration, curve)
+    }
+
+    /// A spring to `to`, from where this slide is at `now` and as fast as it
+    /// is going: turned around half way, it slows down before coming back.
+    pub fn spring_to(&self, now: Instant, to: f32, duration: Duration) -> Self {
+        Self {
+            from: self.at(now),
+            to,
+            start: Some(now),
+            duration,
+            path: Path::Sprung {
+                velocity: self.velocity(now),
+            },
+        }
+    }
+
+    /// Per second, at `t`.
+    fn velocity(&self, t: Instant) -> f32 {
+        let Some(start) = self.start else {
+            return 0.0;
+        };
+        if self.done(t) || self.duration.is_zero() {
+            return 0.0;
+        }
+        match self.path {
+            Path::Sprung { velocity } => {
+                let omega = SETTLE / self.duration.as_secs_f32();
+                let t = t.saturating_duration_since(start).as_secs_f32();
+                spring(self.from - self.to, velocity, omega, t).1
+            }
+            Path::Eased(_) => {
+                const STEP: Duration = Duration::from_millis(1);
+                (self.at(t + STEP) - self.at(t)) / STEP.as_secs_f32()
+            }
+        }
     }
 
     /// Where the slide goes (where it stays once done).
@@ -120,11 +179,18 @@ impl Slide {
         if self.duration.is_zero() {
             return self.to;
         }
-        let p = t.saturating_duration_since(start).as_secs_f32() / self.duration.as_secs_f32();
+        let elapsed = t.saturating_duration_since(start).as_secs_f32();
+        let p = elapsed / self.duration.as_secs_f32();
         if p >= 1.0 {
             return self.to;
         }
-        self.from + (self.to - self.from) * self.curve.ease(p)
+        match self.path {
+            Path::Eased(curve) => self.from + (self.to - self.from) * curve.ease(p),
+            Path::Sprung { velocity } => {
+                let omega = SETTLE / self.duration.as_secs_f32();
+                self.to + spring(self.from - self.to, velocity, omega, elapsed).0
+            }
+        }
     }
 
     pub fn done(&self, t: Instant) -> bool {
@@ -267,6 +333,46 @@ mod tests {
         let back = s.retarget(t1, 0.0, RISE_TIME, RISE);
         assert!((back.at(t1) - s.at(t1)).abs() < 1e-4);
         assert_eq!(back.target(), 0.0);
+    }
+
+    #[test]
+    fn a_spring_reaches_its_target_without_passing_it() {
+        let t0 = Instant::now();
+        let time = Duration::from_millis(280);
+        let s = Slide::still(100.0).spring_to(t0, 0.0, time);
+        assert_eq!(s.at(t0), 100.0);
+        let mut last = 100.0;
+        for ms in 1..280 {
+            let v = s.at(t0 + Duration::from_millis(ms));
+            assert!((0.0..=last).contains(&v), "{ms} ms: {v}");
+            last = v;
+        }
+        // Nearly there before it snaps.
+        assert!(last < 0.5);
+        assert_eq!(s.at(t0 + time), 0.0);
+    }
+
+    #[test]
+    fn a_spring_turned_around_keeps_its_speed() {
+        let t0 = Instant::now();
+        let time = Duration::from_millis(280);
+        let away = Slide::still(0.0).spring_to(t0, 100.0, time);
+        let t1 = t0 + Duration::from_millis(60);
+        let back = away.spring_to(t1, 0.0, time);
+        assert!((back.at(t1) - away.at(t1)).abs() < 1e-4);
+        // Still on its way out for a moment, then back without passing 0.
+        assert!(back.at(t1 + Duration::from_millis(8)) > back.at(t1));
+        for ms in 0..280 {
+            assert!(back.at(t1 + Duration::from_millis(ms)) >= 0.0);
+        }
+    }
+
+    #[test]
+    fn a_spring_of_no_time_is_there_at_once() {
+        let t0 = Instant::now();
+        let s = Slide::still(100.0).spring_to(t0, 0.0, Duration::ZERO);
+        assert_eq!(s.at(t0), 0.0);
+        assert!(s.done(t0));
     }
 
     #[test]

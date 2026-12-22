@@ -2,19 +2,23 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Settings: a sidebar with three
-//! pages (Appearance, Dock, General), each a column of sections. Every
+//! Settings: a sidebar with a page
+//! for each subject, each a column of sections. Every
 //! control writes `DockSettings` (saved to disk); what the dock applies
 //! itself (glass, language, frame rate) takes effect at once, the rest goes
 //! to the services (glint-dock's `apply_settings`).
 
 #![forbid(unsafe_code)]
 
+mod about;
+mod animations;
 mod appearance;
 mod claude;
 mod dock;
 mod general;
+mod mascot;
 mod previews;
+mod top_bar;
 
 use gpui::{
     App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
@@ -32,14 +36,19 @@ use glint_ui::{self as ui};
 enum Page {
     Appearance,
     Dock,
+    Animations,
+    TopBar,
+    Mascot,
+    Claude,
     General,
+    About,
 }
 
-/// The next Settings opens on General (the "Update to…" entry).
-static ON_GENERAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The next Settings opens on About (the "Update to…" entry).
+static ON_ABOUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn open_on_general() {
-    ON_GENERAL.store(true, std::sync::atomic::Ordering::Relaxed);
+pub fn open_on_about() {
+    ON_ABOUT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub struct SettingsPanel {
@@ -56,15 +65,22 @@ pub struct SettingsPanel {
     /// A file read and waiting for a yes: what it holds, and the settings.
     pending_import: Option<(String, glint_settings::DockSettings)>,
     scroll: ScrollHandle,
+    /// The version whose notes show (About).
+    notes_open: Option<usize>,
 }
 
 impl SettingsPanel {
     pub fn new(ctx: Ctx, _: &mut Context<Self>) -> Self {
-        // GLINT_DOCK_OPEN=settings/dock or settings/general opens on that page.
+        // GLINT_DOCK_OPEN=settings/dock, settings/about... opens on that page.
         let page = match std::env::var("GLINT_DOCK_OPEN").ok().as_deref() {
             Some("settings/dock") => Page::Dock,
+            Some("settings/animations") => Page::Animations,
+            Some("settings/top-bar") => Page::TopBar,
+            Some("settings/mascot") => Page::Mascot,
+            Some("settings/claude") => Page::Claude,
             Some("settings/general") => Page::General,
-            _ if ON_GENERAL.swap(false, std::sync::atomic::Ordering::Relaxed) => Page::General,
+            Some("settings/about") => Page::About,
+            _ if ON_ABOUT.swap(false, std::sync::atomic::Ordering::Relaxed) => Page::About,
             _ => Page::Appearance,
         };
         // Opening Settings looks for an update once, if none was asked for yet.
@@ -83,6 +99,7 @@ impl SettingsPanel {
             config_note: None,
             pending_import: None,
             scroll: ScrollHandle::new(),
+            notes_open: Some(0),
         }
     }
 }
@@ -119,13 +136,23 @@ impl Render for SettingsPanel {
         let pages = [
             (Page::Appearance, "settings-appearance", tt.appearance),
             (Page::Dock, "settings-dock", tt.dock),
+            (Page::Animations, "settings-animations", tt.animations),
+            (Page::TopBar, "settings-topbar", tt.top_bar),
+            (Page::Mascot, "settings-mascot", tt.mascot),
+            (Page::Claude, "settings-claude", "Claude"),
             (Page::General, "settings-general", tt.general),
+            (Page::About, "settings-about", tt.about),
         ];
         let title = pages.iter().find(|p| p.0 == self.page).map_or("", |p| p.2);
         let content = match self.page {
             Page::Appearance => self.appearance(&s, &th, cx),
             Page::Dock => self.dock(&s, &th, cx),
+            Page::Animations => self.animations(&s, &th, cx),
+            Page::TopBar => self.top_bar(&s, &th, cx),
+            Page::Mascot => self.mascot(&s, &th, cx),
+            Page::Claude => vec![self.claude(&s, &th, cx)],
             Page::General => self.general(&s, &th, cx),
+            Page::About => self.about(&th, cx),
         };
         let ctx = self.ctx.clone();
         div()

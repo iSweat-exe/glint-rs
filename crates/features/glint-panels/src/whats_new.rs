@@ -2,8 +2,9 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The release notes of the version that just installed, once, over the
-//! dock (WhatsNew.tsx). `- ` or `* ` lines are a list, `#` lines headings.
+//! The release notes of the version that just installed, over the dock until
+//! "Continue" (WhatsNew.tsx). `- ` or `* ` lines are a list, `#` lines
+//! headings.
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
@@ -27,6 +28,11 @@ fn blocks() -> (String, Vec<Block>) {
         .and_then(|n| n.notes)
         .map(|n| update::blocks(&n))
         .filter(|b| !b.is_empty())
+        // None came with the update: those this Glint was built with.
+        .or_else(|| {
+            let mut all = update::history().into_iter();
+            all.find(|(v, _)| *v == version).map(|(_, blocks)| blocks)
+        })
         .unwrap_or_else(|| vec![Block::Paragraph(t().whats_new.fallback.into())]);
     (version, blocks)
 }

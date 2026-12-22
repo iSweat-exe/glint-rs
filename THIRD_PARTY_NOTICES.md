@@ -6,7 +6,8 @@ Glint's own code is proprietary (see [LICENSE](LICENSE)). It includes:
 | --- | --- | --- |
 | Inter | SIL Open Font License 1.1 | `crates/ui/glint-assets/assets/fonts` ([text](crates/ui/glint-assets/assets/fonts/LICENSE-Inter.txt)) |
 | GPUI and the crates it needs (Zed Industries) | Apache-2.0 | git dependency pinned in `Cargo.toml` |
-| Genie effect, from [Muelle](https://github.com/CrafterStation/Muelle) | MIT, below | `crates/foundation/glint-geometry/src/genie.rs`, `crates/platform/glint-genie-hook` |
+| Genie effect, and the springs of the dock and its magnification, from [Muelle](https://github.com/CrafterStation/Muelle) | MIT, below | `crates/foundation/glint-geometry/src/genie.rs`, `motion.rs`, `magnify.rs`, `crates/platform/glint-genie-hook` |
+| Claude logo, a trademark of Anthropic | used to name the service | `crates/ui/glint-assets/assets/icons/claude.svg` |
 | Other Rust crates | permissive licenses only | `Cargo.lock` |
 
 A release must ship the full license texts of these components. Generate them

@@ -207,9 +207,15 @@ impl Dock {
         cx.notify();
     }
 
+    /// The notes of the update just installed stay until "Continue": neither
+    /// a click elsewhere nor another app in front takes them away.
+    pub(super) fn holds_menu(&self) -> bool {
+        self.open_menu() == Some(MenuKind::WhatsNew) && glint_update::pending_whats_new().is_some()
+    }
+
     pub fn close_menus(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
-        if self.menus.iter().all(Menu::closing) {
+        if self.holds_menu() || self.menus.iter().all(Menu::closing) {
             return;
         }
         for m in &mut self.menus {
