@@ -147,6 +147,29 @@ pub(crate) fn look(theme: BarTheme, open: f32, glass: &Theme) -> Look {
     }
 }
 
+/// What the drop wears: over a glass bar, a transparent drop is of the same
+/// glass, as anything else would show a seam at the bar's edge.
+pub(crate) fn worn(drop: BarTheme, bar: BarTheme) -> BarTheme {
+    match (drop, bar) {
+        (BarTheme::Transparent, BarTheme::Glass) => BarTheme::Glass,
+        _ => drop,
+    }
+}
+
+/// The drop's colours over the bar's ground. A transparent drop on a dark or
+/// white bar takes its colours, and its ground comes as it opens.
+pub(crate) fn drop_look(drop: BarTheme, bar: BarTheme, open: f32, glass: &Theme) -> Look {
+    match (worn(drop, bar), bar) {
+        (BarTheme::Transparent, BarTheme::Dark | BarTheme::White) => {
+            let mut l = look(bar, open, glass);
+            l.fill.a *= open;
+            l.stroke.a *= open;
+            l
+        }
+        (theme, _) => look(theme, open, glass),
+    }
+}
+
 /// White text on the wallpaper, readable on a light one too.
 pub(crate) fn floating(content: impl Fn(Hsla) -> AnyElement) -> AnyElement {
     div()
@@ -607,13 +630,14 @@ impl View {
         &self,
         shows: &Shows,
         theme: BarTheme,
+        bar: BarTheme,
         glass: &Theme,
         open: f32,
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (w, h) = size(shows, open);
-        let look = look(theme, open, glass);
+        let look = drop_look(theme, bar, open, glass);
         // The panel's content is there as the drop opens, at the drop's scale.
         let content = (open * 4.0).clamp(0.0, 1.0);
         let ((closed, _), (full, _)) = sizes(shows);
@@ -657,5 +681,26 @@ impl View {
             .children(panel)
             .on_mouse_move(cx.listener(|bar, _, window, cx| bar.hover_drop(window, cx)))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transparent_drop_goes_with_the_bar() {
+        let th = Theme::new(&Default::default(), false);
+        assert_eq!(
+            worn(BarTheme::Transparent, BarTheme::Glass),
+            BarTheme::Glass
+        );
+        // On a white bar: no ground closed, and text one can read.
+        let l = drop_look(BarTheme::Transparent, BarTheme::White, 0.0, &th);
+        assert_eq!(l.fill.a, 0.0);
+        assert_eq!(l.fg, look(BarTheme::White, 0.0, &th).fg);
+        // A drop with a theme of its own keeps it.
+        let dark = drop_look(BarTheme::Dark, BarTheme::White, 0.0, &th);
+        assert_eq!(dark.fg, look(BarTheme::Dark, 0.0, &th).fg);
     }
 }

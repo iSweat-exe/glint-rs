@@ -500,6 +500,8 @@ pub struct DockSettings {
     /// The bar at the top of the screen, as macOS has one.
     pub menu_bar: bool,
     pub menu_bar_theme: BarTheme,
+    /// The top bar's own ground, across the screen.
+    pub menu_bar_background: BarTheme,
     /// The mascot on the dock, by folder name; empty: none.
     pub mascot: String,
     pub mascot_size: MascotSize,
@@ -568,6 +570,8 @@ impl Default for DockSettings {
             genie_method: GenieMethod::default(),
             menu_bar: false,
             menu_bar_theme: BarTheme::default(),
+            // As the bar always was: floating on the wallpaper.
+            menu_bar_background: BarTheme::Transparent,
             mascot: String::new(),
             mascot_size: MascotSize::default(),
             wiggle: true,
@@ -853,6 +857,13 @@ pub const CLAUDE_CONSENT_VERSION: u32 = 1;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_saved_before_keep_a_see_through_top_bar() {
+        let s: DockSettings = serde_json::from_str(r#"{"menuBarTheme":"white"}"#).unwrap();
+        assert_eq!(s.menu_bar_theme, BarTheme::White);
+        assert_eq!(s.menu_bar_background, BarTheme::Transparent);
+    }
 
     fn app(path: &str) -> PinnedApp {
         PinnedApp {

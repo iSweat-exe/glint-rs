@@ -18,6 +18,9 @@ One section per version, the newest first. Glint shows it after an update.
 - What's new can be read again at any time, for every version and offline, in
   Settings > About. Its popup now stays until you press "Continue".
 - The Claude logo replaces the orange dot in the top bar's drop.
+- The top bar can have a background of its own: dark, white, glass or
+  transparent (the default, as before), chosen apart from the drop's theme
+  (Settings > Top bar).
 - Fixed: with the Windows taskbar hidden, maximized windows of Chrome and of
   apps built like it (Electron) left a thin line of wallpaper at the bottom of
   the screen. Maximize an already maximized window again to see it go.

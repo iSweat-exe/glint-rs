@@ -44,27 +44,53 @@ impl SettingsPanel {
                         ),
                     )
                     .into_any_element(),
-                    ui::row(
-                        pick("Top bar theme", "Thème de la barre du haut"),
-                        None,
+                    theme_row(
+                        "menu-bar-background",
+                        pick("Bar background", "Fond de la barre"),
+                        s.menu_bar_background,
                         th,
-                        ui::segmented(
-                            "menu-bar-theme",
-                            vec![
-                                pick("Dark", "Sombre").into(),
-                                pick("White", "Blanc").into(),
-                                pick("Glass", "Verre").into(),
-                                pick("Transparent", "Transparent").into(),
-                            ],
-                            BarTheme::ALL.iter().position(|v| *v == s.menu_bar_theme),
-                            th,
-                            on(st, move |d, i: usize| d.menu_bar_theme = BarTheme::ALL[i]),
-                        ),
-                    )
-                    .into_any_element(),
+                        on(st, move |d, i: usize| {
+                            d.menu_bar_background = BarTheme::ALL[i]
+                        }),
+                    ),
+                    theme_row(
+                        "menu-bar-theme",
+                        pick("Drop theme", "Thème de la goutte"),
+                        s.menu_bar_theme,
+                        th,
+                        on(st, move |d, i: usize| d.menu_bar_theme = BarTheme::ALL[i]),
+                    ),
                 ],
             )
             .into_any_element(),
         ]
     }
+}
+
+/// One of the top bar's two themes, `now` chosen.
+fn theme_row(
+    id: &'static str,
+    label: &'static str,
+    now: BarTheme,
+    th: &Theme,
+    pick_one: impl Fn(usize, &mut gpui::Window, &mut gpui::App) + 'static,
+) -> AnyElement {
+    ui::row(
+        label,
+        None,
+        th,
+        ui::segmented(
+            id,
+            vec![
+                pick("Dark", "Sombre").into(),
+                pick("White", "Blanc").into(),
+                pick("Glass", "Verre").into(),
+                pick("Transparent", "Transparent").into(),
+            ],
+            BarTheme::ALL.iter().position(|v| *v == now),
+            th,
+            pick_one,
+        ),
+    )
+    .into_any_element()
 }
