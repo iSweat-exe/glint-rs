@@ -6,8 +6,11 @@ One section per version, the newest first. Glint shows it after an update.
 
 - The drop in the top bar now holds widgets of your choice: music, AI usage,
   time, weather, a timer with Pomodoro, the system, quick switches and the
-  month. Click the drop, then "Add widget", to pick and order them. The first
-  three show while it is closed.
+  month.
+- Right-click the drop to add widgets (from the same gallery as the dock), to
+  remove one, or to choose what its "Quick view" shows while it is closed.
+- Drag the drop's widgets to reorder them, in the open drop as in the closed
+  one. Drag a card to the top to see it at all times.
 - Installing or updating no longer fails with "Access is denied" on a file
   other programs keep open (`glint_genie_hook.dll`).
 - The installer no longer cuts off its buttons when an error message is long.

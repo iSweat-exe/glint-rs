@@ -571,8 +571,10 @@ pub struct DockSettings {
     pub menu_bar_theme: BarTheme,
     /// The top bar's own ground, across the screen.
     pub menu_bar_background: BarTheme,
-    /// The drop's widgets, in order; the first three show while it is closed.
+    /// The cards of the open drop, in order.
     pub drop_widgets: Vec<DropWidget>,
+    /// What the closed drop shows, in order: chosen apart from the cards.
+    pub drop_quick: Vec<DropWidget>,
     /// The mascot on the dock, by folder name; empty: none.
     pub mascot: String,
     pub mascot_size: MascotSize,
@@ -651,6 +653,7 @@ impl Default for DockSettings {
             // As the bar always was: floating on the wallpaper.
             menu_bar_background: BarTheme::Transparent,
             drop_widgets: vec![DropWidget::Music, DropWidget::Ai, DropWidget::Clock],
+            drop_quick: vec![DropWidget::Music, DropWidget::Ai, DropWidget::Clock],
             mascot: String::new(),
             mascot_size: MascotSize::default(),
             wiggle: true,

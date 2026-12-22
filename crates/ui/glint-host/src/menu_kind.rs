@@ -23,6 +23,8 @@ pub enum MenuKind {
     Settings,
     /// The widget gallery, above the dock's middle.
     Gallery,
+    /// The gallery, on the widgets of the top bar's drop.
+    DropGallery,
     /// A folder's apps, above it.
     Folder,
     /// The live previews of an app's windows, above its icon.
@@ -43,7 +45,7 @@ impl MenuKind {
 }
 
 impl MenuKind {
-    /// `GLINT_DOCK_OPEN`'s value: `settings[/page]`, `gallery`, `launcher`,
+    /// `GLINT_DOCK_OPEN`'s value: `settings[/page]`, `gallery`, `drop-gallery`, `launcher`,
     /// `tray`, `menu`, `welcome`, `whats-new`, `panel:<kind>` (calendar, screen-time, media, clock,
     /// weather, system, osu, ai, wallpaper, audio, clipboard, home, posthog).
     pub fn parse(s: &str) -> Option<MenuKind> {
@@ -52,6 +54,7 @@ impl MenuKind {
         Some(match s.split('/').next()? {
             "settings" => MenuKind::Settings,
             "gallery" => MenuKind::Gallery,
+            "drop-gallery" => MenuKind::DropGallery,
             "launcher" => MenuKind::Launcher,
             "tray" => MenuKind::Tray,
             "menu" => MenuKind::Context,
@@ -84,7 +87,7 @@ impl MenuKind {
             MenuKind::Tray => t.system_tray,
             MenuKind::Panel(k) => k.title(),
             MenuKind::Settings => t.s.title,
-            MenuKind::Gallery => t.gallery.title,
+            MenuKind::Gallery | MenuKind::DropGallery => t.gallery.title,
             MenuKind::Folder => t.gallery.folder,
             MenuKind::Preview => t.dock,
             MenuKind::Widget => t.settings,

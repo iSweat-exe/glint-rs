@@ -1709,6 +1709,7 @@ dependencies = [
  "glint-apps",
  "glint-host",
  "glint-i18n",
+ "glint-menubar",
  "glint-settings",
  "glint-ui",
  "glint-widgets",

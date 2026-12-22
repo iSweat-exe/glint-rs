@@ -14,7 +14,7 @@ use glint_settings::DropWidget;
 use glint_ui::{self as ui, motion, zpx};
 use gpui::{
     AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, WeakEntity, div, px,
 };
 
 use super::layout::{GAP, HALF, INNER};
@@ -148,7 +148,7 @@ pub(crate) fn compact(
     alone: bool,
     look: &Look,
     accent: Hsla,
-    cx: &mut Context<View>,
+    act: &Act,
 ) -> AnyElement {
     let line = || div().flex().items_center().justify_center().gap(px(6.0));
     match widget {
@@ -166,7 +166,7 @@ pub(crate) fn compact(
                     super::play_glyph(np),
                     Control::PlayPause,
                     look,
-                    cx,
+                    act,
                 ))
                 .into_any_element(),
             None => line().into_any_element(),
@@ -234,18 +234,22 @@ pub(crate) fn compact(
     }
 }
 
-/// A click on the drop's own shows "Add widget": a control keeps its click.
+/// Who answers a card's controls: none in a gallery's preview, where a click
+/// is the gallery's.
+pub(crate) type Act = Option<WeakEntity<View>>;
+
 fn press<F>(
     id: &'static str,
     content: Div,
     look: &Look,
-    cx: &mut Context<View>,
+    act: &Act,
     run: F,
 ) -> impl IntoElement + use<F>
 where
     F: Fn(&mut View, &mut Context<View>) + 'static,
 {
     let hover = look.hover;
+    let act = act.clone();
     content
         .id(id)
         .flex()
@@ -253,11 +257,17 @@ where
         .justify_center()
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .on_click(cx.listener(move |bar, _, _, cx| {
+        .on_click(move |_, _, cx| {
+            let Some(view) = &act else {
+                return;
+            };
             cx.stop_propagation();
-            run(bar, cx);
-            cx.notify();
-        }))
+            view.update(cx, |bar, cx| {
+                run(bar, cx);
+                cx.notify();
+            })
+            .ok();
+        })
 }
 
 fn media_button(
@@ -265,7 +275,7 @@ fn media_button(
     glyph: &'static str,
     control: Control,
     look: &Look,
-    cx: &mut Context<View>,
+    act: &Act,
 ) -> impl IntoElement + use<> {
     let shown = match glyph {
         "media-play" | "media-pause" => motion::swap(
@@ -282,7 +292,7 @@ fn media_button(
         id,
         div().size(zpx(26.0)).rounded_full().child(shown),
         look,
-        cx,
+        act,
         move |_, _| playback::control(control),
     )
 }
@@ -291,7 +301,7 @@ fn pill(
     id: &'static str,
     text: impl Into<gpui::SharedString>,
     look: &Look,
-    cx: &mut Context<View>,
+    act: &Act,
     run: impl Fn(&mut View, &mut Context<View>) + 'static,
 ) -> impl IntoElement {
     press(
@@ -304,7 +314,7 @@ fn pill(
             .border_color(look.track)
             .child(ui::strong(text.into(), 11.5, look.fg)),
         look,
-        cx,
+        act,
         run,
     )
 }
@@ -316,7 +326,7 @@ fn switch(
     on: Option<bool>,
     look: &Look,
     accent: Hsla,
-    cx: &mut Context<View>,
+    act: &Act,
     run: impl Fn(&mut View, &mut Context<View>) + 'static,
 ) -> impl IntoElement {
     let lit = on == Some(true);
@@ -333,7 +343,7 @@ fn switch(
                 .rounded_full()
                 .child(ui::glyph(glyph, 17.0, ink)),
             look,
-            cx,
+            act,
             run,
         ))
 }
@@ -370,7 +380,7 @@ fn note(text: &'static str, look: &Look) -> Div {
     ui::text(text, 11.0, look.dim).whitespace_normal()
 }
 
-fn music(data: &Data, look: &Look, cx: &mut Context<View>) -> Div {
+fn music(data: &Data, look: &Look, act: &Act) -> Div {
     let body = div().flex().flex_col().gap(zpx(8.0));
     let Some(np) = &data.media else {
         return body;
@@ -437,21 +447,21 @@ fn music(data: &Data, look: &Look, cx: &mut Context<View>) -> Div {
                         "media-previous",
                         Control::Previous,
                         look,
-                        cx,
+                        act,
                     ))
                     .child(media_button(
                         "panel-play",
                         super::play_glyph(np),
                         Control::PlayPause,
                         look,
-                        cx,
+                        act,
                     ))
                     .child(media_button(
                         "panel-next",
                         "media-next",
                         Control::Next,
                         look,
-                        cx,
+                        act,
                     )),
             )
             .child(ui::text(clock(np.duration_s), 10.5, look.dim)),
@@ -518,7 +528,7 @@ fn weather(data: &Data, look: &Look) -> Div {
     )
 }
 
-fn timer(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> Div {
+fn timer(data: &Data, look: &Look, accent: Hsla, act: &Act) -> Div {
     let body = div()
         .flex()
         .flex_col()
@@ -537,18 +547,18 @@ fn timer(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> Div 
             .child(title(pick("Timer", "Minuteur")))
             .child(
                 row()
-                    .child(pill("timer-5", "5 min", look, cx, |v, _| v.start_timer(5)))
-                    .child(pill("timer-15", "15 min", look, cx, |v, _| {
+                    .child(pill("timer-5", "5 min", look, act, |v, _| v.start_timer(5)))
+                    .child(pill("timer-15", "15 min", look, act, |v, _| {
                         v.start_timer(15);
                     })),
             )
-            .child(pill("timer-pomodoro", "Pomodoro", look, cx, |v, _| {
+            .child(pill("timer-pomodoro", "Pomodoro", look, act, |v, _| {
                 v.start_pomodoro();
             })),
         Timer::Done { phase } => body
             .child(title(phase_name(phase)))
             .child(ui::strong(pick("Time's up", "Terminé"), 17.0, accent))
-            .child(pill("timer-ok", "OK", look, cx, |v, _| v.stop_timer())),
+            .child(pill("timer-ok", "OK", look, act, |v, _| v.stop_timer())),
         Timer::Running { phase, .. } | Timer::Paused { phase, .. } => {
             let held = matches!(data.timer, Timer::Paused { .. });
             body.child(title(phase_name(phase)))
@@ -563,14 +573,14 @@ fn timer(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> Div 
                                 pick("Pause", "Pause")
                             },
                             look,
-                            cx,
+                            act,
                             |v, _| v.toggle_timer(),
                         ))
                         .child(pill(
                             "timer-stop",
                             pick("Stop", "Arrêter"),
                             look,
-                            cx,
+                            act,
                             |v, _| v.stop_timer(),
                         )),
                 )
@@ -608,7 +618,7 @@ fn system(data: &Data, look: &Look, accent: Hsla) -> Div {
         }))
 }
 
-fn switches(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> Div {
+fn switches(data: &Data, look: &Look, accent: Hsla, act: &Act) -> Div {
     let wifi = data.radios.as_ref().and_then(|r| r.wifi);
     let bluetooth = data.radios.as_ref().and_then(|r| r.bluetooth);
     let sound = data.audio.as_ref().map(|a| !a.muted);
@@ -630,7 +640,7 @@ fn switches(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> D
             wifi,
             look,
             accent,
-            cx,
+            act,
             move |_, _| {
                 if let Some(on) = wifi {
                     radios::switch(Switch::Wifi, !on);
@@ -643,7 +653,7 @@ fn switches(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> D
             bluetooth,
             look,
             accent,
-            cx,
+            act,
             move |_, _| {
                 if let Some(on) = bluetooth {
                     radios::switch(Switch::Bluetooth, !on);
@@ -660,7 +670,7 @@ fn switches(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> D
             sound,
             look,
             accent,
-            cx,
+            act,
             move |_, _| {
                 if let Some(on) = sound {
                     glint_media::audio::mute_master(on);
@@ -673,12 +683,20 @@ fn switches(data: &Data, look: &Look, accent: Hsla, cx: &mut Context<View>) -> D
             mic,
             look,
             accent,
-            cx,
+            act,
             |_, _| controls::toggle_mic(),
         ))
-        .child(switch("sw-dark", "moon", dark, look, accent, cx, |_, _| {
-            controls::toggle_theme();
-        }))
+        .child(switch(
+            "sw-dark",
+            "moon",
+            dark,
+            look,
+            accent,
+            act,
+            |_, _| {
+                controls::toggle_theme();
+            },
+        ))
 }
 
 /// The month, today lit.
@@ -730,6 +748,29 @@ fn calendar(look: &Look, accent: Hsla) -> Div {
         .child(div().flex().flex_wrap().children(blanks.chain(numbers)))
 }
 
+/// In a gallery, a widget with nothing to show for now.
+pub(crate) fn placeholder(widget: DropWidget, look: &Look) -> Div {
+    div()
+        .w(zpx(card_width(widget)))
+        .h(zpx(78.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(zpx(6.0))
+        .rounded(zpx(GAP + 2.0))
+        .bg(look.hover.opacity(0.6))
+        .child(ui::glyph(icon(widget), 20.0, look.fg))
+        .child(ui::text(
+            pick(
+                "Nothing to show for now.",
+                "Rien à afficher pour l'instant.",
+            ),
+            10.5,
+            look.dim,
+        ))
+}
+
 /// A widget's card, of the open drop.
 pub(crate) fn card(
     widget: DropWidget,
@@ -737,19 +778,19 @@ pub(crate) fn card(
     data: &Data,
     look: &Look,
     accent: Hsla,
-    cx: &mut Context<View>,
+    act: &Act,
 ) -> Div {
     let content: Div = match widget {
-        DropWidget::Music => music(data, look, cx),
+        DropWidget::Music => music(data, look, act),
         DropWidget::Ai => match &data.usage {
             Some(u) => div().child(usage_panel(u, look)),
             None => div(),
         },
         DropWidget::Clock => clock(look),
         DropWidget::Weather => weather(data, look),
-        DropWidget::Timer => timer(data, look, accent, cx),
+        DropWidget::Timer => timer(data, look, accent, act),
         DropWidget::System => system(data, look, accent),
-        DropWidget::Switches => switches(data, look, accent, cx),
+        DropWidget::Switches => switches(data, look, accent, act),
         DropWidget::Calendar => calendar(look, accent),
     };
     div()

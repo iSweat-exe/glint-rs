@@ -3,13 +3,14 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The drop in the middle of the bar: a tab hanging from the screen's top
-//! edge with the first widgets chosen for it, which opens into a panel with
-//! their cards under the pointer. A click on it offers to add others
-//! (`drop/gallery.rs`).
+//! edge with the widgets chosen to be quickly visible, which opens into a
+//! panel with the drop's cards under the pointer. Both lists are reordered by
+//! dragging; the right click has the rest (`drop/menu.rs`).
 
 mod cards;
-pub(crate) mod gallery;
 mod layout;
+pub(crate) mod list;
+pub(crate) mod menu;
 mod timer;
 
 use std::sync::Arc;
@@ -24,27 +25,101 @@ use glint_media::playback::{self, NowPlaying};
 use glint_online::ai_usage::{self, Usage, Window as Limit};
 use glint_online::weather::{self, Forecast};
 use glint_platform::time::{local_of, unix_ms};
-use glint_settings::{BarTheme, DropWidget};
+use glint_settings::{BarTheme, DockSettings, DropWidget};
 use glint_system::hardware;
 use glint_ui::{self as ui, Theme, motion, zpx};
 use gpui::{
-    AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder,
-    StatefulInteractiveElement, Styled, Window, canvas, div, point, px, rgb,
+    AnyElement, AppContext as _, Context, Div, Hsla, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement, PathBuilder, Render, Stateful, StatefulInteractiveElement,
+    Styled, Window, canvas, div, point, px, rgb,
 };
 
 use crate::{HEIGHT, View};
 
 pub(crate) use timer::Timer;
 
+/// A widget's name, as the menus and the gallery say it.
+pub fn widget_name(widget: DropWidget) -> &'static str {
+    cards::name(widget)
+}
+
 /// The curve of the shoulders, where the drop leaves the edge.
 pub(crate) const SHOULDER: f32 = 14.0;
-/// Cards shown in the closed drop, and the room between two.
-const CLOSED: usize = 3;
+/// The room between two lines of the closed drop.
 const BETWEEN: f32 = 14.0;
-/// The row of "Add widget".
+/// The widest the closed drop gets: what does not fit is not shown.
+const CLOSED_MAX: f32 = 600.0;
+/// The row of "Add widgets", on an empty drop.
 const FOOT: f32 = 34.0;
 /// Under the cards.
 const UNDER: f32 = 12.0;
+
+/// Where a widget is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Zone {
+    /// The open drop's cards.
+    Panel,
+    /// The closed drop's lines.
+    Quick,
+}
+
+/// A widget being dragged, and from where.
+#[derive(Clone, Copy)]
+pub(crate) struct Moved {
+    pub widget: DropWidget,
+    pub from: Zone,
+}
+
+/// What follows the pointer while it is dragged.
+struct Ghost(DropWidget);
+
+impl Render for Ghost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(10.0))
+            .py(px(5.0))
+            .rounded_full()
+            .bg(gpui::black().opacity(0.8))
+            .text_color(gpui::white())
+            .text_size(px(12.0))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(ui::glyph(cards::icon(self.0), 12.0, gpui::white()))
+            .child(cards::name(self.0))
+    }
+}
+
+/// A widget that can be dragged to another place, take one dropped on it, and
+/// has its own right-click menu.
+fn movable(
+    widget: DropWidget,
+    zone: Zone,
+    child: impl IntoElement,
+    cx: &mut Context<View>,
+) -> Stateful<Div> {
+    let id = match zone {
+        Zone::Panel => "drop-card",
+        Zone::Quick => "drop-line",
+    };
+    div()
+        .id((id, widget as usize))
+        .on_drag(Moved { widget, from: zone }, |moved, _, _, cx| {
+            cx.new(|_| Ghost(moved.widget))
+        })
+        .drag_over::<Moved>(|s, _, _, _| s.opacity(0.55))
+        .on_drop(cx.listener(move |bar, moved: &Moved, _, cx| {
+            bar.dropped(*moved, Some(widget), zone, cx);
+        }))
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |bar, e: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                bar.open_context(e.position, Some((widget, zone)), window, cx);
+            }),
+        )
+        .child(child)
+}
 
 /// What the chosen widgets have to say, read once for a frame.
 pub(crate) struct Data {
@@ -95,29 +170,21 @@ impl Data {
 /// What the drop shows now.
 pub(crate) struct Shows {
     data: Data,
-    /// The widgets chosen, in order.
-    chosen: Vec<DropWidget>,
-    /// It was clicked: "Add widget" shows.
-    editing: bool,
-    /// The list of widgets to choose from is out.
-    gallery: bool,
+    /// The cards of the open drop, in order.
+    widgets: Vec<DropWidget>,
+    /// The lines of the closed one, in order.
+    quick: Vec<DropWidget>,
     /// The most its panel may take, px; past that, it scrolls.
     room: f32,
 }
 
 impl Shows {
-    pub fn new(
-        chosen: &[DropWidget],
-        timer: Timer,
-        editing: bool,
-        gallery: bool,
-        room: f32,
-    ) -> Self {
+    pub fn new(widgets: &[DropWidget], quick: &[DropWidget], timer: Timer, room: f32) -> Self {
+        let both: Vec<_> = widgets.iter().chain(quick).copied().collect();
         Self {
-            data: Data::gather(chosen, timer),
-            chosen: chosen.to_vec(),
-            editing,
-            gallery,
+            data: Data::gather(&both, timer),
+            widgets: widgets.to_vec(),
+            quick: quick.to_vec(),
             room,
         }
     }
@@ -125,45 +192,38 @@ impl Shows {
     /// The closed drop's lines and their widths.
     fn lines(&self) -> Vec<(DropWidget, f32)> {
         let said: Vec<_> = self
-            .chosen
+            .quick
             .iter()
-            .filter(|w| cards::compact_width(**w, &self.data, false).is_some())
-            .take(CLOSED)
             .copied()
+            .filter(|w| cards::compact_width(*w, &self.data, false).is_some())
             .collect();
         let alone = said.len() == 1;
-        // What does not fit across the drop waits for it to open.
+        // What does not fit across the drop waits for room.
         let mut taken = 0.0;
         said.into_iter()
             .filter_map(|w| Some((w, cards::compact_width(w, &self.data, alone)?)))
             .take_while(|(_, width)| {
                 taken += width + BETWEEN;
-                taken <= layout::BODY - BETWEEN
+                taken <= CLOSED_MAX - BETWEEN
             })
             .collect()
     }
 
     /// The open drop's cards and their heights.
     fn cards(&self) -> Vec<(DropWidget, f32)> {
-        self.chosen
+        self.widgets
             .iter()
             .filter_map(|&w| Some((w, cards::card_height(w, &self.data)?)))
             .collect()
     }
 
-    /// "Add widget" is there: asked for, or there is nothing else.
-    fn foot(&self, cards: &[(DropWidget, f32)]) -> bool {
-        self.editing || cards.is_empty()
-    }
-
     /// The panel's height, before the room limits it.
     fn panel(&self) -> f32 {
-        if self.gallery {
-            return gallery::HEIGHT;
-        }
         let cards = self.cards();
-        let (_, height) = layout::arrange(&cards);
-        height + if self.foot(&cards) { FOOT } else { 0.0 }
+        if cards.is_empty() {
+            return FOOT;
+        }
+        layout::arrange(&cards).1
     }
 }
 
@@ -635,7 +695,8 @@ fn sizes(shows: &Shows) -> ((f32, f32), (f32, f32)) {
         lines.iter().map(|l| l.1).sum::<f32>() + BETWEEN * (lines.len() - 1) as f32 + 28.0
     };
     let open = HEIGHT + 4.0 + shows.panel().min(shows.room) + UNDER;
-    ((closed.min(layout::BODY), HEIGHT), (layout::BODY, open))
+    // Opening never narrows it.
+    ((closed, HEIGHT), (layout::BODY.max(closed), open))
 }
 
 /// The drop's size at `open` (0..1), shoulders included.
@@ -645,22 +706,17 @@ pub(crate) fn size(shows: &Shows, open: f32) -> (f32, f32) {
     (at(cw, ow) + 2.0 * SHOULDER, at(ch, oh))
 }
 
-/// The cards where the layout puts them, then "Add widget".
+/// The cards where the layout puts them.
 fn panel(shows: &Shows, look: &Look, accent: Hsla, cx: &mut Context<View>) -> AnyElement {
-    if shows.gallery {
-        return gallery::view(&shows.chosen, look, cx).into_any_element();
-    }
     let wanted = shows.cards();
-    let (placed, height) = layout::arrange(&wanted);
-    let hover = look.hover;
-    let add = shows.foot(&wanted).then(|| {
-        div()
-            .absolute()
-            .top(zpx(height + FOOT - 26.0))
-            .left_0()
+    if wanted.is_empty() {
+        let hover = look.hover;
+        return div()
             .w(zpx(layout::INNER))
+            .h(zpx(FOOT))
             .flex()
             .justify_center()
+            .items_center()
             .child(
                 div()
                     .id("drop-add-widget")
@@ -674,34 +730,53 @@ fn panel(shows: &Shows, look: &Look, accent: Hsla, cx: &mut Context<View>) -> An
                     .border_color(look.track)
                     .child(ui::glyph("plus", 11.0, look.fg))
                     .child(ui::strong(
-                        pick("Add widget", "Ajouter un widget"),
+                        pick("Add widgets…", "Ajouter des widgets…"),
                         11.5,
                         look.fg,
                     ))
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .on_click(cx.listener(|bar, _, window, cx| {
-                        cx.stop_propagation();
-                        bar.open_gallery(window, cx);
-                    })),
+                    .on_click(cx.listener(|bar, _, _, cx| bar.open_gallery(cx))),
             )
-    });
+            .into_any_element();
+    }
+    let (placed, height) = layout::arrange(&wanted);
+    let act = Some(cx.weak_entity());
     let cards: Vec<_> = placed
         .into_iter()
         .map(|at| {
-            div()
+            let card = cards::card(at.widget, at.h, &shows.data, look, accent, &act);
+            movable(at.widget, Zone::Panel, card, cx)
                 .absolute()
                 .left(zpx(at.x))
                 .top(zpx(at.y))
-                .child(cards::card(at.widget, at.h, &shows.data, look, accent, cx))
         })
         .collect();
     div()
         .relative()
         .w(zpx(layout::INNER))
-        .h(zpx(shows.panel()))
+        .h(zpx(height))
         .children(cards)
-        .children(add)
+        .into_any_element()
+}
+
+/// A widget's card as it would show now, on the drop's colours: for a
+/// gallery, where it only shows.
+pub(crate) fn preview(widget: DropWidget, v: &DockSettings) -> AnyElement {
+    let theme = Theme::new(v, false);
+    let look = drop_look(v.menu_bar_theme, v.menu_bar_background, 1.0, &theme);
+    let data = Data::gather(&[widget], Timer::Idle);
+    let content = match cards::card_height(widget, &data) {
+        Some(h) => cards::card(widget, h, &data, &look, theme.accent, &None),
+        None => cards::placeholder(widget, &look),
+    };
+    div()
+        .p(px(layout::GAP))
+        // Concentric with the card's corner.
+        .rounded(px(2.0 * layout::GAP + 2.0))
+        .bg(look.fill)
+        .text_color(look.fg)
+        .child(content)
         .into_any_element()
 }
 
@@ -726,13 +801,16 @@ impl View {
         let k = ((closed + (full - closed) * open) / full).clamp(0.4, 1.0);
         let lines = shows.lines();
         let alone = lines.len() == 1;
+        let act = Some(cx.weak_entity());
         let head: Vec<AnyElement> = if lines.is_empty() {
             vec![ui::glyph("plus", 12.0, look.dim).into_any_element()]
         } else {
             lines
                 .into_iter()
                 .map(|(widget, _)| {
-                    cards::compact(widget, &shows.data, alone, &look, glass.accent, cx)
+                    let line =
+                        cards::compact(widget, &shows.data, alone, &look, glass.accent, &act);
+                    movable(widget, Zone::Quick, line, cx).into_any_element()
                 })
                 .collect()
         };
@@ -742,11 +820,15 @@ impl View {
                     .id("drop-body")
                     .absolute()
                     .top(px(HEIGHT + 4.0 * k))
-                    .left(px(SHOULDER) + zpx(layout::PAD))
+                    .left(px(w / 2.0) - zpx(layout::INNER / 2.0))
                     .w(zpx(layout::INNER))
                     .h(zpx(shows.panel().min(shows.room)))
                     .overflow_y_scroll()
                     .opacity(content)
+                    // A line dragged down here joins the cards.
+                    .on_drop(cx.listener(|bar, moved: &Moved, _, cx| {
+                        bar.dropped(*moved, None, Zone::Panel, cx);
+                    }))
                     .child(panel(shows, &look, glass.accent, cx))
             })
         });
@@ -761,17 +843,27 @@ impl View {
             .child(shape(look.fill, look.stroke, radius(open, w, h)))
             .child(
                 div()
+                    .id("drop-head")
                     .w_full()
                     .h(px(HEIGHT))
                     .flex()
                     .items_center()
                     .justify_center()
                     .gap(px(BETWEEN))
+                    // A card dragged up here becomes quickly visible.
+                    .on_drop(cx.listener(|bar, moved: &Moved, _, cx| {
+                        bar.dropped(*moved, None, Zone::Quick, cx);
+                    }))
                     .children(head),
             )
             .children(body)
             .on_mouse_move(cx.listener(|bar, _, window, cx| bar.hover_drop(window, cx)))
-            .on_click(cx.listener(|bar, _, window, cx| bar.edit_drop(window, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|bar, e: &MouseDownEvent, window, cx| {
+                    bar.open_context(e.position, None, window, cx);
+                }),
+            )
             .into_any_element()
     }
 }

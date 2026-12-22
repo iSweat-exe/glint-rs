@@ -178,8 +178,8 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "Add widget",
-        ["Widget hinzufügen", "Añadir widget", "Aggiungi widget"],
+        "Add widgets…",
+        ["Widgets hinzufügen…", "Añadir widgets…", "Aggiungi widget…"],
     ),
     (
         "Add your SteamID64 in settings",
@@ -1496,6 +1496,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "Nothing to show for now.",
+        [
+            "Gerade gibt es nichts anzuzeigen.",
+            "De momento no hay nada que mostrar.",
+            "Per ora non c'è nulla da mostrare.",
+        ],
+    ),
+    (
         "Notification Center",
         [
             "Benachrichtigungscenter",
@@ -1752,6 +1760,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Interruttori rapidi",
         ],
     ),
+    (
+        "Quick view",
+        ["Schnellansicht", "Vista rápida", "Vista rapida"],
+    ),
     ("RAM", ["Arbeitsspeicher", "Memoria RAM", "Memoria RAM"]),
     ("Rain", ["Regen", "Lluvia", "Pioggia"]),
     ("Rank {}", ["Rang {}", "Ranking {}", "Posizione {}"]),
@@ -1788,6 +1800,22 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("Remove", ["Entfernen", "Quitar", "Rimuovi"]),
+    (
+        "Remove from quick view",
+        [
+            "Aus der Schnellansicht entfernen",
+            "Quitar de la vista rápida",
+            "Rimuovi dalla vista rapida",
+        ],
+    ),
+    (
+        "Remove from the drop",
+        [
+            "Aus dem Tropfen entfernen",
+            "Quitar de la gota",
+            "Rimuovi dalla goccia",
+        ],
+    ),
     (
         "Removing files",
         [
@@ -2086,14 +2114,6 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
-        "The first three show while it is closed.",
-        [
-            "Die ersten drei bleiben immer sichtbar.",
-            "Los tres primeros se ven cuando está cerrada.",
-            "I primi tre restano visibili quando è chiusa.",
-        ],
-    ),
-    (
         "The install did not finish",
         [
             "Die Installation wurde nicht abgeschlossen",
@@ -2233,6 +2253,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "Top bar",
         ["Obere Leiste", "Barra superior", "Barra superiore"],
+    ),
+    (
+        "Top bar drop",
+        [
+            "Tropfen der oberen Leiste",
+            "Gota de la barra superior",
+            "Goccia della barra in alto",
+        ],
     ),
     (
         "Top play #{}",
@@ -2774,6 +2802,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "{} in 30 days",
         ["{} in 30 Tagen", "{} en 30 días", "{} in 30 giorni"],
+    ),
+    (
+        "{} in the drop",
+        ["{} im Tropfen", "{} en la gota", "{} nella goccia"],
     ),
     (
         "{} in {}",

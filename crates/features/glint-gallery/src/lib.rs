@@ -21,8 +21,8 @@ use gpui::{
 
 use glint_apps as apps;
 use glint_host::{Ctx, Dragged, Settings};
-use glint_i18n::t;
-use glint_settings::PinnedApp;
+use glint_i18n::{pick, t};
+use glint_settings::{DropWidget, PinnedApp};
 use glint_ui::{self as ui, Btn, Changed, Field, Theme};
 use glint_widgets::catalog::WIDGETS;
 use glint_widgets::{Category, Instance, Widget};
@@ -37,6 +37,8 @@ enum Page {
     AppsDock,
     All,
     Category(Category),
+    /// The widgets of the top bar's drop.
+    Drop,
 }
 
 pub struct Gallery {
@@ -73,9 +75,23 @@ impl Gallery {
         }
     }
 
+    /// Opened from the top bar: on its drop's widgets.
+    pub fn on_drop(ctx: Ctx, cx: &mut Context<Self>) -> Self {
+        let mut gallery = Self::new(ctx, cx);
+        gallery.page = Page::Drop;
+        gallery
+    }
+
     fn query(&self, cx: &gpui::App) -> String {
         self.field.read(cx).text().trim().to_lowercase()
     }
+}
+
+/// The drop's widgets the search keeps.
+fn drop_widgets(query: &str) -> impl Iterator<Item = DropWidget> {
+    DropWidget::ALL
+        .into_iter()
+        .filter(move |w| matches(query, glint_menubar::widget_name(*w)))
 }
 
 /// Every word of the query is in the text.
@@ -128,16 +144,19 @@ impl Render for Gallery {
             Page::AppsDock => g.apps_dock.into(),
             Page::All => g.all.into(),
             Page::Category(c) => c.name().into(),
+            Page::Drop => pick("Top bar drop", "Goutte de la barre").into(),
         };
         let count = match self.page {
             Page::AppsDock => apps::installed_apps()
                 .iter()
                 .filter(|a| matches(&query, &a.name))
                 .count(),
+            Page::Drop => drop_widgets(&query).count(),
             page => WIDGETS.iter().filter(|w| shown(w, page, &query)).count(),
         };
         let content = match self.page {
             Page::AppsDock => self.apps_dock(&query, &th, cx),
+            Page::Drop => self.drop_cards(&query, &th, cx),
             page => self.widgets(page, &query, &th, window, cx),
         };
         let in_bar = self
@@ -171,6 +190,20 @@ impl Render for Gallery {
                     .into_any_element(),
             );
         }
+        let selected = self.page == Page::Drop;
+        let ink = if selected { gpui::white() } else { th.fg };
+        nav.push(
+            ui::nav_item(
+                "gallery-drop",
+                ui::glyph("settings-topbar", 20.0, ink).into_any_element(),
+                pick("Top bar drop", "Goutte de la barre"),
+                selected,
+                metrics,
+                &th,
+            )
+            .on_click(cx.listener(|p, _, _, cx| p.go(Page::Drop, cx)))
+            .into_any_element(),
+        );
         for (i, c) in Category::ALL.into_iter().enumerate() {
             let page = Page::Category(c);
             nav.push(
@@ -241,7 +274,21 @@ impl Render for Gallery {
                                             .font_weight(FontWeight::SEMIBOLD),
                                     ),
                             )
-                            .when(self.page != Page::AppsDock, |d| {
+                            .when(self.page == Page::Drop, |d| {
+                                let n = self.ctx.settings.read(cx).v.drop_widgets.len();
+                                d.child(
+                                    ui::text(
+                                        glint_i18n::fmt(
+                                            pick("{} in the drop", "{} dans la goutte"),
+                                            &[&n],
+                                        ),
+                                        13.0,
+                                        th.dim,
+                                    )
+                                    .font_weight(FontWeight::MEDIUM),
+                                )
+                            })
+                            .when(!matches!(self.page, Page::AppsDock | Page::Drop), |d| {
                                 d.child(
                                     ui::text(glint_i18n::fmt(g.in_bar, &[&in_bar]), 13.0, th.dim)
                                         .font_weight(FontWeight::MEDIUM),
@@ -393,6 +440,58 @@ impl Gallery {
                 cx.new(|_| Ghost(w.name.get().into()))
             })
             .into_any_element()
+    }
+
+    /// The drop's widgets: each as it would show there; a click puts it on
+    /// the drop or takes it off.
+    fn drop_cards(&self, query: &str, th: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let v = self.ctx.settings.read(cx).v.clone();
+        let cards: Vec<_> = drop_widgets(query)
+            .map(|w| {
+                let on = v.drop_widgets.contains(&w);
+                let name = glint_menubar::widget_name(w);
+                div()
+                    .id(("drop-widget", w as usize))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(9.0))
+                    .role(gpui::Role::Button)
+                    .aria_label(SharedString::from(name))
+                    .child(
+                        div()
+                            .relative()
+                            .hover(|s| s.opacity(0.9))
+                            .child(glint_menubar::preview(w, &v))
+                            .when(on, |d| d.child(check(th))),
+                    )
+                    .child(ui::text(name, 13.0, th.dim).font_weight(FontWeight::MEDIUM))
+                    .on_click(cx.listener(move |g, _, _, cx| {
+                        g.ctx.settings.update(cx, |s, cx| {
+                            s.set(cx, |d| match d.drop_widgets.iter().position(|x| *x == w) {
+                                Some(i) => {
+                                    d.drop_widgets.remove(i);
+                                }
+                                None => d.drop_widgets.push(w),
+                            });
+                        });
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        if cards.is_empty() {
+            return vec![ui::hint(t().x.no_result, th).into_any_element()];
+        }
+        vec![
+            div()
+                .flex()
+                .flex_wrap()
+                .items_end()
+                .gap(px(22.0))
+                .children(cards)
+                .into_any_element(),
+        ]
     }
 
     /// Adds a widget to the bar; its card says so for a moment.
