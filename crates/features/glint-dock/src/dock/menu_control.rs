@@ -214,6 +214,21 @@ impl Dock {
         self.open_menu() == Some(MenuKind::WhatsNew) && glint_update::pending_whats_new().is_some()
     }
 
+    /// Keeps the open menus over the bar (under it, at the top) as its height
+    /// or its distance from the edge changes from `before`'s.
+    pub(super) fn move_menus(&mut self, before: Metrics) {
+        let by = (self.m.margin + self.m.height) - (before.margin + before.height);
+        for m in self.menus.iter_mut().filter(|m| !m.closing()) {
+            let y = if self.top {
+                m.shape.y + by
+            } else {
+                (m.shape.y - by).max(crate::menus::POPOVER_EDGE)
+            };
+            m.grow.origin.1 += y - m.shape.y;
+            m.shape.y = y;
+        }
+    }
+
     pub fn close_menus(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
         if self.holds_menu() || self.menus.iter().all(Menu::closing) {

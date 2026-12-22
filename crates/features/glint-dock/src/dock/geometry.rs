@@ -208,8 +208,9 @@ impl Dock {
     }
 
     /// Both windows take clicks (and show) only on the pill and the menus,
-    /// with room for shadows. The pill's part reaches down to the window's
-    /// bottom: it slides through there.
+    /// with room for shadows. While the pill slides, its part reaches to the
+    /// screen's edge, which it goes through; at rest, what is between them
+    /// stays the windows' underneath.
     pub(super) fn update_region(&mut self, window: &Window, now: Instant) {
         let k = window.scale_factor();
         let px = |v: f32| (v * k).round() as i32;
@@ -239,10 +240,13 @@ impl Dock {
             } else {
                 m
             };
+            let resting = self.slide.target() == 0.0 && self.slide.done(now);
             let (top, bottom) = if self.top {
-                (0.0, p.y + p.h + lift + m_menu)
+                let top = if resting { p.y - m } else { 0.0 };
+                (top, p.y + p.h + lift + m_menu)
             } else {
-                (p.y - lift - m_menu, h)
+                let bottom = if resting { p.y + p.h + m } else { h };
+                (p.y - lift - m_menu, bottom)
             };
             parts.push((
                 RECT {

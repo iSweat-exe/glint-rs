@@ -54,9 +54,14 @@ impl Dock {
         let m = extras::metrics(&s);
         let top = s.position == Position::Top;
         if m != self.m || top != self.top {
-            self.m = m;
-            // Their places were those of the bar before.
-            self.close_menus(cx);
+            let before = std::mem::replace(&mut self.m, m);
+            // Their places were those of the bar before. The settings stay
+            // open, and move with it: its size is being set in them.
+            if top == self.top && self.open_menu() == Some(MenuKind::Settings) {
+                self.move_menus(before);
+            } else {
+                self.close_menus(cx);
+            }
             if top != self.top {
                 self.top = top;
                 // From the other edge.

@@ -161,6 +161,10 @@ impl Spacing {
     pub const ALL: [Spacing; 3] = [Spacing::Compact, Spacing::Normal, Spacing::Large];
 }
 
+/// The dock's usual distance from the screen's edge, and the farthest.
+pub const EDGE_GAP: u32 = 8;
+pub const EDGE_GAP_MAX: u32 = 100;
+
 /// The margin between the dock's content and its edge (Settings › Dock).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -509,6 +513,9 @@ pub struct DockSettings {
     pub magnification: Magnification,
     pub spacing: Spacing,
     pub padding: DockPadding,
+    /// Between the dock and the screen's edge, px, up to `EDGE_GAP_MAX`. A
+    /// bar of the full width stays against it.
+    pub edge_gap: u32,
     pub timing: DockTiming,
     pub genie: Genie,
     pub genie_method: GenieMethod,
@@ -581,6 +588,7 @@ impl Default for DockSettings {
             magnification: Magnification::default(),
             spacing: Spacing::Normal,
             padding: DockPadding::Normal,
+            edge_gap: EDGE_GAP,
             timing: DockTiming::default(),
             genie: Genie::Off,
             genie_method: GenieMethod::default(),

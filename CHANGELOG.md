@@ -25,6 +25,8 @@ One section per version, the newest first. Glint shows it after an update.
   longer shifted to the left of their frame.
 - New setting for the dock's padding, the margin around its content: small,
   normal (as before) or spacious (Settings > Dock).
+- A slider sets the dock's height above the screen's edge, up to 100 px
+  (Settings > Dock). The settings stay open while the dock's size changes.
 - Fixed: with the Windows taskbar hidden, maximized windows of Chrome and of
   apps built like it (Electron) left a thin line of wallpaper at the bottom of
   the screen. Maximize an already maximized window again to see it go.

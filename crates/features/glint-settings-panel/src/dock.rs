@@ -10,11 +10,13 @@ use gpui::{
 };
 
 use glint_i18n::{pick, t};
-use glint_settings::{BarSize, DockPadding, DockSettings, Position, Preset, Spacing};
+use glint_settings::{
+    BarSize, DockPadding, DockSettings, EDGE_GAP, EDGE_GAP_MAX, Position, Preset, Spacing,
+};
 use glint_ui::{self as ui, Btn, Theme};
 
 use super::{SettingsPanel, on};
-use crate::previews::preset_preview;
+use crate::previews::{preset_preview, range};
 
 impl SettingsPanel {
     pub(super) fn dock(
@@ -175,6 +177,27 @@ impl SettingsPanel {
                             DockPadding::ALL.iter().position(|v| *v == s.padding),
                             th,
                             on(st, move |d, i: usize| d.padding = DockPadding::ALL[i]),
+                        ),
+                    )
+                    .into_any_element(),
+                    ui::slider_row(
+                        pick("Height", "Hauteur"),
+                        format!("{} px", s.edge_gap.min(EDGE_GAP_MAX)),
+                        Some(
+                            pick(
+                                "From the screen's edge; not at full width.",
+                                "Depuis le bord de l'écran ; pas en pleine largeur.",
+                            )
+                            .into(),
+                        ),
+                        th,
+                        ui::slider(
+                            "edge-gap",
+                            s.edge_gap.min(EDGE_GAP_MAX) as f32,
+                            range(0.0, EDGE_GAP_MAX as f32, 2.0, EDGE_GAP as f32),
+                            s.bar_size != BarSize::Full,
+                            th,
+                            on(st, |d, v: f32| d.edge_gap = v.round() as u32),
                         ),
                     )
                     .into_any_element(),
