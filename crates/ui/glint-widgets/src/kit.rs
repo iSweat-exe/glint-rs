@@ -16,7 +16,7 @@ use gpui::{
     size,
 };
 
-use crate::face::Face;
+use crate::face::{Face, claim_press};
 use crate::faces::surface;
 use crate::metrics::ITEM_R;
 
@@ -317,6 +317,7 @@ pub fn press(
         return el;
     }
     el.active(|s| s.opacity(0.7))
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, _| claim_press())
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             run(window, cx);

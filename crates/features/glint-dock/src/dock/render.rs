@@ -33,6 +33,10 @@ impl Render for Dock {
         self.step_scroll(at, window, cx);
         self.magnify(at, window, cx);
         let magnifying = self.magnifier.moving(at);
+        if let Some(sink) = &mut self.sink {
+            sink.step(at);
+        }
+        self.sink = self.sink.filter(|s| !s.over(at));
         let animating = magnifying
             || !self.slide.done(at)
             || self.menus.iter().any(|m| !m.grow.done(at))
@@ -40,7 +44,8 @@ impl Render for Dock {
             || self.wiggles(cx)
             || self.bouncing()
             || !self.landings.is_empty()
-            || !self.arrivals.is_empty();
+            || !self.arrivals.is_empty()
+            || self.sink.is_some_and(|s| s.moving(at));
         // Away, nothing shows: nothing to draw at the screen's rate.
         if animating && !self.hidden {
             glint_ui::frames::next_frame(window);

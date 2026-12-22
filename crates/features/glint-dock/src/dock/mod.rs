@@ -33,6 +33,7 @@ mod menu_control;
 mod render;
 mod reorder;
 mod scroll;
+mod sink;
 mod visibility;
 mod wiggle;
 
@@ -253,6 +254,8 @@ pub struct Dock {
     /// An item to bring in view.
     reveal: Option<Item>,
     pan: Option<Pan>,
+    /// The widget being pressed, or coming back up.
+    sink: Option<sink::Sink>,
     /// When the widgets are to be drawn again.
     again: Option<Instant>,
     /// The widget whose settings are open (its slot's id).
@@ -413,6 +416,7 @@ impl Dock {
             view: None,
             reveal: None,
             pan: None,
+            sink: None,
             again: None,
             widget: String::new(),
             dropped: now,

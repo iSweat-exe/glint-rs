@@ -332,8 +332,18 @@ impl Dock {
             Slot::Widget(w) => {
                 let ctx = self.ctx(cx);
                 let live = !self.editing;
-                let face =
-                    glint_ui::zoom(self.m.k, || widget(w, (live, false), th, &ctx, window, cx));
+                // Pressed, it is drawn a little smaller, in the middle of its room.
+                let pressed = self.sink.map_or(1.0, |s| s.scale(w.key, at));
+                let face = glint_ui::zoom(self.m.k * pressed, || {
+                    widget(w, (live, false), th, &ctx, window, cx)
+                });
+                let face = div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(face)
+                    .into_any_element();
                 let gear = editing && !w.widget.fields.is_empty();
                 let this = cx.entity().downgrade();
                 self.item(
@@ -344,6 +354,20 @@ impl Dock {
                     th,
                     cx,
                 )
+                .when(live, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |dock, _, _, cx| dock.press_widget(w, cx)),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|dock, _, _, cx| dock.release_widget(cx)),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|dock, _, _, cx| dock.release_widget(cx)),
+                    )
+                })
                 .when(editing, |d| {
                     d.child(self.remove_badge(index, REMOVE_AT, th, cx))
                 })

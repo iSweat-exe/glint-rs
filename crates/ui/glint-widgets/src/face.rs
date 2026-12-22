@@ -16,8 +16,21 @@ use gpui::{App, Canvas, Div, FontWeight, Hsla, Styled, Window, relative};
 use crate::model::{self, Instance, Size, T};
 
 thread_local! {
+    /// A button of a widget took the last press.
+    static CLAIMED: Cell<bool> = const { Cell::new(false) };
     /// When a widget drawn since the last `next_redraw` is to be drawn again.
     static AGAIN: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// A widget's own button took the press: its click is not the widget's.
+pub(crate) fn claim_press() {
+    CLAIMED.set(true);
+}
+
+/// Whether a widget's own button took the press the widget now hears of
+/// (GPUI tells a child before its parent).
+pub fn take_claimed_press() -> bool {
+    CLAIMED.take()
 }
 
 /// The widget being drawn shows something else in this long.

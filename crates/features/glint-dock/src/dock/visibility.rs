@@ -93,6 +93,9 @@ impl Dock {
         if self.edge_waits(window, cx) {
             cx.notify();
         }
+        if !win::mouse_button_down() {
+            self.release_widget(cx);
+        }
         // A press the bar never heard the end of.
         if self.pan.is_some() && !win::mouse_button_down() {
             self.pan = None;

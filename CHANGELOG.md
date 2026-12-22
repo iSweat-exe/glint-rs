@@ -11,6 +11,7 @@ One section per version, the newest first. Glint shows it after an update.
 - The launcher has a new shape: its corners follow those of its rows, with the
   same margin on all sides, and it is only as tall as its results. The last
   result no longer touches the bottom edge.
+- A widget that opens a panel now sinks a little while you press it.
 
 ## 0.4.0
 

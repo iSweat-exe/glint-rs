@@ -10,6 +10,7 @@ use crate::folder::{self, FolderView};
 use crate::preview::{self, Previews};
 use crate::widget_settings::{self, WidgetSettings};
 
+use super::sink::Sink;
 use super::*;
 
 impl Dock {
@@ -368,20 +369,45 @@ impl Dock {
                 }
             }
             Item::Widget(w) => {
-                let shown = match w.widget.id {
-                    // A stack opens the panel of the page it shows.
-                    "smart-stack" => {
-                        glint_widgets::stack_page(&w, &self.settings.read(cx).v).unwrap_or(w.widget)
-                    }
-                    _ => w.widget,
-                };
-                let anchor = self.anchor(item);
-                if shown.id == "tray" {
-                    self.toggle_menu(MenuKind::Tray, anchor, window, cx);
-                } else if let Some(panel) = shown.panel {
-                    self.toggle_menu(MenuKind::Panel(panel), anchor, window, cx);
+                if let Some(kind) = self.opened_by(w, cx) {
+                    let anchor = self.anchor(item);
+                    self.toggle_menu(kind, anchor, window, cx);
                 }
             }
+        }
+    }
+
+    /// What a click on a widget opens, if anything.
+    fn opened_by(&self, w: Instance, cx: &App) -> Option<MenuKind> {
+        let shown = match w.widget.id {
+            // A stack opens the panel of the page it shows.
+            "smart-stack" => {
+                glint_widgets::stack_page(&w, &self.settings.read(cx).v).unwrap_or(w.widget)
+            }
+            _ => w.widget,
+        };
+        if shown.id == "tray" {
+            Some(MenuKind::Tray)
+        } else {
+            shown.panel.map(MenuKind::Panel)
+        }
+    }
+
+    /// The button went down on a widget: it sinks if the click opens
+    /// something, and no button of the widget's own took the press.
+    pub(super) fn press_widget(&mut self, w: Instance, cx: &mut Context<Self>) {
+        let taken = glint_widgets::take_claimed_press();
+        if !taken && self.animations && self.opened_by(w, cx).is_some() {
+            self.sink = Some(Sink::press(w.key, Instant::now()));
+            cx.notify();
+        }
+    }
+
+    /// The press is over: the widget comes back up.
+    pub(super) fn release_widget(&mut self, cx: &mut Context<Self>) {
+        if let Some(sink) = self.sink.as_mut().filter(|s| s.held()) {
+            sink.release();
+            cx.notify();
         }
     }
 
