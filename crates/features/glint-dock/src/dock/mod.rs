@@ -22,6 +22,7 @@
 
 mod appearance;
 mod arrival;
+mod extras;
 mod geometry;
 mod items;
 mod keyboard;
@@ -40,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use glint_apps::AppWindow;
 use glint_desktop::shell::{self, Edge};
-use glint_geometry::motion::{RISE, RISE_TIME, SINK, SINK_TIME, Shape, Slide};
+use glint_geometry::motion::{RISE, SINK, Shape, Slide};
 use glint_geometry::scroll::Scroll;
 use glint_glass as glass;
 use glint_glass::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};
@@ -77,8 +78,6 @@ const PILL_SHADOW: glass::Shadow = glass::Shadow {
 };
 /// Least room kept around a shape in the window region.
 const REGION_MARGIN: f32 = 4.0;
-/// How long a dock called by the cursor stays after it left.
-const LINGER: Duration = Duration::from_millis(450);
 /// Covered, or not, for this long before anything moves.
 const SETTLE: Duration = Duration::from_millis(80);
 /// The cursor may go this far from the dock (screen px).
@@ -97,6 +96,7 @@ const POLL: Duration = Duration::from_millis(50);
 /// Opens the dock on the primary screen.
 pub fn open(cx: &mut App) -> anyhow::Result<()> {
     cx.on_app_quit(|_| {
+        glint_genie::shutdown();
         shell::restore();
         glint_system::screen_time::save();
         async {}
@@ -151,6 +151,9 @@ pub struct Dock {
     /// Apps that just came into the bar, since when, and the room (px) their
     /// arrival has not opened yet.
     arrivals: std::collections::HashMap<String, Instant>,
+    /// Windows the genie brings to an icon or takes from it, by exe: when,
+    /// and whether out.
+    landings: std::collections::HashMap<String, (Instant, bool)>,
     deficit: f32,
     /// The edit mode: items framed, with remove and keep badges, and "+".
     pub editing: bool,
@@ -201,8 +204,6 @@ pub struct Dock {
     /// The window in front covers the dock, since when.
     covered: bool,
     covered_since: Instant,
-    /// Called by the cursor over a window.
-    peeking: bool,
     /// The dock's strip of the screen is its own.
     reserved: bool,
     /// The screen the dock moved to (0: where it started), the one it is
@@ -240,6 +241,10 @@ pub struct Dock {
     /// The settings last applied (to apply only what changed).
     applied: Option<DockSettings>,
     _poll: Task<()>,
+    /// The bar at the top of the screen, when it is on.
+    menu_bar: Option<glint_menubar::MenuBar>,
+    /// The mascot out, which one and how big.
+    mascot: Option<((String, f32), glint_mascot::Mascot)>,
 }
 
 impl Dock {
@@ -305,7 +310,7 @@ impl Dock {
         let v = settings.read(cx).v.clone();
         let layout = layout::slots(&v);
         let apps = bar::bar_apps(v.pins.as_deref().unwrap_or_default());
-        let m = Metrics::new(v.bar_size == BarSize::Small, v.bar_size == BarSize::Full);
+        let m = extras::metrics(&v);
         let top = v.position == Position::Top;
         let now = Instant::now();
         // A contrast theme, no transparency, no animation: before the first frame.
@@ -325,6 +330,7 @@ impl Dock {
             layout,
             apps,
             arrivals: Default::default(),
+            landings: Default::default(),
             deficit: 0.0,
             apps_checked: Instant::now(),
             icons: 0,
@@ -350,7 +356,6 @@ impl Dock {
             hover_since: None,
             covered: false,
             covered_since: now,
-            peeking: false,
             reserved: false,
             home: 0,
             moving: None,
@@ -384,6 +389,8 @@ impl Dock {
             settings,
             applied: None,
             _poll: poll,
+            menu_bar: None,
+            mascot: None,
         };
         // Rises into place.
         dock.slide = Slide::still(dock.away());

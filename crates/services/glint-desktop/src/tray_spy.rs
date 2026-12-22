@@ -172,6 +172,9 @@ pub fn start() {
 }
 
 fn raise(hwnd: HWND) {
+    let Some(_in_front) = glint_platform::taskbar::may_go_first() else {
+        return;
+    };
     unsafe {
         let _ = SetWindowPos(
             hwnd,
@@ -251,6 +254,24 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
+/// An app bar message (`dwData` 0) is the `APPBARDATA`, 40 bytes on every
+/// Windows of today, then which `ABM_` it is.
+unsafe fn asks_for_auto_hide_bar(cd: &CopyData) -> bool {
+    const AT: usize = 40;
+    const ABM_GETAUTOHIDEBAR: u32 = 7;
+    const ABM_GETAUTOHIDEBAREX: u32 = 11;
+    if (cd.len as usize) < AT + 4 {
+        return false;
+    }
+    let message = unsafe {
+        (cd.data as *const u8)
+            .add(AT)
+            .cast::<u32>()
+            .read_unaligned()
+    };
+    message == ABM_GETAUTOHIDEBAR || message == ABM_GETAUTOHIDEBAREX
+}
+
 unsafe fn on_copy_data(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         let Some(cd) = (lparam.0 as *const CopyData).as_ref() else {
@@ -258,6 +279,11 @@ unsafe fn on_copy_data(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         };
         if !cd.data.is_null() {
             match cd.kind {
+                // An app asks whether an auto-hidden bar borders its screen,
+                // to leave it two free pixels. Glint's is not to come out.
+                0 if glint_platform::taskbar::is_hidden() && asks_for_auto_hide_bar(cd) => {
+                    return LRESULT(0);
+                }
                 1 => {
                     // Older apps send a shorter NOTIFYICONDATA: copy what is there.
                     let mut m: TrayMessage = std::mem::zeroed();

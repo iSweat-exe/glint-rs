@@ -30,12 +30,15 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | --- | --- |
 | **foundation** | |
 | `glint-core` | the product's identity, its folders on disk, live data (`feed`) |
+| `glint-claude` | Claude Code's hooks and status line: install, run, read; the `/usage` text |
 | `glint-geometry` | Apple's continuous corners, motion curves (`Slide`, `Grow`, `Shape`) |
 | `glint-i18n` | languages and texts; a missing text does not compile |
 | `glint-settings` | the settings and layout model, its file, export and import |
 | **platform** | |
 | `glint-platform` | monitors, windows, regions, input, time, the vblank clock, HTTP, secrets, registry, processes, pictures, dialogs |
 | `glint-glass` | the Clear Glass: capture, renderer, shaders, the glass window |
+| `glint-genie` | the genie animation of minimized windows |
+| `glint-genie-hook` | the DLL of the genie's "DLL" method |
 | **services** | |
 | `glint-apps` | pinned, running and installed apps, icons, launching, previews, attention |
 | `glint-clipboard` | clipboard history, encrypted pins |
@@ -56,6 +59,8 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | `glint-launcher` | the launcher |
 | `glint-settings-panel` | Settings, one file per page |
 | `glint-dock` | the dock's window, bar, menus and motion |
+| `glint-menubar` | the bar at the top of the screen |
+| `glint-mascot` (ui) | the mascot on the dock ([MASCOTS.md](MASCOTS.md)) |
 
 ## Rules
 

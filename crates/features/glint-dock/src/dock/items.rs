@@ -245,6 +245,8 @@ impl Dock {
             .filter(|_| self.animations)
             .map_or(0.0, |since| bar::bounce(since, at))
             * if self.top { -1.0 } else { 1.0 };
+        // Pushed into the bar by a window landing in it, up by one leaving.
+        let rise = rise - self.swallow(a, at) * if self.top { -1.0 } else { 1.0 };
         let icon = glint_ui::zoom(self.m.k, || {
             bar::app(
                 a,

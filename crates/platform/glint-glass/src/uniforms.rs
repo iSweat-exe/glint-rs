@@ -19,6 +19,7 @@ pub(crate) type Uniforms = [f32; FIELDS + PROFILE];
 /// texture (`tex` px) starts at `tex_origin` in it.
 pub(crate) fn uniforms(
     s: &Shape,
+    shoulder: f32,
     shadow: &Shadow,
     scene: &Scene,
     look: &Look,
@@ -66,6 +67,7 @@ pub(crate) fn uniforms(
     u[19] = shadow.alpha;
     u[20] = shadow.blur * dpr;
     u[21] = shadow.y * dpr;
+    u[22] = shoulder * dpr;
     for (dst, src) in u[FIELDS..].iter_mut().zip(look.profile.iter()) {
         *dst = *src;
     }
@@ -110,6 +112,7 @@ mod tests {
         };
         let (u, clip) = uniforms(
             &s,
+            0.0,
             &Shadow::NONE,
             &scene,
             &look(),
@@ -150,6 +153,7 @@ mod tests {
         assert!(
             uniforms(
                 &off,
+                0.0,
                 &Shadow::NONE,
                 &scene,
                 &look(),
@@ -167,6 +171,7 @@ mod tests {
         assert!(
             uniforms(
                 &faded,
+                0.0,
                 &Shadow::NONE,
                 &scene,
                 &look(),

@@ -101,10 +101,133 @@ impl GlassFps {
     /// What `glass::set_fps` takes (0 = every refresh).
     pub fn cap(self) -> u32 {
         match self {
-            GlassFps::Auto | GlassFps::Fps60 => 60,
+            // The screen's own rate.
+            GlassFps::Auto | GlassFps::Display => 0,
             GlassFps::Fps10 => 10,
             GlassFps::Fps30 => 30,
-            GlassFps::Display => 0,
+            GlassFps::Fps60 => 60,
+        }
+    }
+}
+
+/// The room between the icons of the dock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Spacing {
+    Compact,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl Spacing {
+    pub const ALL: [Spacing; 3] = [Spacing::Compact, Spacing::Normal, Spacing::Large];
+}
+
+/// The look of the top bar's drop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BarTheme {
+    #[default]
+    Dark,
+    White,
+    Glass,
+    Transparent,
+}
+
+impl BarTheme {
+    pub const ALL: [Self; 4] = [Self::Dark, Self::White, Self::Glass, Self::Transparent];
+}
+
+/// How big the mascot is on the dock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MascotSize {
+    Small,
+    Medium,
+    #[default]
+    Large,
+    Huge,
+}
+
+impl MascotSize {
+    pub const ALL: [Self; 4] = [Self::Small, Self::Medium, Self::Large, Self::Huge];
+
+    /// The width of one of its art pixels, logical px.
+    pub fn pixel(self) -> f32 {
+        match self {
+            Self::Small => 2.0,
+            Self::Medium => 3.0,
+            Self::Large => 4.0,
+            Self::Huge => 5.0,
+        }
+    }
+}
+
+/// How the genie hears of a minimize.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GenieMethod {
+    /// A DLL loaded into other programs: no flash, but anti-cheat and
+    /// antivirus software may object.
+    #[default]
+    Dll,
+    /// Nothing outside Glint: a short flash may show.
+    Standard,
+}
+
+impl GenieMethod {
+    pub const ALL: [Self; 2] = [Self::Dll, Self::Standard];
+}
+
+/// The genie animation of minimized windows, and its speed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Genie {
+    #[default]
+    Off,
+    Fast,
+    Normal,
+    Slow,
+}
+
+impl Genie {
+    pub const ALL: [Genie; 4] = [Genie::Off, Genie::Fast, Genie::Normal, Genie::Slow];
+
+    /// How long the animation lasts; none when off.
+    pub fn duration_ms(self) -> Option<u64> {
+        match self {
+            Genie::Off => None,
+            Genie::Fast => Some(280),
+            Genie::Normal => Some(450),
+            Genie::Slow => Some(800),
+        }
+    }
+}
+
+/// How fast the dock comes and goes, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DockTiming {
+    /// Coming into view.
+    pub rise_ms: u32,
+    /// Going away.
+    pub sink_ms: u32,
+    /// Waited after the cursor left, before going away.
+    pub hide_delay_ms: u32,
+}
+
+impl DockTiming {
+    pub const MAX_SLIDE_MS: u32 = 800;
+    pub const MAX_DELAY_MS: u32 = 2000;
+}
+
+impl Default for DockTiming {
+    fn default() -> Self {
+        Self {
+            rise_ms: 280,
+            sink_ms: 170,
+            hide_delay_ms: 450,
         }
     }
 }
@@ -332,6 +455,16 @@ pub struct DockSettings {
     pub bar_size: BarSize,
     pub position: Position,
     pub magnification: Magnification,
+    pub spacing: Spacing,
+    pub timing: DockTiming,
+    pub genie: Genie,
+    pub genie_method: GenieMethod,
+    /// The bar at the top of the screen, as macOS has one.
+    pub menu_bar: bool,
+    pub menu_bar_theme: BarTheme,
+    /// The mascot on the dock, by folder name; empty: none.
+    pub mascot: String,
+    pub mascot_size: MascotSize,
     pub wiggle: bool,
     pub language: Language,
     pub hide_native_taskbar: bool,
@@ -340,6 +473,10 @@ pub struct DockSettings {
     pub claude_live: bool,
     /// The consent version accepted (CLAUDE_CONSENT_VERSION = 1), 0 = none.
     pub claude_consent: u32,
+    /// Asks the installed `claude` for `/usage` (unofficial reading).
+    pub claude_usage_command: bool,
+    /// Reads the usage in Claude Desktop's cache (no sign-in, no request).
+    pub claude_desktop_cache: bool,
     pub weather_place: Option<Place>,
     pub media_sources: Vec<String>,
     /// The clock panel's cities (IANA zones).
@@ -374,6 +511,14 @@ impl Default for DockSettings {
             bar_size: BarSize::Normal,
             position: Position::Bottom,
             magnification: Magnification::default(),
+            spacing: Spacing::Normal,
+            timing: DockTiming::default(),
+            genie: Genie::Off,
+            genie_method: GenieMethod::default(),
+            menu_bar: false,
+            menu_bar_theme: BarTheme::default(),
+            mascot: String::new(),
+            mascot_size: MascotSize::default(),
             wiggle: true,
             language: Language::System,
             hide_native_taskbar: true,
@@ -381,6 +526,8 @@ impl Default for DockSettings {
             follow_screen: true,
             claude_live: false,
             claude_consent: 0,
+            claude_usage_command: false,
+            claude_desktop_cache: true,
             weather_place: None,
             media_sources: Vec::new(),
             world_clocks: ["America/New_York", "Europe/London", "Asia/Tokyo"]
@@ -640,6 +787,10 @@ impl DockSettings {
         within(&mut self.glass.fringe, 0.0, 0.2, d.fringe);
         within(&mut self.glass.rim, 0.0, 1.0, d.rim);
         within(&mut self.magnification.size, 1.2, 2.0, 1.6);
+        let t = &mut self.timing;
+        t.rise_ms = t.rise_ms.min(DockTiming::MAX_SLIDE_MS);
+        t.sink_ms = t.sink_ms.min(DockTiming::MAX_SLIDE_MS);
+        t.hide_delay_ms = t.hide_delay_ms.min(DockTiming::MAX_DELAY_MS);
         if !self.claude_consented() {
             self.claude_live = false;
         }
@@ -752,5 +903,21 @@ mod tests {
         s.add_folder("F");
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<DockSettings>(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn timings_are_kept_within_bounds() {
+        let mut s = DockSettings {
+            timing: DockTiming {
+                rise_ms: 100_000,
+                sink_ms: 0,
+                hide_delay_ms: 100_000,
+            },
+            ..DockSettings::default()
+        };
+        s.sanitize();
+        assert_eq!(s.timing.rise_ms, DockTiming::MAX_SLIDE_MS);
+        assert_eq!(s.timing.sink_ms, 0);
+        assert_eq!(s.timing.hide_delay_ms, DockTiming::MAX_DELAY_MS);
     }
 }

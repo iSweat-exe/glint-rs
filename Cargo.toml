@@ -5,10 +5,11 @@
 [workspace]
 resolver = "3"
 members = ["apps/*", "crates/*/*", "tools/*"]
-default-members = ["apps/glint"]
+# The DLL is loaded at run time: nothing depends on it, so it is named here.
+default-members = ["apps/glint", "crates/platform/glint-genie-hook"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100.1"
 authors = ["Glint"]
@@ -16,22 +17,28 @@ license-file = "LICENSE"
 publish = false
 
 [workspace.dependencies]
+flate2 = "1"
+brotli-decompressor = "5"
 # Glint
 glint-apps = { path = "crates/services/glint-apps" }
 glint-assets = { path = "crates/ui/glint-assets" }
+glint-claude = { path = "crates/foundation/glint-claude" }
 glint-clipboard = { path = "crates/services/glint-clipboard" }
 glint-controls = { path = "crates/services/glint-controls" }
 glint-core = { path = "crates/foundation/glint-core" }
 glint-desktop = { path = "crates/services/glint-desktop" }
 glint-dock = { path = "crates/features/glint-dock" }
 glint-gallery = { path = "crates/features/glint-gallery" }
+glint-genie = { path = "crates/platform/glint-genie" }
 glint-geometry = { path = "crates/foundation/glint-geometry" }
 glint-glass = { path = "crates/platform/glint-glass" }
 glint-home = { path = "crates/services/glint-home" }
 glint-host = { path = "crates/ui/glint-host" }
 glint-i18n = { path = "crates/foundation/glint-i18n" }
 glint-launcher = { path = "crates/features/glint-launcher" }
+glint-mascot = { path = "crates/ui/glint-mascot" }
 glint-media = { path = "crates/services/glint-media" }
+glint-menubar = { path = "crates/features/glint-menubar" }
 glint-online = { path = "crates/services/glint-online" }
 glint-panels = { path = "crates/features/glint-panels" }
 glint-platform = { path = "crates/platform/glint-platform" }
@@ -60,7 +67,8 @@ minisign-verify = "0.2"
 parking_lot = "0.12"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+ruzstd = "0.9"
+serde_json = { version = "1", features = ["preserve_order"] }
 unicode-segmentation = "1"
 sha2 = "0.10"
 # The installer's payload: a zip, deflated.

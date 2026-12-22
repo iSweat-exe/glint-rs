@@ -240,6 +240,9 @@ impl DesktopCapture {
             let session = pool.CreateCaptureSession(&item)?;
             let _ = session.SetIsBorderRequired(false);
             let _ = session.SetIsCursorCaptureEnabled(false);
+            // Else Windows 11 delivers 60 frames a second, whatever the screen.
+            let _ =
+                session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: 10_000 });
             session.StartCapture()?;
 
             Ok(Self {

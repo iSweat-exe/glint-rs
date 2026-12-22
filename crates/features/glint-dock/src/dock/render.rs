@@ -11,13 +11,12 @@ pub(super) const APPS_GRIP: f32 = 18.0;
 
 impl Dock {
     /// Icons bounce (apps asking for attention).
-    fn bouncing(&self, at: Instant) -> bool {
+    fn bouncing(&self) -> bool {
         self.animations
             && self
                 .apps
                 .iter()
-                .filter_map(|a| glint_apps::wants_attention(&a.app))
-                .any(|since| at.saturating_duration_since(since) < Duration::from_millis(1400))
+                .any(|a| glint_apps::wants_attention(&a.app).is_some())
     }
 }
 
@@ -39,12 +38,14 @@ impl Render for Dock {
             || self.menus.iter().any(|m| !m.grow.done(at))
             || !self.shifts.done(at)
             || self.wiggles(cx)
-            || self.bouncing(at)
+            || self.bouncing()
+            || !self.landings.is_empty()
             || !self.arrivals.is_empty();
         if animating {
             window.request_animation_frame();
         }
         self.update_region(window, Instant::now());
+        self.publish_perch(window);
         let th = self.theme(cx);
         let pill = self.pill(window);
 
@@ -56,6 +57,7 @@ impl Render for Dock {
             live: magnifying || !self.arrivals.is_empty(),
             reach: self.magnify_zone(window).map(|(l, r, _)| (l, r)),
             shadow: PILL_SHADOW,
+            shoulder: 0.0,
         }];
         surfaces.extend(self.menus.iter().map(Menu::surface));
         // No glass with a contrast theme or without transparency effects:

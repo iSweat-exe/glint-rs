@@ -6,6 +6,7 @@
 //! plan's 5-hour and weekly limits.
 
 mod codex;
+mod desktop;
 mod logs;
 mod plan;
 
@@ -14,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use glint_claude::Activity;
 use glint_core::feed::Feed;
 use glint_platform::time::{days_from_civil, local_of, unix_ms};
 
@@ -56,6 +58,7 @@ impl Window {
 pub enum Source {
     Anthropic,
     ClaudeCode,
+    ClaudeDesktop,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +126,26 @@ static ACCOUNT: Feed<Account> = Feed::new("claude-account", Duration::from_secs(
     Ok(plan::account())
 });
 
+/// Without the hooks: a log written this recently means Claude Code is at work.
+const WORKING: Duration = Duration::from_secs(60);
+
+static ACTIVITY: Feed<Activity> = Feed::new("claude-activity", Duration::from_secs(1), || {
+    Ok(if glint_claude::installed() {
+        glint_claude::activity()
+    } else {
+        Activity {
+            working: logs::written(WORKING),
+            ..Activity::default()
+        }
+    })
+});
+
+/// What Claude Code is doing on this PC (read every second, while asked):
+/// from its hooks, or else only "at work", from its logs.
+pub fn claude_activity() -> Activity {
+    ACTIVITY.get().map_or_else(Activity::default, |a| *a)
+}
+
 pub fn usage() -> Option<Arc<Usage>> {
     FEED.get()
 }
@@ -144,6 +167,25 @@ pub fn set_live(consent: bool, live: bool) {
     }
 }
 
+/// Asks the installed `claude` for `/usage` every 5 minutes.
+pub fn set_usage_command(on: bool) {
+    if plan::set_command(on) {
+        FEED.refresh();
+    }
+}
+
+/// Reads the last usage Claude Desktop was given, from its cache.
+pub fn set_desktop_cache(on: bool) {
+    if plan::set_desktop(on) {
+        FEED.refresh();
+    }
+}
+
+/// The last `/usage` could not be read.
+pub fn usage_command_failed() -> bool {
+    plan::command_failed()
+}
+
 fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").map(PathBuf::from)
 }
@@ -152,6 +194,8 @@ fn read() -> Usage {
     let now = unix_ms();
     // The logs are let go of before the (optional) request.
     let logs = logs::claude_logs().map(|l| (cost(&l, now), logs::recent_entries(&l)));
+    // Claude Desktop without Claude Code: no logs, only the limits.
+    let logs = logs.or_else(|| plan::local_limits().map(|_| (no_cost(), Vec::new())));
     let claude = logs.map(|(cost, entries)| {
         let live = plan::live_limits(now);
         let mut c = summary(&entries, cost, now);
@@ -174,6 +218,17 @@ fn day_of(ms: i64) -> i64 {
     days_from_civil(y, m, d)
 }
 
+fn no_cost() -> Cost {
+    Cost {
+        today: 0.0,
+        week: 0.0,
+        month: 0.0,
+        all: 0.0,
+        days: [0.0; 30],
+        models: Vec::new(),
+    }
+}
+
 /// The hours by local calendar.
 fn cost(logs: &ClaudeLogs, now: i64) -> Cost {
     let today = day_of(now);
@@ -181,14 +236,7 @@ fn cost(logs: &ClaudeLogs, now: i64) -> Cost {
     let first = days_from_civil(y, m, 1);
     // 1970-01-01 was a Thursday.
     let monday = today - (today + 3).rem_euclid(7);
-    let mut c = Cost {
-        today: 0.0,
-        week: 0.0,
-        month: 0.0,
-        all: 0.0,
-        days: [0.0; 30],
-        models: Vec::new(),
-    };
+    let mut c = no_cost();
     for (hour, usd) in &logs.hours {
         let (day, usd) = (day_of(hour * HOUR), *usd as f32);
         c.all += usd;

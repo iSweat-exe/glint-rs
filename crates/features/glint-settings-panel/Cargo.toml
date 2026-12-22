@@ -19,9 +19,12 @@ doctest = false
 workspace = true
 
 [dependencies]
+glint-genie.workspace = true
+glint-claude.workspace = true
 glint-desktop.workspace = true
 glint-host.workspace = true
 glint-i18n.workspace = true
+glint-mascot.workspace = true
 glint-online.workspace = true
 glint-platform.workspace = true
 glint-settings.workspace = true

@@ -23,7 +23,8 @@ cbuffer U : register(b0) {
   float shadow_alpha;   // drop shadow outside the surface
   float shadow_blur;    // its blur, device px
   float shadow_y;       // its offset down, device px
-  float2 pad_;
+  float shoulder;       // > 0: a drop hanging from the top (see drop_sdf)
+  float pad_;
   float4 profile[32];   // 128 samples of the displacement across the bezel
 };
 
@@ -55,9 +56,28 @@ float corner_sdf(float2 uv) {
   return inside ? -best : best;
 }
 
+// A drop hanging from the screen's top edge: a body `shoulder` in from the
+// sides, its bottom corners round, joined to the edge by a quarter circle on
+// each side. It has no top: nothing is lit or bent along the screen's edge.
+float drop_sdf(float2 p, float2 c, float r) {
+  float2 size = c * 2.0;
+  float u = min(p.x, size.x - p.x); // from the nearer side
+  float below = p.y - size.y;
+  // The arc's circle, centred `shoulder` down the side; it meets the body's
+  // side with no seam.
+  if (p.y < shoulder) return max(shoulder - length(float2(u, p.y - shoulder)), below);
+  float2 q = float2(u - shoulder, -below); // insets from the side and the bottom
+  if (r > 0.0) {
+    float2 uv = q / r;
+    if (uv.x < CORNER_K && uv.y < CORNER_K) return corner_sdf(uv) * r;
+  }
+  return max(-q.x, -q.y);
+}
+
 // Signed distance to the surface (a rounded rectangle of half size c, its
 // corners continuous of radius r), from p (surface px).
 float sdf(float2 p, float2 c, float r) {
+  if (shoulder > 0.0) return drop_sdf(p, c, r);
   float2 q = abs(p - c);
   if (r > 0.0) {
     float2 uv = (c - q) / r;
@@ -125,8 +145,11 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
 
   float from_edge = max(-d, 0.0);
   float b = min(bezel, r);
+  // The highlight's width: full up to 1.5 px, faded out by 2.5 (2 px to the
+  // eye), so that it has no hard inner edge to step along a curve.
+  float rim = saturate(2.5 - from_edge / dpr);
   float2 n = float2(0, 0);
-  if (from_edge < max(b, dpr)) n = outward(p, c, r);
+  if (from_edge < max(b, 2.5 * dpr)) n = outward(p, c, r);
 
   float2 disp = float2(0, 0);
   if (b > 0.0 && from_edge < b) disp = -n * profile_at(from_edge / b) * disp_scale;
@@ -143,9 +166,8 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
 
   if (blur > 0.0) col = finish_frost(col, pos.xy);
 
-  float rim = 1.0 - pow(1.0 - min(from_edge / dpr, 1.0), 2.0);
   float facing = 0.0;
-  if (from_edge < dpr && rim > 0.0) facing = abs(dot(float2(n.x, -n.y), light)) * sqrt(rim);
+  if (rim > 0.0) facing = abs(dot(float2(n.x, -n.y), light)) * sqrt(rim);
   float spec = facing * facing;
   float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
   float3 saturated = saturate(lum + (col - lum) * spec_saturation);

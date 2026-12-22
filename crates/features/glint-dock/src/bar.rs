@@ -4,7 +4,7 @@
 
 //! What the bar shows besides widgets: the apps and folders, separators.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glint_apps::App;
 use glint_settings::{Pin, PinnedApp};
@@ -77,14 +77,33 @@ pub fn separator_width(k: f32) -> f32 {
     SEPARATOR * k
 }
 
-/// How far an icon bounces `since` it asked for attention (px up).
+/// One jump of an icon asking for attention.
+const JUMP: f32 = 0.72;
+/// How high it goes, px.
+pub const JUMP_HEIGHT: f32 = 20.0;
+
+/// How far up an icon is, `since` it asked for attention: it jumps as on
+/// macOS, one jump after the other under gravity, until the app is opened.
 pub fn bounce(since: Instant, at: Instant) -> f32 {
-    const TIME: f32 = 1.3;
     let t = at.saturating_duration_since(since).as_secs_f32();
-    if t >= TIME {
+    let u = (t / JUMP).fract();
+    4.0 * u * (1.0 - u) * JUMP_HEIGHT
+}
+
+/// How long an icon moves after a window landed in it.
+pub const SWALLOW: Duration = Duration::from_millis(450);
+
+/// How far an icon is pushed (px down) `at`, a window having landed in it at
+/// `landed`: it sinks, comes up past its place, and settles.
+pub fn swallow(landed: Instant, at: Instant) -> f32 {
+    let Some(t) = at.checked_duration_since(landed) else {
+        return 0.0;
+    };
+    let t = t.as_secs_f32() / SWALLOW.as_secs_f32();
+    if t >= 1.0 {
         return 0.0;
     }
-    (t / TIME * std::f32::consts::PI * 3.0).sin().abs() * 12.0 * (1.0 - t / TIME)
+    (t * std::f32::consts::PI * 3.0).sin() * 11.0 * (1.0 - t) * (1.0 - t)
 }
 
 /// An app's slot (AppIcon.module.css): the 46 px lens 4 px above the bottom of
@@ -199,10 +218,23 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn icons_bounce_then_rest() {
+    fn a_landing_pushes_the_icon_down_then_up_then_rests() {
         let now = Instant::now();
-        assert_eq!(bounce(now, now), 0.0);
-        assert!(bounce(now, now + Duration::from_millis(220)) > 5.0);
-        assert_eq!(bounce(now, now + Duration::from_secs(2)), 0.0);
+        let after = |ms| swallow(now, now + Duration::from_millis(ms));
+        assert_eq!(swallow(now + Duration::from_millis(10), now), 0.0);
+        assert!(after(75) > 4.0);
+        assert!(after(220) < -1.0);
+        assert_eq!(after(450), 0.0);
+    }
+
+    #[test]
+    fn an_icon_asking_for_attention_keeps_jumping() {
+        let now = Instant::now();
+        let after = |ms| bounce(now, now + Duration::from_millis(ms));
+        assert_eq!(after(0), 0.0);
+        assert!(after(360) > JUMP_HEIGHT - 0.1);
+        assert!(after(720) < 0.5);
+        // Still at it a minute later.
+        assert!(after(60_120) > 1.0);
     }
 }

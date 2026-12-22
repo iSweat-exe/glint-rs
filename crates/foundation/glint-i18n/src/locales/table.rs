@@ -43,6 +43,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     ("@yourchannel", ["@deinkanal", "@tucanal", "@iltuocanale"]),
     (
+        "A bar at the top of the screen, as macOS has one.",
+        [
+            "Eine Leiste am oberen Bildschirmrand wie bei macOS.",
+            "Una barra en la parte superior de la pantalla, como en macOS.",
+            "Una barra in cima allo schermo, come su macOS.",
+        ],
+    ),
+    (
         "A call's two buttons for every app at once: mute your microphone, and mute the sound.",
         [
             "Die zwei Tasten eines Anrufs für alle Apps zugleich: Mikrofon stumm und Ton stumm.",
@@ -538,7 +546,9 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Coffee maker",
         ["Kaffeemaschine", "Cafetera", "Macchina del caffè"],
     ),
+    ("Coming out", ["Einblenden", "Aparición", "Comparsa"]),
     ("Commands", ["Befehle", "Comandos", "Comandi"]),
+    ("Compact", ["Kompakt", "Compacto", "Compatto"]),
     (
         "Condition icon and temperature.",
         [
@@ -612,6 +622,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ["Eigener Host", "Host personalizado", "Host personalizzato"],
     ),
     ("Customize", ["Anpassen", "Personalizar", "Personalizza"]),
+    (
+        "DLL: the smoothest, loads a small library into other programs. Anti-cheat software and Windows antivirus may flag or block it. Standard: nothing is loaded elsewhere, but a short flash may show.",
+        [
+            "DLL: am flüssigsten, lädt eine kleine Bibliothek in andere Programme. Anti-Cheat-Software und der Windows-Virenschutz können sie melden oder blockieren. Standard: Nichts wird woanders geladen, ein kurzes Aufblitzen ist möglich.",
+            "DLL: la opción más fluida; carga una pequeña biblioteca en otros programas. Los anticheat y el antivirus de Windows pueden marcarla o bloquearla. Estándar: no se carga nada fuera, pero puede verse un breve destello.",
+            "DLL: il più fluido, carica una piccola libreria negli altri programmi. Gli anti-cheat e l’antivirus di Windows possono segnalarla o bloccarla. Standard: nulla viene caricato altrove, ma può apparire un breve lampo.",
+        ],
+    ),
     ("Dark", ["Dunkel", "Oscuro", "Scuro"]),
     (
         "Dark / Light Mode",
@@ -643,6 +661,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     ("Dec", ["Dez", "dic", "dic"]),
     (
+        "Delay before hiding",
+        [
+            "Wartezeit vor dem Ausblenden",
+            "Espera antes de ocultarse",
+            "Attesa prima di nascondersi",
+        ],
+    ),
+    (
         "Demonstration: nothing is written.",
         [
             "Demonstration: Es wird nichts geschrieben.",
@@ -672,6 +698,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "Do Not Disturb",
         ["Nicht stören", "No molestar", "Non disturbare"],
+    ),
+    (
+        "Dock speed",
+        ["Tempo des Docks", "Velocidad del dock", "Velocità del dock"],
     ),
     ("Done", ["Fertig", "Listo", "Fine"]),
     (
@@ -721,6 +751,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     ("Events", ["Termine", "Eventos", "Eventi"]),
     ("Extreme", ["Extrem", "Extremo", "Estremo"]),
+    ("Fast", ["Schnell", "Rápido", "Veloce"]),
     ("Feb", ["Feb", "feb", "feb"]),
     ("Feels", ["Gefühlt", "Sensación", "Percepita"]),
     ("Feels like", ["Gefühlt", "Sensación térmica", "Percepita"]),
@@ -836,6 +867,18 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "Genie effect",
+        ["Dschinn-Effekt", "Efecto genio", "Effetto genio"],
+    ),
+    (
+        "Genie method",
+        [
+            "Dschinn-Methode",
+            "Método del efecto genio",
+            "Metodo dell’effetto genio",
+        ],
+    ),
+    (
         "Get a key on steamcommunity.com",
         [
             "Hol dir einen Schlüssel auf steamcommunity.com",
@@ -854,6 +897,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "GitHub user",
         ["GitHub-Benutzer", "Usuario de GitHub", "Utente GitHub"],
+    ),
+    (
+        "Glint Settings…",
+        [
+            "Glint-Einstellungen…",
+            "Ajustes de Glint…",
+            "Impostazioni di Glint…",
+        ],
     ),
     (
         "Glint is installed",
@@ -891,6 +942,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Global rank",
         ["Globaler Rang", "Ranking global", "Classifica globale"],
     ),
+    ("Going away", ["Ausblenden", "Ocultación", "Scomparsa"]),
     (
         "Google Cloud console > APIs > YouTube Data API v3 > Credentials.",
         [
@@ -949,6 +1001,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "How fast the dock comes and goes, and how long it waits before leaving.",
+        [
+            "Wie schnell das Dock erscheint und verschwindet und wie lange es vorher wartet.",
+            "La velocidad con la que el dock aparece y se oculta, y cuánto espera antes de irse.",
+            "Quanto velocemente il dock appare e scompare, e quanto attende prima di andarsene.",
+        ],
+    ),
+    (
         "How much of the month is behind you.",
         [
             "Wie viel vom Monat schon hinter dir liegt.",
@@ -965,6 +1025,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("Humidity", ["Luftfeuchtigkeit", "Humedad", "Umidità"]),
+    (
+        "Icon spacing",
+        ["Symbolabstand", "Espaciado de iconos", "Spaziatura icone"],
+    ),
     (
         "In Steam's Privacy Settings, set Friends List to Public",
         [
@@ -1048,6 +1112,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ("Keyboard", ["Tastatur", "Teclado", "Tastiera"]),
     ("Language", ["Sprache", "Idioma", "Lingua"]),
     ("Lap {}", ["Runde {}", "Vuelta {}", "Giro {}"]),
+    ("Large", ["Groß", "Amplio", "Ampio"]),
     (
         "Latency, jitter and packet loss to your router, 1.1.1.1 or a game server, with a live chart.",
         [
@@ -1140,6 +1205,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("Microphone", ["Mikrofon", "Micrófono", "Microfono"]),
+    (
+        "Minimized windows are drawn into their icon in the dock.",
+        [
+            "Minimierte Fenster werden in ihr Symbol im Dock gezogen.",
+            "Las ventanas minimizadas entran en su icono del dock.",
+            "Le finestre ridotte a icona rientrano nella loro icona nel dock.",
+        ],
+    ),
     ("Minutes", ["Minuten", "Minutos", "Minuti"]),
     ("Moderate", ["Mäßig", "Moderado", "Moderato"]),
     ("Mon", ["Mo", "lun", "lun"]),
@@ -1385,6 +1458,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     (
         "Notification Center",
+        [
+            "Benachrichtigungscenter",
+            "Centro de notificaciones",
+            "Centro notifiche",
+        ],
+    ),
+    (
+        "Notification centre",
         [
             "Benachrichtigungscenter",
             "Centro de notificaciones",
@@ -1787,6 +1868,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "Show desktop",
+        ["Desktop anzeigen", "Mostrar escritorio", "Mostra desktop"],
+    ),
+    (
         "Silence Windows notifications in one click.",
         [
             "Windows-Benachrichtigungen mit einem Klick stummschalten.",
@@ -1796,6 +1881,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     ("Site", ["Website", "Sitio", "Sito"]),
     ("Size", ["Größe", "Tamaño", "Dimensione"]),
+    ("Slow", ["Langsam", "Lento", "Lento"]),
     (
         "Smart Home",
         ["Smart Home", "Casa inteligente", "Casa intelligente"],
@@ -2078,6 +2164,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ("Top CPU", ["Top-CPU", "Top CPU", "Top CPU"]),
     ("Top RAM", ["Top-Arbeitsspeicher", "Top RAM", "Top RAM"]),
     (
+        "Top bar",
+        ["Obere Leiste", "Barra superior", "Barra superiore"],
+    ),
+    (
         "Top play #{}",
         [
             "Bestes Play #{}",
@@ -2346,6 +2436,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("Wind", ["Wind", "Viento", "Vento"]),
+    (
+        "Windows and top bar",
+        [
+            "Fenster und obere Leiste",
+            "Ventanas y barra superior",
+            "Finestre e barra superiore",
+        ],
+    ),
     (
         "Windows theme",
         ["Windows-Design", "Tema de Windows", "Tema di Windows"],

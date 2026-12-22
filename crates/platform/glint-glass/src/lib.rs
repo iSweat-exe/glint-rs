@@ -32,6 +32,31 @@ mod window;
 mod windows_pair;
 
 pub use engine::{start, stop};
+
+/// The top bar's pane of glass, beside the dock's: the same glass (`set_look`
+/// is for both), its own window and thread.
+pub mod bar {
+    use glint_platform::HWND;
+
+    use crate::windows_pair::BAR;
+    use crate::{Surface, Target};
+
+    pub fn start(ui: HWND, glass: HWND, on_error: impl Fn(String) + Send + 'static) {
+        crate::engine::start_of(BAR, ui, glass, on_error);
+    }
+
+    pub fn stop() {
+        crate::engine::stop_of(BAR);
+    }
+
+    pub fn set_surfaces(surfaces: Vec<Surface>, dpr: f32) {
+        crate::scene::set_surfaces_of(BAR, surfaces, dpr);
+    }
+
+    pub fn set_target(target: Option<Target>) {
+        crate::target::set_target_of(BAR, target);
+    }
+}
 pub use pacing::set_fps;
 pub use scene::{Look, Shadow, Surface, set_look, set_slide, set_surfaces};
 pub use target::{Target, set_target};

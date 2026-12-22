@@ -37,14 +37,15 @@ impl Dock {
         if self.slide.target() == to {
             return;
         }
-        let (time, curve) = if to != 0.0 {
-            (SINK_TIME, SINK)
+        let timing = self.settings.read(cx).v.timing;
+        let (ms, curve) = if to != 0.0 {
+            (timing.sink_ms, SINK)
         } else {
-            (RISE_TIME, RISE)
+            (timing.rise_ms, RISE)
         };
         // Windows' animation effects off: the bar goes and comes at once.
         let time = if self.animations {
-            time
+            Duration::from_millis(u64::from(ms))
         } else {
             Duration::ZERO
         };
@@ -106,6 +107,8 @@ impl Dock {
             self.place_glass(window);
         }
         self.reserve(window, cx);
+        self.publish_genie_targets(window);
+        self.take_landings(now, cx);
         let Some(cursor) = win::cursor() else {
             return;
         };
@@ -224,24 +227,21 @@ impl Dock {
                 if near {
                     self.last_over = now;
                 }
-                let linger = if self.peeking && !full_screen {
-                    LINGER
-                } else {
+                let linger = if full_screen {
                     Duration::ZERO
+                } else {
+                    let delay = self.settings.read(cx).v.timing.hide_delay_ms;
+                    Duration::from_millis(u64::from(delay))
                 };
                 if !near && now - self.last_over >= linger {
-                    self.peeking = false;
                     self.slide_to(self.away(), cx);
                 }
-            } else {
-                self.peeking = false;
             }
             return;
         }
         // Away, or going away.
         let pushed = !full_screen && self.at_edge(cursor, dock, &monitor);
         if !covered || pushed {
-            self.peeking = covered;
             self.show_windows(window);
             self.last_over = now;
             self.slide_to(0.0, cx);
@@ -293,7 +293,13 @@ impl Dock {
         let strip = self.on_screen(self.pill(window), window).and_then(|dock| {
             let m = win::monitor_at((dock.left + dock.right) / 2, (dock.top + dock.bottom) / 2)?;
             let edge = if self.top { Edge::Top } else { Edge::Bottom };
-            Some(shell::strip(edge, m.rect, dock))
+            // Under the top bar, whose strip is its own. Its height, not
+            // the work area's, which this very strip changes.
+            let mut screen = m.rect;
+            if self.top && self.menu_bar.is_some() {
+                screen.top += (glint_menubar::HEIGHT * window.scale_factor()).round() as i32;
+            }
+            Some(shell::strip(edge, screen, dock))
         });
         if let Some(strip) = strip {
             shell::reserve(Some(strip));

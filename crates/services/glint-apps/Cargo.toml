@@ -19,6 +19,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+glint-genie.workspace = true
 glint-core.workspace = true
 
 image.workspace = true

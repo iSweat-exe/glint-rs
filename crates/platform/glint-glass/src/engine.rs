@@ -14,10 +14,10 @@ use crate::pacing::{IDLE_CHECK, WAKE, pace, poke, wait_for_poke};
 use crate::renderer;
 use crate::scene;
 use crate::target::{capture_rect, target, target_monitor};
-use crate::windows_pair::{GLASS, UI};
+use crate::windows_pair::{DOCK, GLASS, PANES, UI, pane as current_pane, set_pane};
 
 /// Bumped on every start/stop: a worker exits as soon as its generation is stale.
-static GENERATION: AtomicU64 = AtomicU64::new(0);
+static GENERATION: [AtomicU64; PANES] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The smallest rectangle (x, y, w, h) holding every pixel that differs
 /// between two BGRA images of `w` x `h`; `None` when they are the same.
 fn dirty_rect(a: &[u8], b: &[u8], w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
@@ -49,20 +49,36 @@ fn dirty_rect(a: &[u8], b: &[u8], w: usize, h: usize) -> Option<(usize, usize, u
 /// if the renderer cannot start or stops working: the dock then draws an
 /// opaque-looking pane instead.
 pub fn start(ui: HWND, glass: HWND, on_error: impl Fn(String) + Send + 'static) {
-    UI.store(ui.0 as isize, Ordering::SeqCst);
-    GLASS.store(glass.0 as isize, Ordering::SeqCst);
-    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    start_of(DOCK, ui, glass, on_error);
+}
+
+pub(crate) fn start_of(
+    pane: usize,
+    ui: HWND,
+    glass: HWND,
+    on_error: impl Fn(String) + Send + 'static,
+) {
+    UI[pane].store(ui.0 as isize, Ordering::SeqCst);
+    GLASS[pane].store(glass.0 as isize, Ordering::SeqCst);
+    let generation = GENERATION[pane].fetch_add(1, Ordering::SeqCst) + 1;
     let glass = glass.0 as isize;
     let spawned = std::thread::Builder::new()
         .name("glass".into())
-        .spawn(move || run(generation, win::hwnd(glass), &on_error));
+        .spawn(move || {
+            set_pane(pane);
+            run(generation, win::hwnd(glass), &on_error)
+        });
     if let Err(e) = spawned {
         log::error!("glass: no thread: {e}");
     }
 }
 
 pub fn stop() {
-    GENERATION.fetch_add(1, Ordering::SeqCst);
+    stop_of(DOCK);
+}
+
+pub(crate) fn stop_of(pane: usize) {
+    GENERATION[pane].fetch_add(1, Ordering::SeqCst);
     poke();
 }
 
@@ -100,7 +116,7 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
     let mut visible = false;
     let (mut renders, mut since) = (0u32, Instant::now());
 
-    while GENERATION.load(Ordering::SeqCst) == generation {
+    while GENERATION[current_pane()].load(Ordering::SeqCst) == generation {
         let start = Instant::now();
         let woke = WAKE.load(Ordering::SeqCst);
         let Some(target) = target() else {

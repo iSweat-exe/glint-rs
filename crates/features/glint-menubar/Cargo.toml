@@ -1,0 +1,35 @@
+[package]
+name = "glint-menubar"
+description = "The bar at the top of the screen, as macOS has one."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+glint-apps.workspace = true
+glint-controls.workspace = true
+glint-core.workspace = true
+glint-desktop.workspace = true
+glint-geometry.workspace = true
+glint-glass.workspace = true
+glint-host.workspace = true
+glint-i18n.workspace = true
+glint-media.workspace = true
+glint-online.workspace = true
+glint-platform.workspace = true
+glint-settings.workspace = true
+glint-system.workspace = true
+glint-ui.workspace = true
+
+gpui.workspace = true
+log.workspace = true
+raw-window-handle.workspace = true

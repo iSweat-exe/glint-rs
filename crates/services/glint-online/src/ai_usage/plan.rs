@@ -5,21 +5,24 @@
 //! The Claude plan's limits, and who is signed in to Claude Code.
 //!
 //! Without consent, only Claude Code's own cache in `~/.claude.json` (or the
-//! user's status line) is read. Live usage (opt-in) asks Anthropic with Claude
+//! user's status line) is read, Claude Desktop's HTTP cache (`desktop.rs`),
+//! or, if turned on, what `claude -p /usage`
+//! prints. Live usage (opt-in) asks Anthropic with Claude
 //! Code's sign-in: the token is read from its file and sent only to
 //! api.anthropic.com; it is never stored, logged nor refreshed.
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use glint_platform::http;
 use glint_platform::time::unix_ms;
 use parking_lot::Mutex;
 use serde_json::Value;
 
-use super::{Account, Limits, Source, Window, home, parse_iso};
+use super::{Account, Limits, Source, Window, desktop, home, parse_iso};
 
 /// Both sources give `resets_at` in Unix seconds or ISO, and the percentage
 /// as `used_percentage` (the status line) or `utilization` (the cache).
@@ -81,18 +84,31 @@ fn read_json(path: &Path) -> Option<Value> {
 }
 
 /// `~/.claude.json` can weigh megabytes: parsed again only when it changes.
-fn config_limits() -> Option<Limits> {
-    type Stamped = Option<((u64, SystemTime), Option<Limits>)>;
+fn config() -> (Option<Limits>, Option<String>) {
+    type Found = (Option<Limits>, Option<String>);
+    type Stamped = Option<((u64, SystemTime), Found)>;
     static LAST: Mutex<Stamped> = Mutex::new(None);
-    let path = home()?.join(".claude.json");
-    let meta = std::fs::metadata(&path).ok()?;
-    let stamp = (meta.len(), meta.modified().ok()?);
+    let Some(path) = home().map(|h| h.join(".claude.json")) else {
+        return Default::default();
+    };
+    let Some(stamp) = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| Some((m.len(), m.modified().ok()?)))
+    else {
+        return Default::default();
+    };
     if let Some((at, v)) = LAST.lock().as_ref()
         && *at == stamp
     {
         return v.clone();
     }
-    let v = read_json(&path).and_then(|v| from_claude_config(&v));
+    let v = read_json(&path).map_or_else(Found::default, |v| {
+        let organization = v
+            .pointer("/oauthAccount/organizationUuid")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        (from_claude_config(&v), organization)
+    });
     *LAST.lock() = Some((stamp, v.clone()));
     v
 }
@@ -103,13 +119,104 @@ pub(super) fn local_limits() -> Option<Limits> {
         .map(PathBuf::from)
         .and_then(|d| read_json(&d.join("Glint").join("claude-limits.json")))
         .and_then(|v| from_status_line(&v));
-    let cache = config_limits();
-    let at = |l: &Option<Limits>| l.as_ref().map_or(0, |l| l.updated);
-    if at(&bridge) >= at(&cache) {
-        bridge.or(cache)
-    } else {
-        cache
+    let (cached, organization) = config();
+    let desktop = DESKTOP
+        .load(Ordering::Relaxed)
+        .then(|| desktop::last_usage(organization.as_deref(), unix_ms()))
+        .flatten()
+        .and_then(|(v, at)| limits(&v, Some(at), Source::ClaudeDesktop));
+    [bridge, cached, desktop, command_limits(unix_ms())]
+        .into_iter()
+        .flatten()
+        .max_by_key(|l| l.updated)
+}
+
+static DESKTOP: AtomicBool = AtomicBool::new(false);
+
+/// True when it changed.
+pub(super) fn set_desktop(on: bool) -> bool {
+    DESKTOP.swap(on, Ordering::Relaxed) != on
+}
+
+static COMMAND: AtomicBool = AtomicBool::new(false);
+/// The last reading, and when `claude` was asked.
+static ASKED: Mutex<Option<(i64, Option<Limits>)>> = Mutex::new(None);
+const COMMAND_EVERY: i64 = 5 * 60_000;
+/// After a text that could not be read: an old `claude` may take `/usage` for
+/// a question, which costs.
+const COMMAND_BACKOFF: i64 = 6 * 60 * 60_000;
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// True when it changed.
+pub(super) fn set_command(on: bool) -> bool {
+    let changed = COMMAND.swap(on, Ordering::Relaxed) != on;
+    if changed {
+        *ASKED.lock() = None;
     }
+    changed
+}
+
+pub(super) fn command_failed() -> bool {
+    COMMAND.load(Ordering::Relaxed) && matches!(*ASKED.lock(), Some((_, None)))
+}
+
+/// What `claude -p /usage` prints.
+fn ask_claude() -> Option<String> {
+    let mut run = Command::new(claude_exe()?);
+    if let Some(dir) = std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Glint")) {
+        run.current_dir(dir);
+    }
+    let mut child = run
+        .args(["-p", "/usage", "--no-session-persistence"])
+        .env(glint_claude::PROBE, "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .creation_flags(NO_WINDOW)
+        .spawn()
+        .ok()?;
+    let start = Instant::now();
+    while child.try_wait().ok()?.is_none() {
+        if start.elapsed() > COMMAND_TIMEOUT {
+            let _ = child.kill();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let out = child.wait_with_output().ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn command_limits(now: i64) -> Option<Limits> {
+    if !COMMAND.load(Ordering::Relaxed) {
+        return None;
+    }
+    if let Some((at, last)) = ASKED.lock().as_ref() {
+        let every = if last.is_some() {
+            COMMAND_EVERY
+        } else {
+            COMMAND_BACKOFF
+        };
+        if now - at < every {
+            return last.clone();
+        }
+    }
+    let read = ask_claude()
+        .and_then(|text| glint_claude::parse_usage(&text))
+        .map(|(session, week)| {
+            let window = |used| Window {
+                used,
+                resets_at: None,
+            };
+            Limits {
+                five_hour: window(session),
+                seven_day: week.map(window),
+                updated: unix_ms(),
+                source: Source::ClaudeCode,
+            }
+        });
+    *ASKED.lock() = Some((now, read.clone()));
+    read
 }
 
 /// The user agreed (Settings › Claude) to Glint reading the sign-in.
@@ -206,6 +313,8 @@ pub(super) fn live_limits(now: i64) -> Option<Result<Limits, String>> {
     Some(r)
 }
 
+const NO_WINDOW: u32 = 0x0800_0000;
+
 /// Claude Code's executable: on PATH, or where its installer puts it.
 fn claude_exe() -> Option<PathBuf> {
     let on_path = std::env::var_os("PATH")
@@ -260,9 +369,8 @@ pub(super) fn account() -> Account {
 /// Opens Claude Code in a console: its first run signs in, and a run with an
 /// expired sign-in renews it.
 pub(super) fn sign_in() {
-    const NO_WINDOW: u32 = 0x0800_0000;
     let exe = claude_exe().map_or("claude".into(), |p| p.display().to_string());
-    if let Err(e) = std::process::Command::new("cmd")
+    if let Err(e) = Command::new("cmd")
         .args(["/c", "start", "Claude Code", "cmd", "/k", &exe])
         .creation_flags(NO_WINDOW)
         .spawn()

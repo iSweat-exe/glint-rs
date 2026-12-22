@@ -23,8 +23,8 @@ use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eCap
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayout, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
-    VIRTUAL_KEY, VK_D, VK_LWIN, VK_N,
+    GetKeyboardLayout, GetKeyboardLayoutList, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+    KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_A, VK_D, VK_LWIN, VK_N,
 };
 use windows::Win32::UI::Shell::{SHEmptyRecycleBinW, SHQUERYRBINFO, SHQueryRecycleBinW};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -42,6 +42,8 @@ const TOASTS: &str = "NOC_GLOBAL_SETTING_TOASTS_ENABLED";
 pub struct Controls {
     /// The keyboard's language, "FRA", and its name.
     pub language: Option<(String, String)>,
+    /// The keyboard layouts installed.
+    pub layouts: usize,
     pub light_theme: bool,
     /// Notifications are off.
     pub quiet: bool,
@@ -57,6 +59,7 @@ static FEED: Feed<Controls> = Feed::new("controls", Duration::from_millis(1500),
     winrt::multithreaded();
     Ok(Controls {
         language: language(),
+        layouts: layouts(),
         light_theme: light_theme(),
         quiet: quiet(),
         mic_muted: mic()
@@ -123,6 +126,10 @@ pub fn toggle_quiet() {
         broadcast("Notifications");
         Ok(())
     });
+}
+
+fn layouts() -> usize {
+    usize::try_from(unsafe { GetKeyboardLayoutList(None) }).unwrap_or(0)
 }
 
 fn language() -> Option<(String, String)> {
@@ -273,6 +280,11 @@ fn tap(keys: &[VIRTUAL_KEY]) {
 /// Win+D.
 pub fn show_desktop() {
     tap(&[VK_LWIN, VK_D]);
+}
+
+/// Win+A: the quick settings.
+pub fn quick_settings() {
+    tap(&[VK_LWIN, VK_A]);
 }
 
 /// Win+N: the notification centre.

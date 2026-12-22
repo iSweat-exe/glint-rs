@@ -195,7 +195,10 @@ impl Grow {
             r: shape.r * k,
             // Opacity arrives early (popovers fade in fast) and stays in 0..1
             // through the overshoot.
-            opacity: shape.opacity * (p * 1.6).clamp(0.0, 1.0),
+            // What grows is there almost at once: its content is not faded with
+            // it, and must not be ahead of it.
+            opacity: shape.opacity
+                * (p * if self.from_scale < 1.0 { 4.0 } else { 1.6 }).clamp(0.0, 1.0),
         }
     }
 

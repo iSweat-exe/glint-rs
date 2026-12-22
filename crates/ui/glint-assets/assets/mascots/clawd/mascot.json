@@ -1,0 +1,82 @@
+{
+  "name": "Clawd",
+  "credit": "Pixel art: alwinecor/clawd-stickers, CC BY-NC-SA 4.0. Clawd is Anthropic's character; unofficial, non-commercial.",
+  "cell": [
+    23,
+    24
+  ],
+  "ground": 22,
+  "animations": {
+    "idle": {
+      "fps": 3.0
+    },
+    "walk": {
+      "fps": 6.0
+    },
+    "sleep": {
+      "fps": 2.2
+    },
+    "react": {
+      "fps": 9.0
+    },
+    "happy": {
+      "fps": 10.0
+    },
+    "coffee": {
+      "fps": 0.9
+    },
+    "think": {
+      "fps": 4.8
+    },
+    "fish": {
+      "fps": 3.6
+    },
+    "bug": {
+      "fps": 4.2
+    },
+    "duck": {
+      "fps": 0.8
+    },
+    "type": {
+      "fps": 7.1
+    },
+    "limit": {
+      "fps": 0.3
+    },
+    "late": {
+      "fps": 0.5
+    },
+    "dizzy": {
+      "fps": 5.6
+    },
+    "music": {
+      "fps": 5.0
+    },
+    "jump": {
+      "fps": 1.0
+    },
+    "chute": {
+      "fps": 2.0
+    },
+    "held": {
+      "fps": 5.0
+    },
+    "work": {
+      "fps": 7.1
+    },
+    "call": {
+      "fps": 10.0
+    },
+    "compact": {
+      "fps": 4.8
+    }
+  },
+  "pauses": [
+    "coffee",
+    "think",
+    "fish",
+    "bug",
+    "duck",
+    "type"
+  ]
+}

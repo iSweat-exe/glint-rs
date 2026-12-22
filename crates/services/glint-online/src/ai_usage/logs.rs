@@ -179,6 +179,16 @@ pub(super) struct ClaudeLogs {
     pub(super) models: BTreeMap<Arc<str>, f64>,
 }
 
+/// A log was written in the last `within`.
+pub(super) fn written(within: std::time::Duration) -> bool {
+    let (Some(home), Some(since)) = (home(), SystemTime::now().checked_sub(within)) else {
+        return false;
+    };
+    let mut files = Vec::new();
+    jsonl_files(&home.join(".claude").join("projects"), 3, since, &mut files);
+    !files.is_empty()
+}
+
 /// Reads what was appended to the logs since the last poll.
 pub(super) fn claude_logs() -> Option<MappedMutexGuard<'static, ClaudeLogs>> {
     static LOGS: Mutex<Option<ClaudeLogs>> = Mutex::new(None);

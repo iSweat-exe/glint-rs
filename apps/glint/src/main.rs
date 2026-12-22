@@ -10,6 +10,17 @@
 
 #[cfg(windows)]
 fn main() {
+    // Claude Code runs these (Settings › Claude): they answer and end.
+    match std::env::args().nth(1).as_deref() {
+        Some("--claude-hook") => return glint_claude::hook(),
+        Some("--claude-statusline") => return glint_claude::status_line(),
+        // The uninstaller: Claude Code must not call a program that is gone.
+        Some("--claude-uninstall") => {
+            let _ = glint_claude::uninstall();
+            return;
+        }
+        _ => {}
+    }
     // The uninstaller runs this: the taskbar comes back, the dock does not start.
     if std::env::args().any(|a| a == "--restore-taskbar") {
         glint_desktop::shell::restore_taskbar_from_marker();

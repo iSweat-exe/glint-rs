@@ -11,18 +11,37 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
 
-pub(crate) static UI: AtomicIsize = AtomicIsize::new(0);
-pub(crate) static GLASS: AtomicIsize = AtomicIsize::new(0);
+/// Each pane of glass has its windows, its scene and its thread: the dock's,
+/// and the top bar's.
+pub(crate) const PANES: usize = 2;
+pub(crate) const DOCK: usize = 0;
+pub(crate) const BAR: usize = 1;
 
-/// The dock (GPUI) window: the composite capture starts below it.
+thread_local! {
+    static PANE: std::cell::Cell<usize> = const { std::cell::Cell::new(DOCK) };
+}
+
+/// The pane this render thread draws.
+pub(crate) fn pane() -> usize {
+    PANE.get()
+}
+
+pub(crate) fn set_pane(pane: usize) {
+    PANE.set(pane);
+}
+
+pub(crate) static UI: [AtomicIsize; PANES] = [AtomicIsize::new(0), AtomicIsize::new(0)];
+pub(crate) static GLASS: [AtomicIsize; PANES] = [AtomicIsize::new(0), AtomicIsize::new(0)];
+
+/// The pane's interface (GPUI) window: the composite capture starts below it.
 pub(crate) fn ui_window() -> HWND {
-    win::hwnd(UI.load(Ordering::SeqCst))
+    win::hwnd(UI[pane()].load(Ordering::SeqCst))
 }
 
 /// Monitor capture and GDI see the whole screen: both our windows must be
 /// left out of it, or the glass would refract itself.
 pub(crate) fn exclude_ours_from_capture(on: bool) -> windows::core::Result<()> {
-    for raw in [UI.load(Ordering::SeqCst), GLASS.load(Ordering::SeqCst)] {
+    for raw in UI.iter().chain(&GLASS).map(|w| w.load(Ordering::SeqCst)) {
         if raw != 0 {
             unsafe {
                 SetWindowDisplayAffinity(

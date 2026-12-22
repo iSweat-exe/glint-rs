@@ -85,6 +85,9 @@ pub fn focus_window(id: isize) {
     std::thread::spawn(move || unsafe {
         let h = hwnd(id);
         if IsIconic(h).as_bool() {
+            if glint_genie::restore(id) {
+                return;
+            }
             let _ = ShowWindow(h, SW_RESTORE);
         }
         let _ = SetForegroundWindow(h);

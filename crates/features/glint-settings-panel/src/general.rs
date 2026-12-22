@@ -404,7 +404,11 @@ impl SettingsPanel {
         let button = match &status {
             Status::Available(_) => {
                 ui::button("update-install", tt.install, Btn::Primary, th, |_, _| {
-                    updates::install(glint_desktop::shell::restore)
+                    updates::install(|| {
+                        // Windows of other apps get their animations back first.
+                        glint_genie::shutdown();
+                        glint_desktop::shell::restore();
+                    })
                 })
             }
             s => ui::button(
