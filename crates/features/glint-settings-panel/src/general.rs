@@ -4,20 +4,19 @@
 
 //! Settings › General.
 
-use gpui::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
-};
+use gpui::{Context, IntoElement, ParentElement, Styled, div, px};
 
 use glint_desktop::autostart;
 use glint_host::MenuKind;
-use glint_i18n::{Language, fmt, t};
+use glint_i18n::{Language, fmt, pick, t};
 use glint_platform::dialog::{self, Files};
 use glint_settings::DockSettings;
 use glint_settings::transfer as config_file;
 use glint_ui::{self as ui, Btn, Theme};
 
 use super::{SettingsPanel, me, on};
+use crate::catalog::Key;
+use crate::kit::{Choice, Item, group};
 
 impl SettingsPanel {
     pub(super) fn general(
@@ -25,151 +24,56 @@ impl SettingsPanel {
         s: &DockSettings,
         th: &Theme,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> Vec<Item> {
         let tt = &t().s;
         let st = &self.ctx.settings;
         let mut out = Vec::new();
 
-        // Language: a popup button, its list under it once open.
-        let lang_name = |l: Language| -> SharedString {
-            if l == Language::System {
-                fmt(tt.language_system, &[&glint_i18n::system().native_name()]).into()
-            } else {
-                l.native_name().into()
-            }
-        };
-        let mut rows = vec![
-            ui::row(
-                tt.language,
-                None,
-                th,
-                div()
-                    .id("language")
-                    .h(px(28.0))
-                    .px(px(10.0))
-                    .rounded(px(8.0))
-                    .bg(th.strong)
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .cursor_pointer()
-                    .child(ui::text(lang_name(s.language), 12.5, th.fg))
-                    .child(ui::icon("\u{E70D}", 10.0, th.dim))
-                    .on_click(cx.listener(|p, _, _, cx| {
-                        p.language_open = !p.language_open;
-                        cx.notify();
-                    })),
-            )
-            .into_any_element(),
-        ];
-        if self.language_open {
-            for l in Language::ALL {
-                let pick = {
-                    let set = on(st, move |d, _: ()| d.language = l);
-                    let close = me(cx, |p, _: (), _| p.language_open = false);
-                    move |_: &gpui::ClickEvent, w: &mut Window, cx: &mut App| {
-                        set((), w, cx);
-                        close((), w, cx);
-                    }
-                };
-                rows.push(
-                    ui::list_row(("language-item", l as usize), th)
-                        .mx(px(6.0))
-                        .min_h(px(32.0))
-                        .child(div().w(px(16.0)).when(s.language == l, |d| {
-                            d.child(ui::icon("\u{E73E}", 12.0, th.accent))
-                        }))
-                        .child(ui::text(lang_name(l), 13.0, th.fg))
-                        .on_click(pick)
-                        .into_any_element(),
-                );
-            }
-        }
         out.push(
-            ui::section(tt.language, Some(tt.language_hint.into()), th, rows).into_any_element(),
+            self.card(Key::Language, None, th).choices(
+                Language::ALL.iter().position(|l| *l == s.language),
+                Language::ALL
+                    .iter()
+                    .map(|l| {
+                        if *l == Language::System {
+                            Choice::text(pick("Like Windows", "Comme Windows"))
+                                .note(glint_i18n::system().native_name())
+                        } else {
+                            Choice::text(l.native_name())
+                        }
+                    })
+                    .collect(),
+                on(st, |d, i: usize| d.language = Language::ALL[i]),
+            ),
         );
 
-        let host = self.ctx.host.clone();
+        out.push(group(tt.behavior, th));
+        out.push(self.card(Key::Startup, None, th).switch(
+            self.startup,
+            me(cx, |p, v: bool, _| p.startup = autostart::set(v)),
+        ));
+        out.push(self.card(Key::HideTaskbar, None, th).switch(
+            s.hide_native_taskbar,
+            on(st, |d, v: bool| d.hide_native_taskbar = v),
+        ));
         out.push(
-            ui::section(
-                tt.behavior,
-                None,
-                th,
-                vec![
-                    ui::row(
-                        tt.startup,
-                        Some(tt.startup_hint.into()),
-                        th,
-                        ui::toggle(
-                            "startup",
-                            self.startup,
-                            th,
-                            me(cx, |p, v: bool, _| p.startup = autostart::set(v)),
-                        ),
-                    )
-                    .into_any_element(),
-                    ui::row(
-                        tt.replace_taskbar,
-                        Some(tt.replace_taskbar_hint.into()),
-                        th,
-                        ui::toggle(
-                            "taskbar",
-                            s.hide_native_taskbar,
-                            th,
-                            on(st, |d, v: bool| d.hide_native_taskbar = v),
-                        ),
-                    )
-                    .into_any_element(),
-                    ui::row(
-                        tt.reserve,
-                        Some(
-                            if s.reserve_space {
-                                tt.reserve_on
-                            } else {
-                                tt.reserve_off
-                            }
-                            .into(),
-                        ),
-                        th,
-                        ui::toggle(
-                            "reserve",
-                            s.reserve_space,
-                            th,
-                            on(st, |d, v: bool| d.reserve_space = v),
-                        ),
-                    )
-                    .into_any_element(),
-                    ui::row(
-                        tt.follow,
-                        Some(tt.follow_hint.into()),
-                        th,
-                        ui::toggle(
-                            "follow",
-                            s.follow_screen,
-                            th,
-                            on(st, |d, v: bool| d.follow_screen = v),
-                        ),
-                    )
-                    .into_any_element(),
-                    ui::row(
-                        t().launcher,
-                        Some(tt.hotkey_hint.into()),
-                        th,
-                        ui::button(
-                            "open-launcher",
-                            t().common.open,
-                            Btn::Secondary,
-                            th,
-                            move |w, cx| {
-                                host.open(MenuKind::Launcher, w, cx);
-                            },
-                        ),
-                    )
-                    .into_any_element(),
-                ],
-            )
-            .into_any_element(),
+            self.card(Key::ReserveSpace, None, th)
+                .switch(s.reserve_space, on(st, |d, v: bool| d.reserve_space = v)),
         );
+        out.push(
+            self.card(Key::FollowScreen, None, th)
+                .switch(s.follow_screen, on(st, |d, v: bool| d.follow_screen = v)),
+        );
+        let host = self.ctx.host.clone();
+        out.push(self.card(Key::Launcher, None, th).row(ui::button(
+            "open-launcher",
+            t().common.open,
+            Btn::Secondary,
+            th,
+            move |w, cx| {
+                host.open(MenuKind::Launcher, w, cx);
+            },
+        )));
 
         // Configuration.
         let mut config = vec![
@@ -286,20 +190,20 @@ impl SettingsPanel {
                     .into_any_element(),
             );
         }
-        out.push(
-            ui::section(tt.config, Some(tt.config_hint.into()), th, config).into_any_element(),
-        );
+        out.push(Item::new(
+            Key::Config,
+            ui::section(tt.config, Some(tt.config_hint.into()), th, config),
+        ));
 
-        out.push(
-            div()
-                .flex()
-                .justify_center()
-                .pt(px(4.0))
-                .child(ui::button("quit", t().quit, Btn::Danger, th, |_, cx| {
-                    cx.quit()
-                }))
-                .into_any_element(),
-        );
+        out.push(Item::plain(
+            div().flex().justify_center().pt(px(4.0)).child(ui::button(
+                "quit",
+                t().quit,
+                Btn::Danger,
+                th,
+                |_, cx| cx.quit(),
+            )),
+        ));
         out
     }
 

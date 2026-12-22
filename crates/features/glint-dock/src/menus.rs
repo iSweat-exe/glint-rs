@@ -40,15 +40,17 @@ const MENU_EDGE: f32 = 8.0;
 /// Popover.module.css / radii: cards 20, panels 34; 12 px from the screen edges.
 const CARD_R: f32 = 20.0;
 const PANEL_R: f32 = 34.0;
+/// Between a popover and the bar.
+pub(crate) const POPOVER_GAP: f32 = 10.0;
 pub(crate) const POPOVER_EDGE: f32 = 12.0;
 /// DockPopover.tsx: grows from 35 % of its size, 10 px lower.
 const ORIGIN_SCALE: f32 = 0.35;
-const NUDGE: f32 = 10.0;
+pub(crate) const NUDGE: f32 = 10.0;
 /// Launcher.module.css: 600 px wide, 22 % down the screen.
 const LAUNCHER_W: f32 = 600.0;
 const LAUNCHER_R: f32 = 34.0;
 /// Settings and the gallery (their design sizes, made to fit).
-const SETTINGS_SIZE: (f32, f32) = (720.0, 480.0);
+const SETTINGS_SIZE: (f32, f32) = (900.0, 620.0);
 const GALLERY_SIZE: (f32, f32) = (1340.0, 772.0);
 
 /// How long a motion lasts: none when Windows' animation effects are off
@@ -285,10 +287,10 @@ impl Menu {
                 };
                 // Never larger than the room.
                 let w = size.0.min(aw - 2.0 * POPOVER_EDGE);
-                let h = size.1.min(room(10.0, POPOVER_EDGE));
+                let h = size.1.min(room(POPOVER_GAP, POPOVER_EDGE));
                 let x = (place.anchor - w / 2.0)
                     .clamp(POPOVER_EDGE, (aw - w - POPOVER_EDGE).max(POPOVER_EDGE));
-                let y = y_of(10.0, h);
+                let y = y_of(POPOVER_GAP, h);
                 let shape = Shape {
                     x,
                     y,

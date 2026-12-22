@@ -45,6 +45,7 @@ impl Render for Dock {
         if animating && !self.hidden {
             glint_ui::frames::next_frame(window);
         }
+        self.seat_settings(window);
         self.update_region(window, Instant::now());
         self.publish_perch(window);
         let th = self.theme(cx);

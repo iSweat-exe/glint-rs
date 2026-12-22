@@ -151,7 +151,7 @@ impl Dock {
         }
         self.work = Some(work);
         // Their places were those of the previous area.
-        self.close_menus(cx);
+        self.close_menus_of_old_bar(cx);
         // The client area on the work area: the frame goes around it.
         let to = RECT {
             left: work.left - (now.left - whole.left),

@@ -27,6 +27,10 @@ One section per version, the newest first. Glint shows it after an update.
   normal (as before) or spacious (Settings > Dock).
 - A slider sets the dock's height above the screen's edge, up to 100 px
   (Settings > Dock). The settings stay open while the dock's size changes.
+- Settings are easier to use: a search box finds any setting, choices are large
+  cards with a drawing of the result, every setting says what it does, a
+  setting that has no effect is greyed out and says why, a changed slider shows
+  a Reset button, and the window is larger. It reopens on the page you left.
 - Fixed: with the Windows taskbar hidden, maximized windows of Chrome and of
   apps built like it (Electron) left a thin line of wallpaper at the bottom of
   the screen. Maximize an already maximized window again to see it go.

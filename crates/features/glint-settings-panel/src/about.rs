@@ -17,17 +17,23 @@ use glint_ui::{self as ui, Btn, Theme};
 use glint_update::{self as updates, Block};
 
 use super::{SettingsPanel, me};
+use crate::catalog::Key;
+use crate::kit::Item;
 
 impl SettingsPanel {
-    pub(super) fn about(&mut self, th: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn about(&mut self, th: &Theme, cx: &mut Context<Self>) -> Vec<Item> {
         let tt = &t().s;
         let mut out = Vec::new();
 
-        out.push(ui::section(tt.updates, None, th, vec![self.updates_row(th)]).into_any_element());
+        out.push(Item::new(
+            Key::Updates,
+            ui::section(tt.updates, None, th, vec![self.updates_row(th)]),
+        ));
 
-        out.push(
-            ui::section(t().whats_new.eyebrow, None, th, self.notes(th, cx)).into_any_element(),
-        );
+        out.push(Item::new(
+            Key::WhatsNew,
+            ui::section(t().whats_new.eyebrow, None, th, self.notes(th, cx)),
+        ));
 
         // Performance.
         let measure = if self.measuring {
@@ -36,7 +42,8 @@ impl SettingsPanel {
             tt.measure
         };
         let measured = self.stats.clone();
-        out.push(
+        out.push(Item::new(
+            Key::Performance,
             ui::section(
                 tt.perf,
                 Some(tt.perf_hint.into()),
@@ -73,12 +80,12 @@ impl SettingsPanel {
                     )
                     .into_any_element(),
                 ],
-            )
-            .into_any_element(),
-        );
+            ),
+        ));
 
         // Diagnostics.
-        out.push(
+        out.push(Item::new(
+            Key::Diagnostics,
             ui::section(
                 tt.diag,
                 Some(tt.diag_hint.into()),
@@ -97,9 +104,8 @@ impl SettingsPanel {
                     )
                     .into_any_element(),
                 ],
-            )
-            .into_any_element(),
-        );
+            ),
+        ));
         out
     }
 

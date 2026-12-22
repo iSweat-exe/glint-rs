@@ -57,7 +57,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | `glint-panels` | the widgets' large panels, the tray |
 | `glint-gallery` | the widget gallery |
 | `glint-launcher` | the launcher |
-| `glint-settings-panel` | Settings, one file per page |
+| `glint-settings-panel` | Settings, one file per page; each setting's text in `catalog.rs`, its parts in `kit.rs` |
 | `glint-dock` | the dock's window, bar, menus and motion |
 | `glint-menubar` | the bar at the top of the screen |
 | `glint-mascot` (ui) | the mascot on the dock ([MASCOTS.md](MASCOTS.md)) |

@@ -75,44 +75,6 @@ pub fn row(
         .child(control)
 }
 
-/// A slider row (`.slider`): a grid of 132 px | the track | 46 px, 12 px
-/// apart, min height 44; label 13/500 with its hint 11/400, value 13
-/// right-aligned (secondary).
-pub fn slider_row(
-    label: impl Into<SharedString>,
-    value: impl Into<SharedString>,
-    hint_text: Option<SharedString>,
-    th: &Theme,
-    slider: impl IntoElement,
-) -> Div {
-    div()
-        .min_h(px(44.0))
-        .py(px(6.0))
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .child(
-            div()
-                .w(px(132.0))
-                .flex_none()
-                .flex()
-                .flex_col()
-                .child(text(label, 13.0, th.fg).font_weight(FontWeight::MEDIUM))
-                .when_some(hint_text, |d, h| {
-                    d.child(text(h, 11.0, th.dim).line_height(relative(1.25)))
-                }),
-        )
-        .child(div().flex_1().min_w_0().child(slider))
-        .child(
-            div()
-                .w(px(46.0))
-                .flex_none()
-                .flex()
-                .justify_end()
-                .child(text(value, 13.0, th.dim)),
-        )
-}
-
 /// A sidebar entry (`.navItem`): `height` px, the glyph then the label,
 /// `gap` apart; the one selected is an accent pill with white text (600).
 pub fn nav_item(

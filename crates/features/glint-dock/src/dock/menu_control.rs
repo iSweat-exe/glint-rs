@@ -214,18 +214,35 @@ impl Dock {
         self.open_menu() == Some(MenuKind::WhatsNew) && glint_update::pending_whats_new().is_some()
     }
 
-    /// Keeps the open menus over the bar (under it, at the top) as its height
-    /// or its distance from the edge changes from `before`'s.
-    pub(super) fn move_menus(&mut self, before: Metrics) {
-        let by = (self.m.margin + self.m.height) - (before.margin + before.height);
-        for m in self.menus.iter_mut().filter(|m| !m.closing()) {
-            let y = if self.top {
-                m.shape.y + by
+    /// The settings stay over the bar (under it, at the top) as it changes:
+    /// its size and place are set in them.
+    pub(super) fn seat_settings(&mut self, window: &Window) {
+        let pill = self.pill(window);
+        let top = self.top;
+        for m in &mut self.menus {
+            if m.kind != MenuKind::Settings || m.closing() {
+                continue;
+            }
+            let y = if top {
+                pill.y + pill.h + menus::POPOVER_GAP
             } else {
-                (m.shape.y - by).max(crate::menus::POPOVER_EDGE)
+                (pill.y - menus::POPOVER_GAP - m.shape.h).max(menus::POPOVER_EDGE)
             };
-            m.grow.origin.1 += y - m.shape.y;
             m.shape.y = y;
+            // It closes towards the bar, on whichever side that is now.
+            (m.grow.origin.1, m.grow.nudge) = if top {
+                (y, -menus::NUDGE)
+            } else {
+                (y + m.shape.h, menus::NUDGE)
+            };
+        }
+    }
+
+    /// Closes what was placed by the bar as it was; the settings, which change
+    /// it, stay.
+    pub(super) fn close_menus_of_old_bar(&mut self, cx: &mut Context<Self>) {
+        if self.open_menu() != Some(MenuKind::Settings) {
+            self.close_menus(cx);
         }
     }
 
