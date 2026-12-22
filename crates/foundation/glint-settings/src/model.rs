@@ -139,6 +139,31 @@ impl BarTheme {
     pub const ALL: [Self; 4] = [Self::Dark, Self::White, Self::Glass, Self::Transparent];
 }
 
+/// How big the mascot is on the dock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MascotSize {
+    Small,
+    Medium,
+    #[default]
+    Large,
+    Huge,
+}
+
+impl MascotSize {
+    pub const ALL: [Self; 4] = [Self::Small, Self::Medium, Self::Large, Self::Huge];
+
+    /// The width of one of its art pixels, logical px.
+    pub fn pixel(self) -> f32 {
+        match self {
+            Self::Small => 2.0,
+            Self::Medium => 3.0,
+            Self::Large => 4.0,
+            Self::Huge => 5.0,
+        }
+    }
+}
+
 /// How the genie hears of a minimize.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -439,6 +464,7 @@ pub struct DockSettings {
     pub menu_bar_theme: BarTheme,
     /// The mascot on the dock, by folder name; empty: none.
     pub mascot: String,
+    pub mascot_size: MascotSize,
     pub wiggle: bool,
     pub language: Language,
     pub hide_native_taskbar: bool,
@@ -488,6 +514,7 @@ impl Default for DockSettings {
             menu_bar: false,
             menu_bar_theme: BarTheme::default(),
             mascot: String::new(),
+            mascot_size: MascotSize::default(),
             wiggle: true,
             language: Language::System,
             hide_native_taskbar: true,

@@ -53,8 +53,9 @@ impl Dock {
         });
     }
 
-    pub(super) fn apply_mascot(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.mascot.as_ref().is_some_and(|(out, _)| *out == id) {
+    pub(super) fn apply_mascot(&mut self, id: String, pixel: f32, cx: &mut Context<Self>) {
+        let wanted = (id.clone(), pixel);
+        if self.mascot.as_ref().is_some_and(|(out, _)| *out == wanted) {
             return;
         }
         if let Some((_, mascot)) = self.mascot.take() {
@@ -69,12 +70,15 @@ impl Dock {
             let Some(me) = dock.upgrade() else {
                 return;
             };
-            if me.read(cx).mascot.is_some() || me.read(cx).settings.read(cx).v.mascot != id {
+            let now = &me.read(cx).settings.read(cx).v;
+            if me.read(cx).mascot.is_some()
+                || (now.mascot.as_str(), now.mascot_size.pixel()) != (id.as_str(), pixel)
+            {
                 return;
             }
-            let mascot = glint_mascot::open(&id, cx);
+            let mascot = glint_mascot::open(&id, pixel, cx);
             me.update(cx, |dock, cx| {
-                dock.mascot = mascot.map(|m| (id, m));
+                dock.mascot = mascot.map(|m| (wanted, m));
                 cx.notify();
             });
         });

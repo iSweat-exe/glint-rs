@@ -17,13 +17,13 @@ use parking_lot::Mutex;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::life::{Act, Life, World};
-use crate::pack::{self, Pack};
+use crate::pack::{self, Pack, Run};
 
 const TICK: Duration = Duration::from_millis(50);
 /// In the air, where 20 steps a second would show.
 const AIR_TICK: Duration = Duration::from_millis(16);
-/// An art pixel, logical px.
-const PIXEL: f32 = 2.0;
+/// The art pixel the speed and the heights are set for, logical px.
+const BASE_PIXEL: f32 = 2.0;
 
 /// The edge the mascot lives on, screen px.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,8 +56,8 @@ impl Mascot {
     }
 }
 
-/// Brings the mascot `id` out.
-pub fn open(id: &str, cx: &mut App) -> Option<Mascot> {
+/// Brings the mascot `id` out, each of its art pixels `pixel` logical px wide.
+pub fn open(id: &str, pixel: f32, cx: &mut App) -> Option<Mascot> {
     let pack = pack::load(id)
         .map_err(|e| log::warn!("mascot {id}: {e}"))
         .ok()?;
@@ -65,8 +65,8 @@ pub fn open(id: &str, cx: &mut App) -> Option<Mascot> {
     let bounds = Bounds {
         origin: display.bounds().origin,
         size: size(
-            px(pack.cell.0 as f32 * PIXEL),
-            px(pack.cell.1 as f32 * PIXEL),
+            px(pack.cell.0 as f32 * pixel),
+            px(pack.cell.1 as f32 * pixel),
         ),
     };
     cx.open_window(
@@ -83,7 +83,7 @@ pub fn open(id: &str, cx: &mut App) -> Option<Mascot> {
             is_minimizable: false,
             ..Default::default()
         },
-        |window, cx| cx.new(|cx| View::new(pack, window, cx)),
+        |window, cx| cx.new(|cx| View::new(pack, pixel, window, cx)),
     )
     .map_err(|e| log::warn!("mascot: {e:#}"))
     .ok()
@@ -93,6 +93,8 @@ pub fn open(id: &str, cx: &mut App) -> Option<Mascot> {
 struct View {
     hwnd: HWND,
     pack: Pack,
+    /// An art pixel, logical px.
+    size: f32,
     life: Life,
     shown: bool,
     /// The act and frame last drawn.
@@ -103,7 +105,7 @@ struct View {
 }
 
 impl View {
-    fn new(pack: Pack, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(pack: Pack, size: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let hwnd = match window.window_handle().map(|h| h.as_raw()) {
             Ok(RawWindowHandle::Win32(h)) => HWND(h.hwnd.get() as *mut _),
             _ => HWND::default(),
@@ -123,6 +125,7 @@ impl View {
         Self {
             hwnd,
             pack,
+            size,
             life: Life::new(now, win::time::unix_ms() as u32),
             shown: false,
             drawn: (Act::Idle, usize::MAX),
@@ -132,14 +135,40 @@ impl View {
     }
 
     /// An art pixel, device px: whole, or some would be wider than others.
-    fn pixel(window: &Window) -> i32 {
-        (PIXEL * window.scale_factor()).round().max(1.0) as i32
+    fn pixel(&self, window: &Window) -> i32 {
+        (self.size * window.scale_factor()).round().max(1.0) as i32
     }
 
     fn frame(&self, now: Instant) -> usize {
         let strip = self.pack.strip(self.life.act);
         let t = now.saturating_duration_since(self.life.since).as_secs_f32();
         (t * strip.fps) as usize % strip.frames.len()
+    }
+
+    /// Cuts the window to the pixels drawn: no pane shows around them, and
+    /// clicks beside the mascot go through.
+    fn clip(&self, runs: &[Run], cell: i32) {
+        let (Some(whole), Some(client)) =
+            (win::window_rect(self.hwnd), win::client_rect(self.hwnd))
+        else {
+            return;
+        };
+        // The region is the window's, frame included.
+        let (dx, dy) = (client.left - whole.left, client.top - whole.top);
+        let parts: Vec<(RECT, i32)> = runs
+            .iter()
+            .map(|r| {
+                let (x, y) = (dx + r.x as i32 * cell, dy + r.y as i32 * cell);
+                let part = RECT {
+                    left: x,
+                    top: y,
+                    right: x + r.len as i32 * cell,
+                    bottom: y + cell,
+                };
+                (part, 0)
+            })
+            .collect();
+        win::set_region(self.hwnd, win::region(&parts));
     }
 
     /// One step; how long until the next.
@@ -159,7 +188,7 @@ impl View {
         };
         let now = Instant::now();
         let k = window.scale_factor();
-        let cell = Self::pixel(window);
+        let cell = self.pixel(window);
         let (w, h) = (
             self.pack.cell.0 as i32 * cell,
             self.pack.cell.1 as i32 * cell,
@@ -169,7 +198,7 @@ impl View {
         self.life.step(
             now,
             World {
-                width: room as f32 / k,
+                width: room as f32 / k / (self.size / BASE_PIXEL),
                 away: win::idle_time(),
                 excited: perch.excited,
                 limit: perch.limit,
@@ -188,7 +217,7 @@ impl View {
         let y = if perch.under {
             perch.y - ground + 11 * cell
         } else {
-            perch.y - ground - (self.life.lift(now) * k).round() as i32
+            perch.y - ground - (self.life.lift(now) * self.size / BASE_PIXEL * k).round() as i32
         };
         if (x, y) != self.put
             && let (Some(whole), Some(client)) =
@@ -223,7 +252,9 @@ impl Render for View {
         let frame = self.frame(now);
         self.drawn = (self.life.act, frame);
         let runs = self.pack.strip(self.life.act).frames[frame].clone();
-        let cell = Self::pixel(window) as f32 / window.scale_factor();
+        let device = self.pixel(window);
+        self.clip(&runs, device);
+        let cell = device as f32 / window.scale_factor();
         div()
             .size_full()
             .cursor_pointer()

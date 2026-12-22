@@ -11,7 +11,8 @@ use gpui::{
 
 use glint_i18n::{pick, t};
 use glint_settings::{
-    BarSize, BarTheme, DockSettings, DockTiming, Genie, GenieMethod, Position, Preset, Spacing,
+    BarSize, BarTheme, DockSettings, DockTiming, Genie, GenieMethod, MascotSize, Position, Preset,
+    Spacing,
 };
 use glint_ui::{self as ui, Btn, Theme};
 
@@ -392,6 +393,24 @@ impl SettingsPanel {
                                 on(st, move |d, i: usize| d.mascot = ids[i].clone()),
                             )
                         },
+                    )
+                    .into_any_element(),
+                    ui::row(
+                        pick("Mascot size", "Taille de la mascotte"),
+                        None,
+                        th,
+                        ui::segmented(
+                            "mascot-size",
+                            vec![
+                                pick("Small", "Petite").into(),
+                                pick("Medium", "Moyenne").into(),
+                                pick("Large", "Grande").into(),
+                                pick("Huge", "Très grande").into(),
+                            ],
+                            MascotSize::ALL.iter().position(|v| *v == s.mascot_size),
+                            th,
+                            on(st, move |d, i: usize| d.mascot_size = MascotSize::ALL[i]),
+                        ),
                     )
                     .into_any_element(),
                 ],

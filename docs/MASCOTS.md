@@ -2,7 +2,8 @@
 
 A mascot is a folder holding `mascot.json` and one PNG strip per animation:
 the frames side by side, **one image pixel per art pixel**, transparent
-background. Glint shows each art pixel 2 px wide (before Windows' scaling).
+background. Glint shows each art pixel 2 to 5 px wide (before Windows' scaling),
+as chosen in Settings.
 
 ```json
 {

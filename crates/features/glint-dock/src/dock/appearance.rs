@@ -77,10 +77,10 @@ impl Dock {
             self.set_apps(apps);
         }
         let menu_bar = s.menu_bar;
-        let mascot = s.mascot.clone();
+        let mascot = (s.mascot.clone(), s.mascot_size);
         self.applied = Some(s);
         self.apply_menu_bar(menu_bar, cx);
-        self.apply_mascot(mascot, cx);
+        self.apply_mascot(mascot.0, mascot.1.pixel(), cx);
         cx.notify();
     }
 

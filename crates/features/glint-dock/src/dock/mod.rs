@@ -243,8 +243,8 @@ pub struct Dock {
     _poll: Task<()>,
     /// The bar at the top of the screen, when it is on.
     menu_bar: Option<glint_menubar::MenuBar>,
-    /// The mascot out, and which one.
-    mascot: Option<(String, glint_mascot::Mascot)>,
+    /// The mascot out, which one and how big.
+    mascot: Option<((String, f32), glint_mascot::Mascot)>,
 }
 
 impl Dock {
