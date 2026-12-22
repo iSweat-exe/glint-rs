@@ -66,6 +66,10 @@ static DLL: AtomicBool = AtomicBool::new(true);
 /// The DLL's hook is in place.
 static HOOKED: AtomicBool = AtomicBool::new(false);
 
+/// The window in the air (0: none), and whether it is on its way back.
+static FLYING: AtomicIsize = AtomicIsize::new(0);
+static RETURNING: AtomicBool = AtomicBool::new(false);
+
 /// Which way to hear of a minimize: the DLL, or nothing outside Glint.
 pub fn set_dll(dll: bool) {
     if DLL.swap(dll, Ordering::SeqCst) != dll && ON.load(Ordering::SeqCst) {
@@ -101,19 +105,42 @@ fn targets() -> Targets {
 
 /// Brings a minimized window back with the animation: false when there is
 /// none for it, and the caller restores it itself.
+///
+/// Asked while the window is in the air, it waits its turn; on its way back
+/// already, the same click means "go again".
 pub fn restore(window: isize) -> bool {
-    let kept = KEPT.lock().as_ref().is_some_and(|k| k.contains(&window));
-    if !kept || !ON.load(Ordering::SeqCst) {
+    if !ON.load(Ordering::SeqCst) {
         return false;
     }
-    send(Command::Restore(window));
-    true
+    if FLYING.load(Ordering::SeqCst) == window && window != 0 {
+        send(if RETURNING.load(Ordering::SeqCst) {
+            Command::Minimize(window)
+        } else {
+            Command::Restore(window)
+        });
+        return true;
+    }
+    let kept = KEPT.lock().as_ref().is_some_and(|k| k.contains(&window));
+    if kept {
+        send(Command::Restore(window));
+    }
+    kept
 }
 
 /// Minimizes a window with the animation: false when its picture is not
-/// ready, and the caller minimizes it itself.
+/// ready, and the caller minimizes it itself. It waits its turn too.
 pub fn minimize(window: isize) -> bool {
-    if window == 0 || !ON.load(Ordering::SeqCst) || WATCHED.load(Ordering::SeqCst) != window {
+    if window == 0 || !ON.load(Ordering::SeqCst) {
+        return false;
+    }
+    if FLYING.load(Ordering::SeqCst) == window {
+        // Already going away: nothing to add.
+        if RETURNING.load(Ordering::SeqCst) {
+            send(Command::Minimize(window));
+        }
+        return true;
+    }
+    if WATCHED.load(Ordering::SeqCst) != window {
         return false;
     }
     send(Command::Minimize(window));
@@ -143,11 +170,25 @@ fn send(command: Command) {
     }
 }
 
+/// The window a command moves.
+fn moved(command: &Command) -> Option<isize> {
+    match command {
+        Command::Minimize(w) | Command::Restore(w) => Some(*w),
+        _ => None,
+    }
+}
+
+/// What waits; of several moves of one window, only the last.
 fn commands() -> Vec<Command> {
-    COMMANDS
+    let mut all = COMMANDS
         .lock()
         .map(|mut c| std::mem::take(&mut *c))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let mut seen = HashSet::new();
+    all.reverse();
+    all.retain(|c| moved(c).is_none_or(|w| seen.insert(w)));
+    all.reverse();
+    all
 }
 
 /// Starts the thread, once, and waits until it can be written to.

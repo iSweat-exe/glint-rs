@@ -26,8 +26,9 @@ use windows::core::{PCWSTR, w};
 const LINK_CLASS: PCWSTR = w!("GlintGenieLink");
 /// The message it waits for: `glint_genie`'s `PRE_MINIMIZE`.
 const PRE_MINIMIZE: PCWSTR = w!("Glint.PreMinimize");
-/// The longest a minimize waits for Glint, ms.
-const TIMEOUT: u32 = 150;
+/// The longest a minimize waits for Glint, ms: longer than the end of a
+/// flight, so that one asked right then still gets its turn.
+const TIMEOUT: u32 = 250;
 
 /// The `WH_CBT` hook procedure.
 ///

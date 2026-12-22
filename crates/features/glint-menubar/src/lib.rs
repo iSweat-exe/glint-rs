@@ -95,6 +95,9 @@ struct View {
     pressed: bool,
     seen: Seen,
     hidden: bool,
+    /// Behind the topmost windows while a window is dragged: Windows' snap
+    /// layouts open at the top of the screen.
+    behind: bool,
     /// The region last given to the window.
     region: Vec<(RECT, i32)>,
     _tick: Task<()>,
@@ -169,6 +172,7 @@ impl View {
             pressed: false,
             seen: Seen::default(),
             hidden: false,
+            behind: false,
             region: Vec::new(),
             _tick: tick,
         };
@@ -190,10 +194,20 @@ impl View {
             bottom: screen.top + (WINDOW_HEIGHT * k).round() as i32,
             ..screen
         };
-        if (now.left, now.top, now.right, now.bottom)
+        // The client area goes to the screen's edges: the window has an
+        // invisible frame around it.
+        let client = win::client_rect(self.hwnd).unwrap_or(now);
+        let (dx, dy) = (client.left - now.left, client.top - now.top);
+        if (client.left, client.top, client.right, client.bottom)
             != (wanted.left, wanted.top, wanted.right, wanted.bottom)
         {
-            win::move_to(self.hwnd, wanted);
+            let to = RECT {
+                left: wanted.left - dx,
+                top: wanted.top - dy,
+                right: wanted.right + (now.right - client.right),
+                bottom: wanted.bottom + (now.bottom - client.bottom),
+            };
+            win::move_to(self.hwnd, to);
             self.region.clear();
             // Drawn again at its new width.
             window.refresh();
@@ -226,6 +240,13 @@ impl View {
                 (10.0 * k) as i32,
             ));
         }
+        // The region is the window's, frame included.
+        for (part, _) in &mut region {
+            part.left += dx;
+            part.right += dx;
+            part.top += dy;
+            part.bottom += dy;
+        }
         if region != self.region {
             win::set_region(self.hwnd, win::region(&region));
             self.region = region;
@@ -234,7 +255,7 @@ impl View {
 
     /// The cursor is on the bar or on its open menu.
     fn under_cursor(&self, window: &Window) -> bool {
-        let (Some(p), Some(w)) = (win::cursor(), win::window_rect(self.hwnd)) else {
+        let (Some(p), Some(w)) = (win::cursor(), win::client_rect(self.hwnd)) else {
             return false;
         };
         let k = window.scale_factor();
@@ -254,6 +275,13 @@ impl View {
         }
         if self.hidden {
             return;
+        }
+        let dragged = win::window_dragged();
+        if dragged != self.behind {
+            self.behind = dragged;
+            self.menu &= !dragged;
+            win::set_topmost(self.hwnd, !dragged);
+            cx.notify();
         }
         // A press elsewhere closes the menu.
         let pressed = win::mouse_button_down();

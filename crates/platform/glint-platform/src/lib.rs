@@ -34,4 +34,5 @@ pub use window::{
     activate, client_rect, contains, foreground, hwnd, move_to, prepare_overlay, set_visible,
     window_rect,
 };
+pub use window::{set_topmost, window_dragged};
 pub use windows::Win32::Foundation::{HWND, POINT, RECT};

@@ -32,7 +32,9 @@ use crate::capture::{Picture, Watch};
 use crate::input::post_minimize;
 use crate::mesh::Scene;
 use crate::overlay::{Flight, Overlay};
-use crate::{COMMAND, Command, HOOKED, KEPT, THREAD, WATCHED, commands, targets};
+use crate::{
+    COMMAND, Command, FLYING, HOOKED, KEPT, RETURNING, THREAD, WATCHED, commands, targets,
+};
 
 /// A frame of the watched window arrived.
 pub(crate) const FRAME: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 2;
@@ -119,6 +121,9 @@ struct Engine {
     apps: HashMap<isize, String>,
     /// On screen, waiting for the window to go.
     pending: Option<Departure>,
+    /// The picture of the window just brought back, for when it leaves again
+    /// before its capture has a frame.
+    spare: Option<(isize, Picture)>,
 }
 
 /// A window on its way to the dock.
@@ -153,6 +158,7 @@ impl Engine {
             return;
         }
         self.unwatch();
+        self.spare = None;
         self.kept.clear();
         self.publish();
         for window in self.calmed.drain() {
@@ -224,15 +230,18 @@ impl Engine {
         self.depart();
     }
 
-    /// Puts the watched window's picture over it.
+    /// Puts the window's picture over it.
     fn cover(&mut self, window: isize) {
-        if self.watch.as_ref().is_none_or(|w| w.window != window) {
-            return;
-        }
         let Some(duration) = self.duration else {
             return;
         };
-        let Some(picture) = self.unwatch().and_then(Watch::into_picture) else {
+        let watched = self.watch.as_ref().is_some_and(|w| w.window == window);
+        let taken = watched
+            .then(|| self.unwatch())
+            .flatten()
+            .and_then(Watch::into_picture);
+        let spare = self.spare.take().filter(|(w, _)| *w == window);
+        let Some(picture) = taken.or_else(|| spare.map(|(_, p)| p)) else {
             return;
         };
         let Some(flight) = self.flight(window, picture.rect) else {
@@ -241,6 +250,8 @@ impl Engine {
         let Some(overlay) = self.overlay() else {
             return;
         };
+        FLYING.store(window, Ordering::SeqCst);
+        RETURNING.store(false, Ordering::SeqCst);
         match overlay.open(&picture, &flight, false) {
             Ok(scene) => {
                 self.pending = Some(Departure {
@@ -252,6 +263,7 @@ impl Engine {
             }
             Err(e) => {
                 log::warn!("genie: {e}");
+                FLYING.store(0, Ordering::SeqCst);
                 self.overlay = None;
             }
         }
@@ -267,6 +279,7 @@ impl Engine {
         };
         if let Err(e) = overlay.run(&d.picture, &d.scene, d.duration, false, || {}) {
             log::warn!("genie: {e}");
+            FLYING.store(0, Ordering::SeqCst);
             self.overlay = None;
             return;
         }
@@ -276,6 +289,7 @@ impl Engine {
             self.kept.remove(0);
         }
         self.publish();
+        FLYING.store(0, Ordering::SeqCst);
     }
 
     fn flight(&self, window: isize, from: RECT) -> Option<Flight> {
@@ -319,14 +333,30 @@ impl Engine {
                     show();
                     return;
                 };
-                if let Err(e) = overlay
-                    .open(&picture, &flight, true)
-                    .and_then(|scene| overlay.run(&picture, &scene, duration, true, show))
-                {
-                    log::warn!("genie: {e}");
-                    self.overlay = None;
+                FLYING.store(window, Ordering::SeqCst);
+                RETURNING.store(true, Ordering::SeqCst);
+                // Its minimize button answers as soon as it shows.
+                let arrive = || {
                     show();
+                    WATCHED.store(window, Ordering::SeqCst);
+                };
+                let flown = overlay
+                    .open(&picture, &flight, true)
+                    .and_then(|scene| overlay.run(&picture, &scene, duration, true, arrive));
+                match flown {
+                    // Watched at once: it may be sent back before Windows
+                    // says it is in front.
+                    Ok(()) => {
+                        self.spare = Some((window, picture));
+                        self.watch(window);
+                    }
+                    Err(e) => {
+                        log::warn!("genie: {e}");
+                        self.overlay = None;
+                        show();
+                    }
                 }
+                FLYING.store(0, Ordering::SeqCst);
             }
             _ => show(),
         }
