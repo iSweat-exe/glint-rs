@@ -1762,6 +1762,8 @@ version = "0.3.0"
 dependencies = [
  "glint-assets",
  "glint-core",
+ "glint-media",
+ "glint-online",
  "glint-platform",
  "gpui",
  "image",

@@ -28,11 +28,21 @@ pub(crate) enum Act {
     /// Up high, to come down by parachute.
     Leap,
     Chute,
+    /// In the user's hand.
+    Held,
+    /// Let go from low down.
+    Fall,
+    /// Claude Code is working: so is it.
+    Work,
+    /// Fading away, away, and coming back.
+    Vanish,
+    Gone,
+    Appear,
 }
 
 impl Act {
     /// All but the breaks, which each mascot names.
-    pub const BASE: [Self; 12] = [
+    pub const BASE: [Self; 15] = [
         Self::Idle,
         Self::Walk,
         Self::Sleep,
@@ -45,12 +55,15 @@ impl Act {
         Self::Jump,
         Self::Leap,
         Self::Chute,
+        Self::Held,
+        Self::Fall,
+        Self::Work,
     ];
 
     /// Its name in `mascot.json`, and its file's (a break has its own).
     pub fn name(self) -> &'static str {
         match self {
-            Self::Idle | Self::Pause(_) => "idle",
+            Self::Idle | Self::Pause(_) | Self::Vanish | Self::Gone | Self::Appear => "idle",
             Self::Walk => "walk",
             Self::Sleep => "sleep",
             Self::React => "react",
@@ -61,11 +74,14 @@ impl Act {
             Self::Music => "music",
             Self::Jump | Self::Leap => "jump",
             Self::Chute => "chute",
+            Self::Held => "held",
+            Self::Fall => "jump",
+            Self::Work => "work",
         }
     }
 
     pub fn airborne(self) -> bool {
-        matches!(self, Self::Jump | Self::Leap | Self::Chute)
+        matches!(self, Self::Jump | Self::Leap | Self::Chute | Self::Fall)
     }
 }
 
@@ -82,6 +98,8 @@ pub(crate) struct World {
     pub limit: bool,
     pub night: bool,
     pub music: bool,
+    /// Claude Code is at work.
+    pub working: bool,
     /// Room above, and the pictures for it.
     pub hops: bool,
     pub chutes: bool,
@@ -107,6 +125,18 @@ const HOP_HEIGHT: f32 = 22.0;
 const LEAP_HEIGHT: f32 = 96.0;
 /// Clicks this close together add up; three make it dizzy.
 const STREAK: Duration = Duration::from_millis(700);
+/// Falling from higher than this, px, it opens its parachute.
+const HIGH: f32 = 40.0;
+/// The parachute's and a plain fall's speed, px a second (and a second²).
+const SINK: f32 = 45.0;
+const GRAVITY: f32 = 1400.0;
+/// How long it takes to fade, away or back.
+const FADE: Duration = Duration::from_millis(700);
+/// How long it stays about, and away, with nothing going on, ms.
+const ABOUT: (u32, u32) = (180_000, 360_000);
+const AWAY: (u32, u32) = (60_000, 180_000);
+/// After something went on, it stays at least this long.
+const LINGER: Duration = Duration::from_secs(60);
 
 pub(crate) struct Life {
     pub act: Act,
@@ -124,11 +154,19 @@ pub(crate) struct Life {
     clicked: Option<Instant>,
     streak: u8,
     seed: u32,
+    /// When it may next hide.
+    about_until: Instant,
+    /// The height a fall or a parachute started at, px.
+    from: f32,
+    /// How far past its perch's end a fall started, px.
+    aside: f32,
+    /// Let go by the user: it is glad once down.
+    dropped: bool,
 }
 
 impl Life {
     pub fn new(now: Instant, seed: u32) -> Self {
-        Self {
+        let mut life = Self {
             act: Act::Idle,
             since: now,
             until: now + Duration::from_secs(2),
@@ -140,7 +178,13 @@ impl Life {
             clicked: None,
             streak: 0,
             seed: seed | 1,
-        }
+            about_until: now,
+            from: 0.0,
+            aside: 0.0,
+            dropped: false,
+        };
+        life.about_until = now + life.some(ABOUT.0, ABOUT.1);
+        life
     }
 
     /// A number at random under `to` (xorshift).
@@ -162,14 +206,64 @@ impl Life {
         self.until = now + lasts;
     }
 
+    pub fn grab(&mut self, now: Instant) {
+        self.start(Act::Held, now, Duration::ZERO);
+    }
+
+    /// Let go at `height` px over its perch, `at` along it and `aside` px past
+    /// its end.
+    pub fn release(&mut self, now: Instant, at: f32, aside: f32, height: f32, chutes: bool) {
+        self.at = at.clamp(0.0, 1.0);
+        self.aside = aside;
+        self.from = height.max(0.0);
+        self.dropped = true;
+        self.about_until = self.about_until.max(now + LINGER);
+        if chutes && self.from > HIGH {
+            let lasts = Duration::from_secs_f32((self.from / SINK).clamp(0.8, 10.0));
+            self.start(Act::Chute, now, lasts);
+        } else {
+            // Past the end of the perch with no height, it still hops back.
+            let t = (2.0 * self.from / GRAVITY).sqrt().max(0.25);
+            self.start(Act::Fall, now, Duration::from_secs_f32(t));
+        }
+    }
+
+    /// How far into the act, 0..1.
+    fn progress(&self, now: Instant) -> f32 {
+        let lasts = self
+            .until
+            .saturating_duration_since(self.since)
+            .as_secs_f32();
+        (now.saturating_duration_since(self.since).as_secs_f32() / lasts.max(0.001)).clamp(0.0, 1.0)
+    }
+
+    /// How far past its perch's end it is, px.
+    pub fn aside(&self, now: Instant) -> f32 {
+        match self.act {
+            Act::Chute | Act::Fall => self.aside * (1.0 - self.progress(now)),
+            _ => 0.0,
+        }
+    }
+
+    /// 1 is there, 0 invisible.
+    pub fn opacity(&self, now: Instant) -> f32 {
+        match self.act {
+            Act::Vanish => 1.0 - self.progress(now),
+            Act::Appear => self.progress(now),
+            Act::Gone => 0.0,
+            _ => 1.0,
+        }
+    }
+
     pub fn clicked(&mut self, now: Instant) {
         let again = self
             .clicked
             .is_some_and(|c| now.saturating_duration_since(c) < STREAK);
         self.streak = if again { self.streak + 1 } else { 1 };
         self.clicked = Some(now);
-        // In the air it has other things to do.
-        if self.act.airborne() {
+        self.about_until = self.about_until.max(now + LINGER);
+        // In the air, or fading, it has other things to do.
+        if self.act.airborne() || matches!(self.act, Act::Vanish | Act::Gone | Act::Appear) {
             return;
         }
         if self.streak >= 3 {
@@ -181,16 +275,12 @@ impl Life {
 
     /// How high over its perch it is, px.
     pub fn lift(&self, now: Instant) -> f32 {
-        let lasts = self
-            .until
-            .saturating_duration_since(self.since)
-            .as_secs_f32();
-        let u = (now.saturating_duration_since(self.since).as_secs_f32() / lasts.max(0.001))
-            .clamp(0.0, 1.0);
+        let u = self.progress(now);
         match self.act {
             Act::Jump => 4.0 * u * (1.0 - u) * HOP_HEIGHT,
             Act::Leap => (1.0 - (1.0 - u) * (1.0 - u)) * LEAP_HEIGHT,
-            Act::Chute => (1.0 - u) * LEAP_HEIGHT,
+            Act::Chute => (1.0 - u) * self.from,
+            Act::Fall => (1.0 - u * u) * self.from,
             _ => 0.0,
         }
     }
@@ -211,19 +301,59 @@ impl Life {
     pub fn step(&mut self, now: Instant, world: World) {
         let dt = now.saturating_duration_since(self.stepped).as_secs_f32();
         self.stepped = now;
+        if self.act == Act::Held {
+            return;
+        }
         // What goes up comes down before anything else.
         if self.act.airborne() {
-            let speed = if self.act == Act::Jump { SPEED } else { DRIFT };
-            self.advance(speed, dt, world.width);
+            if !(self.dropped && self.act != Act::Jump) {
+                let speed = if self.act == Act::Jump { SPEED } else { DRIFT };
+                self.advance(speed, dt, world.width);
+            }
             if now >= self.until {
                 if self.act == Act::Leap {
+                    self.from = LEAP_HEIGHT;
+                    self.aside = 0.0;
                     self.start(Act::Chute, now, FALL);
+                } else if std::mem::take(&mut self.dropped) {
+                    self.start(Act::React, now, REACT);
                 } else {
                     let rest = self.some(600, 1500);
                     self.start(Act::Idle, now, rest);
                 }
             }
             return;
+        }
+        // Anything going on keeps it about, and brings it back.
+        let busy = world.excited || world.limit || world.music || world.working;
+        if busy {
+            self.about_until = self.about_until.max(now + LINGER);
+        }
+        match self.act {
+            Act::Gone if busy || now >= self.until => {
+                self.start(Act::Appear, now, FADE);
+                return;
+            }
+            Act::Appear if now >= self.until => {
+                let about = self.some(ABOUT.0, ABOUT.1);
+                self.about_until = self.about_until.max(now + about);
+                self.start(Act::Idle, now, Duration::from_millis(800));
+            }
+            Act::Vanish if busy => {
+                self.start(Act::Appear, now, FADE);
+                return;
+            }
+            Act::Vanish if now >= self.until => {
+                let away = self.some(AWAY.0, AWAY.1);
+                self.start(Act::Gone, now, away);
+                return;
+            }
+            Act::Gone | Act::Appear | Act::Vanish => return,
+            _ if !busy && now >= self.about_until => {
+                self.start(Act::Vanish, now, FADE);
+                return;
+            }
+            _ => {}
         }
         // A new notification is worth a party, asleep or not.
         let party = world.excited && !self.excited;
@@ -237,7 +367,12 @@ impl Life {
         if matches!(self.act, Act::React | Act::Happy | Act::Dizzy) && now < self.until {
             return;
         }
-        if world.away >= DOZE {
+        // At work, it does not doze off.
+        if world.working && matches!(self.act, Act::Sleep | Act::Idle | Act::Pause(_)) {
+            self.start(Act::Work, now, LIMIT);
+            return;
+        }
+        if world.away >= DOZE && !world.working {
             if self.act != Act::Sleep {
                 self.start(Act::Sleep, now, Duration::ZERO);
             }
@@ -250,7 +385,9 @@ impl Life {
         if self.act == Act::Walk {
             self.advance(SPEED, dt, world.width);
         }
-        let over = now >= self.until || (self.act == Act::Music && !world.music);
+        let over = now >= self.until
+            || (self.act == Act::Music && !world.music)
+            || (self.act == Act::Work && !world.working);
         if !over && self.act != Act::Sleep {
             return;
         }
@@ -268,7 +405,10 @@ impl Life {
     /// What it does between two walks: what goes on around it first.
     fn rest(&mut self, now: Instant, world: World) {
         let roll = self.roll(100);
-        if world.limit && roll < 35 {
+        if world.working && roll < 75 {
+            let lasts = self.some(8000, 15_000);
+            self.start(Act::Work, now, lasts);
+        } else if world.limit && roll < 35 {
             self.start(Act::Limit, now, LIMIT);
         } else if world.music && roll < 70 {
             let lasts = self.some(5000, 9000);
@@ -363,6 +503,46 @@ mod tests {
         life.clicked(after(t, 200));
         life.clicked(after(t, 400));
         assert_eq!(life.act, Act::Dizzy);
+    }
+
+    #[test]
+    fn it_hides_when_nothing_goes_on_and_not_when_busy() {
+        let t = Instant::now();
+        let mut life = Life::new(t, 7);
+        let mut gone = false;
+        for i in 1..20_000 {
+            life.step(after(t, i * 100), world());
+            gone |= life.act == Act::Gone;
+        }
+        assert!(gone);
+        let busy = World {
+            working: true,
+            ..world()
+        };
+        let mut life = Life::new(t, 7);
+        for i in 1..20_000 {
+            life.step(after(t, i * 100), busy);
+            assert!(!matches!(life.act, Act::Gone | Act::Vanish));
+        }
+    }
+
+    #[test]
+    fn dropped_from_high_it_parachutes_down_to_its_perch() {
+        let t = Instant::now();
+        let mut life = Life::new(t, 7);
+        life.grab(t);
+        life.step(after(t, 100), world());
+        assert_eq!(life.act, Act::Held);
+        life.release(after(t, 200), 0.3, -40.0, 450.0, true);
+        assert_eq!(life.act, Act::Chute);
+        assert!(life.lift(after(t, 300)) > 400.0);
+        assert!(life.aside(after(t, 300)) < -30.0);
+        for i in 3..200 {
+            life.step(after(t, i * 100), world());
+        }
+        assert!(!life.act.airborne());
+        assert_eq!(life.lift(after(t, 20_000)), 0.0);
+        assert!((life.at - 0.3).abs() < 0.5);
     }
 
     #[test]

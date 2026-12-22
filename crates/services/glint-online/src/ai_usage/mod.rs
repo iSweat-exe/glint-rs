@@ -123,6 +123,18 @@ static ACCOUNT: Feed<Account> = Feed::new("claude-account", Duration::from_secs(
     Ok(plan::account())
 });
 
+/// A log written this recently: Claude Code is at work.
+const WORKING: Duration = Duration::from_secs(60);
+
+static BUSY: Feed<bool> = Feed::new("claude-busy", Duration::from_secs(5), || {
+    Ok(logs::written(WORKING))
+});
+
+/// Claude Code is working on this PC (read every 5 s, while asked).
+pub fn claude_working() -> bool {
+    BUSY.get().is_some_and(|b| *b)
+}
+
 pub fn usage() -> Option<Arc<Usage>> {
     FEED.get()
 }

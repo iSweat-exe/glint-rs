@@ -14,4 +14,4 @@ mod pack;
 mod window;
 
 pub use pack::{packs, user_folder};
-pub use window::{Mascot, Perch, open, set_perch};
+pub use window::{Mascot, Perch, engaged, open, set_perch};

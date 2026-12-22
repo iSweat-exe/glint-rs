@@ -7,7 +7,7 @@ One section per version, the newest first. Glint shows it after an update.
 - Genie effect: minimized windows are drawn into their icon in the dock, and come back out of it (Settings > Dock: off, fast, normal or slow). Its DLL method is the smoothest, but anti-cheat and antivirus software may object to it: the Standard one loads nothing into other programs.
 - A bar at the top of the screen (off by default), with a drop in its middle: Claude and Codex usage, or what is playing, opening into a panel under the pointer. Four themes: dark, white, glass (the same glass as the dock), transparent.
 - The right of the top bar: notification icons under a chevron, Bluetooth device batteries, battery, sound, network, Bluetooth, quick settings, the time as Windows writes it, notifications.
-- A mascot on the dock (Settings, off by default), with Clawd: it walks, takes breaks, hops and parachutes, sleeps when you are away, and reacts to clicks, notifications, music, the night and your AI limits. Four sizes; you can add your own mascots.
+- A mascot on the dock (Settings, off by default), with Clawd: it walks, takes breaks, hops and parachutes, sleeps when you are away, and can be picked up and dropped (from high, by parachute), works when Claude Code does, hides now and then when nothing goes on, and reacts to clicks, notifications, music, the night and your AI limits. Four sizes; you can add your own mascots.
 - An app with a notification now jumps in the dock as on macOS, until you open it.
 - Opening a widget's panel is smoother.
 - Icon spacing in the dock: compact, normal or large.

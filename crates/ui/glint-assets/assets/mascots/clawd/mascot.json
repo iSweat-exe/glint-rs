@@ -57,6 +57,12 @@
     },
     "chute": {
       "fps": 2.0
+    },
+    "held": {
+      "fps": 5.0
+    },
+    "work": {
+      "fps": 7.1
     }
   },
   "pauses": [

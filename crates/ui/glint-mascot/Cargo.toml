@@ -21,6 +21,8 @@ workspace = true
 [dependencies]
 glint-assets.workspace = true
 glint-core.workspace = true
+glint-media.workspace = true
+glint-online.workspace = true
 glint-platform.workspace = true
 
 gpui.workspace = true

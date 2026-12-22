@@ -104,7 +104,7 @@ impl Dock {
                 );
                 self.on_bar(at, window)
             });
-        if on_bar {
+        if on_bar || (self.mascot.is_some() && glint_mascot::engaged()) {
             return true;
         }
         self.menus

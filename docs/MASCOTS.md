@@ -29,8 +29,13 @@ as chosen in Settings.
     notifies;
   - `limit` when an AI limit is nearly used up, `music` while something plays,
     `late` between midnight and 5;
+  - `held` while the user carries it, `work` while Claude Code writes;
   - `jump` for hops (and before a parachute), `chute` under the parachute.
     Without these pictures the mascot stays on the ground.
+It can be picked up and dropped: from high it comes down by parachute. With
+nothing going on it fades away for a minute or three now and then; a
+notification, music, a limit or Claude Code at work brings it back.
+
 - `pauses`: names of other animations of yours, played at random between two
   walks, e.g. `"pauses": ["coffee", "read"]` (listed in `animations` too).
 
