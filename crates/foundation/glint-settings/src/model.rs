@@ -124,6 +124,21 @@ impl Spacing {
     pub const ALL: [Spacing; 3] = [Spacing::Compact, Spacing::Normal, Spacing::Large];
 }
 
+/// The look of the top bar's drop.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BarTheme {
+    #[default]
+    Dark,
+    White,
+    Glass,
+    Transparent,
+}
+
+impl BarTheme {
+    pub const ALL: [Self; 4] = [Self::Dark, Self::White, Self::Glass, Self::Transparent];
+}
+
 /// How the genie hears of a minimize.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -421,6 +436,7 @@ pub struct DockSettings {
     pub genie_method: GenieMethod,
     /// The bar at the top of the screen, as macOS has one.
     pub menu_bar: bool,
+    pub menu_bar_theme: BarTheme,
     pub wiggle: bool,
     pub language: Language,
     pub hide_native_taskbar: bool,
@@ -468,6 +484,7 @@ impl Default for DockSettings {
             genie: Genie::Off,
             genie_method: GenieMethod::default(),
             menu_bar: false,
+            menu_bar_theme: BarTheme::default(),
             wiggle: true,
             language: Language::System,
             hide_native_taskbar: true,

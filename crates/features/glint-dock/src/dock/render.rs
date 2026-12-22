@@ -11,13 +11,12 @@ pub(super) const APPS_GRIP: f32 = 18.0;
 
 impl Dock {
     /// Icons bounce (apps asking for attention).
-    fn bouncing(&self, at: Instant) -> bool {
+    fn bouncing(&self) -> bool {
         self.animations
             && self
                 .apps
                 .iter()
-                .filter_map(|a| glint_apps::wants_attention(&a.app))
-                .any(|since| at.saturating_duration_since(since) < Duration::from_millis(1400))
+                .any(|a| glint_apps::wants_attention(&a.app).is_some())
     }
 }
 
@@ -39,7 +38,7 @@ impl Render for Dock {
             || self.menus.iter().any(|m| !m.grow.done(at))
             || !self.shifts.done(at)
             || self.wiggles(cx)
-            || self.bouncing(at)
+            || self.bouncing()
             || !self.landings.is_empty()
             || !self.arrivals.is_empty();
         if animating {

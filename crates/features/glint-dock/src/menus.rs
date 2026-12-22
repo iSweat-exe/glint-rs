@@ -14,11 +14,10 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, AnyView, Context, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, AnyView, Context, Hsla, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
-
-use gpui::prelude::FluentBuilder as _;
 
 use crate::dock::{Dock, Hover};
 use glint_geometry::motion::{
@@ -388,8 +387,12 @@ impl Menu {
     ) -> AnyElement {
         let s = self.grow.apply(self.shape, at);
         let p = self.grow.progress.at(at);
-        // Content fades in once the card has most of its size (it does not scale).
-        let content = ((p - 0.45) / 0.4).clamp(0.0, 1.0);
+        // Content comes once the card has most of its size (it does not scale).
+        // While the card moves it is drawn from the last frame (laid out again
+        // at each one, a panel cannot keep up with the screen), so its fade is
+        // a veil over it, not an opacity of its own.
+        let growing = !self.grow.done(at);
+        let content = ((p - 0.35) / 0.4).clamp(0.0, 1.0);
         let card = div()
             .id(("menu", index))
             .absolute()
@@ -397,7 +400,8 @@ impl Menu {
             .top(px(s.y))
             .w(px(s.w))
             .h(px(s.h))
-            .overflow_hidden()
+            // A clip that changes would have the content drawn anew.
+            .when(!growing, |d| d.overflow_hidden())
             .opacity(s.opacity)
             .child(paint::continuous(s.r, self.tint(th), Some(th.stroke)))
             .font_family(glint_ui::FONT)
@@ -411,11 +415,7 @@ impl Menu {
             .left(px(self.shape.x - s.x))
             .top(px(self.shape.y - s.y))
             .w(px(self.shape.w))
-            .h(px(self.shape.h))
-            .opacity(match self.kind {
-                MenuKind::Context | MenuKind::Preview => 1.0,
-                _ => content,
-            });
+            .h(px(self.shape.h));
         match self.kind {
             MenuKind::Context => card
                 .role(Role::Menu)
@@ -428,11 +428,36 @@ impl Menu {
                         .children(context_items(hovered, state, th, cx)),
                 )
                 .into_any_element(),
-            _ => card
-                .role(Role::Dialog)
-                .aria_label(self.kind.title())
-                .child(inner.children(self.view.clone()))
-                .into_any_element(),
+            _ => {
+                let fades = self.kind != MenuKind::Preview;
+                let shown = !fades || !growing || content > 0.0;
+                let view = self.view.clone().filter(|_| shown).map(|view| {
+                    if growing {
+                        view.cached(StyleRefinement::default().size_full())
+                            .into_any_element()
+                    } else {
+                        view.into_any_element()
+                    }
+                });
+                let veil = (fades && growing && content < 1.0).then(|| {
+                    let tint = self.tint(th);
+                    let color = Hsla {
+                        a: tint.a.max(0.85) * (1.0 - content),
+                        ..tint
+                    };
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .child(paint::continuous(s.r, color, None))
+                });
+                card.role(Role::Dialog)
+                    .aria_label(self.kind.title())
+                    .child(inner.children(view))
+                    .children(veil)
+                    .into_any_element()
+            }
         }
     }
 }

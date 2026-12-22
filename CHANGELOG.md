@@ -5,7 +5,9 @@ One section per version, the newest first. Glint shows it after an update.
 ## 0.3.0
 
 - Genie effect: minimized windows are drawn into their icon in the dock, and come back out of it (Settings > Dock: off, fast, normal or slow). Its DLL method is the smoothest, but anti-cheat and antivirus software may object to it: the Standard one loads nothing into other programs.
-- A bar at the top of the screen, as macOS has one (off by default).
+- A bar at the top of the screen (off by default), with a drop in its middle: Claude and Codex usage, or what is playing, opening into a panel under the pointer. Four themes: dark, white, glass, transparent.
+- An app with a notification now jumps in the dock as on macOS, until you open it.
+- Opening a widget's panel is smoother.
 - Icon spacing in the dock: compact, normal or large.
 - Choose how fast the dock comes out and goes away, and how long it waits before hiding.
 - Animations and the glass now follow your screen's refresh rate.

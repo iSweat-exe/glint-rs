@@ -2,9 +2,10 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The bar at the top of the screen, as macOS has one: Glint's menu and the
-//! app in front on the left; the notification icons, the network, the sound,
-//! the battery, the keyboard's language and the clock on the right.
+//! The bar at the top of the screen: Glint's menu and the app in front on the
+//! left; the notification icons, the network, the sound, the battery, the
+//! keyboard's language and the clock on the right, floating over the
+//! wallpaper; in the middle, a drop (`drop.rs`).
 //!
 //! Its window is taller than the bar, clipped to what it shows: the bar, and
 //! the menu while it is open. Its strip of the screen is reserved, so that
@@ -12,14 +13,18 @@
 
 #![forbid(unsafe_code)]
 
-use std::time::Duration;
+mod drop;
+
+use std::time::{Duration, Instant};
 
 use glint_desktop::shell::{self, Edge};
 use glint_desktop::tray;
+use glint_geometry::motion::{LINEAR, RISE, Slide};
 use glint_host::{MenuKind, Settings};
 use glint_i18n::{pick, t};
+use glint_media::playback;
 use glint_platform::{self as win, HWND, RECT};
-use glint_ui::{self as ui, Theme};
+use glint_ui as ui;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, ScrollDelta, ScrollEvent, SharedString,
@@ -28,8 +33,11 @@ use gpui::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-/// The bar's height, logical px.
-pub const HEIGHT: f32 = 30.0;
+/// The bar's height, logical px: the closed drop's.
+pub const HEIGHT: f32 = 34.0;
+/// The drop stays open this long after the pointer left it.
+const LINGER: Duration = Duration::from_millis(250);
+const OPEN_TIME: Duration = Duration::from_millis(240);
 /// The window's: the bar and the room of its menu.
 const WINDOW_HEIGHT: f32 = 300.0;
 const MENU_WIDTH: f32 = 240.0;
@@ -98,6 +106,10 @@ struct View {
     /// Behind the topmost windows while a window is dragged: Windows' snap
     /// layouts open at the top of the screen.
     behind: bool,
+    /// The drop's panel: 0 closed, 1 open.
+    open: Slide,
+    /// The pointer left the open drop.
+    left: Option<Instant>,
     /// The region last given to the window.
     region: Vec<(RECT, i32)>,
     _tick: Task<()>,
@@ -173,6 +185,8 @@ impl View {
             seen: Seen::default(),
             hidden: false,
             behind: false,
+            open: Slide::new(0.0, 0.0, Instant::now(), Duration::ZERO, LINEAR),
+            left: None,
             region: Vec::new(),
             _tick: tick,
         };
@@ -229,6 +243,20 @@ impl View {
             },
             0,
         )];
+        if let Some(shows) = drop::shows() {
+            // Where it is going, so that the region is not made each frame.
+            let (w, h) = drop::size(&shows, self.open.target().max(self.open.at(Instant::now())));
+            let logical = width as f32 / k;
+            region.push((
+                RECT {
+                    left: ((logical - w) / 2.0 * k) as i32,
+                    top: 0,
+                    right: ((logical + w) / 2.0 * k) as i32,
+                    bottom: (h * k).round() as i32 + 1,
+                },
+                0,
+            ));
+        }
         if self.menu {
             region.push((
                 RECT {
@@ -264,6 +292,37 @@ impl View {
             || (self.menu && (6.0..6.0 + MENU_WIDTH).contains(&x) && y < WINDOW_HEIGHT)
     }
 
+    /// The pointer is on the drop as it is now.
+    fn on_drop_shape(&self, window: &Window) -> bool {
+        let (Some(p), Some(w), Some(shows)) =
+            (win::cursor(), win::client_rect(self.hwnd), drop::shows())
+        else {
+            return false;
+        };
+        let k = window.scale_factor();
+        let (x, y) = ((p.x - w.left) as f32 / k, (p.y - w.top) as f32 / k);
+        let width = (w.right - w.left) as f32 / k;
+        let (dw, dh) = drop::size(&shows, self.open.at(Instant::now()));
+        y >= 0.0 && y <= dh && (x - width / 2.0).abs() <= dw / 2.0
+    }
+
+    fn slide_drop(&mut self, to: f32, cx: &mut Context<Self>) {
+        if self.open.target() != to {
+            self.open = self.open.retarget(Instant::now(), to, OPEN_TIME, RISE);
+            cx.notify();
+        }
+    }
+
+    /// The pointer moved on the drop.
+    pub(crate) fn hover_drop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.left = None;
+        if self.open.target() < 1.0 {
+            self.slide_drop(1.0, cx);
+            // The window's region grows before the drop does.
+            self.place(window);
+        }
+    }
+
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let screen = win::window_rect(self.hwnd)
             .and_then(|w| win::monitor_at((w.left + w.right) / 2, w.top + 1));
@@ -290,6 +349,15 @@ impl View {
             cx.notify();
         }
         self.pressed = pressed;
+        // Open under the pointer, closed a moment after it left.
+        if self.open.target() > 0.0 {
+            if self.on_drop_shape(window) {
+                self.left = None;
+            } else if self.left.get_or_insert_with(Instant::now).elapsed() >= LINGER {
+                self.left = None;
+                self.slide_drop(0.0, cx);
+            }
+        }
         self.place(window);
         // Asked for, the services keep reading; a change is then seen below.
         let _ = (
@@ -297,25 +365,26 @@ impl View {
             glint_system::hardware::snapshot(),
             glint_controls::controls(),
             tray::items(),
+            glint_online::ai_usage::usage(),
+            playback::media(),
         );
         let seen = Seen {
             app: front_app().unwrap_or_else(|| self.seen.app.clone()),
             minute: minute(),
             data: glint_core::feed::version(),
         };
-        if seen != self.seen {
+        // The open panel's playing time goes on.
+        let playing = self.open.target() > 0.0 && win::time::unix_ms() % 1000 < 100;
+        if seen != self.seen || playing {
             self.seen = seen;
             cx.notify();
         }
     }
 
-    fn theme(&self, cx: &App) -> Theme {
-        Theme::new(&self.settings.read(cx).v, false)
-    }
-
     /// Glint's menu, under its button.
-    fn menu_list(&self, th: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn menu_list(&self, look: &drop::Look, cx: &mut Context<Self>) -> AnyElement {
         type Run = fn(&mut View, &mut App);
+        let fg = look.fg;
         let entries: [(&'static str, Run); 5] = [
             (
                 pick("Glint Settings…", "Réglages de Glint…"),
@@ -339,7 +408,7 @@ impl View {
                 glint_controls::lock();
             }),
         ];
-        let hover = th.hover;
+        let hover = look.hover;
         div()
             .absolute()
             .left(px(6.0))
@@ -347,9 +416,9 @@ impl View {
             .w(px(MENU_WIDTH))
             .p(px(6.0))
             .rounded(px(10.0))
-            .bg(th.tint)
+            .bg(look.fill)
             .border_1()
-            .border_color(th.stroke)
+            .border_color(look.stroke)
             .flex()
             .flex_col()
             .child(
@@ -361,7 +430,7 @@ impl View {
                     .child(ui::text(
                         format!("Glint {}", glint_core::product::VERSION),
                         12.0,
-                        th.dim,
+                        look.dim,
                     )),
             )
             .children(entries.into_iter().enumerate().map(|(i, (label, run))| {
@@ -374,7 +443,7 @@ impl View {
                     .items_center()
                     .cursor_pointer()
                     .hover(move |s| s.bg(hover))
-                    .child(ui::text(label, 13.0, th.fg))
+                    .child(ui::text(label, 13.0, fg))
                     .on_click(cx.listener(move |bar, _, _, cx| {
                         bar.menu = false;
                         run(bar, cx);
@@ -386,11 +455,11 @@ impl View {
 }
 
 /// A clickable part of the bar.
-fn item(id: impl Into<SharedString>, th: &Theme) -> gpui::Stateful<gpui::Div> {
-    let hover = th.hover;
+fn item(id: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
+    let hover = gpui::white().opacity(0.16);
     div()
         .id(id.into())
-        .h(px(HEIGHT - 6.0))
+        .h(px(HEIGHT - 10.0))
         .px(px(6.0))
         .rounded(px(6.0))
         .flex()
@@ -400,9 +469,26 @@ fn item(id: impl Into<SharedString>, th: &Theme) -> gpui::Stateful<gpui::Div> {
         .hover(move |s| s.bg(hover))
 }
 
+/// Text floating on the wallpaper.
+fn label(text: impl Into<SharedString>, size: f32) -> AnyElement {
+    let text = text.into();
+    drop::floating(move |color| ui::strong(text.clone(), size, color).into_any_element())
+}
+
+fn icon(name: &'static str, size: f32) -> AnyElement {
+    drop::floating(move |color| ui::glyph(name, size, color).into_any_element())
+}
+
 impl Render for View {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let th = self.theme(cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.settings.read(cx).v.menu_bar_theme;
+        let at = glint_platform::frame_clock::next_vblank();
+        let open = self.open.at(at);
+        if !self.open.done(at) {
+            window.request_animation_frame();
+        }
+        let width = win::client_rect(self.hwnd)
+            .map_or(0.0, |w| (w.right - w.left) as f32 / window.scale_factor());
         let audio = glint_media::audio::output();
         let battery = glint_system::hardware::snapshot().and_then(|s| s.battery.clone());
         let language = glint_controls::controls().and_then(|c| c.language.clone());
@@ -410,7 +496,7 @@ impl Render for View {
         let tray = tray::items().unwrap_or_default();
         let icons = tray.iter().take(TRAY).enumerate().map(|(i, icon)| {
             let (left, right) = (icon.path.clone(), icon.path.clone());
-            item(format!("menu-bar-tray-{i}"), &th)
+            item(format!("menu-bar-tray-{i}"))
                 .aria_label(SharedString::from(icon.name.clone()))
                 .child(match &icon.icon {
                     Some(png) => div()
@@ -439,9 +525,9 @@ impl Render for View {
                 "speaker"
             };
             // A click mutes, the wheel changes the volume.
-            item("menu-bar-sound", &th)
-                .child(ui::glyph(glyph, 14.0, th.fg))
-                .child(ui::text(format!("{:.0}%", volume * 100.0), 12.0, th.fg))
+            item("menu-bar-sound")
+                .child(icon(glyph, 14.0))
+                .child(label(format!("{:.0}%", volume * 100.0), 12.0))
                 .on_click(move |_, _, _| glint_media::audio::mute_master(!muted))
                 .on_scroll(move |e: &ScrollEvent, _, _| {
                     let y = match e.delta {
@@ -461,32 +547,31 @@ impl Render for View {
             .gap(px(4.0))
             .children(icons)
             .child(
-                item("menu-bar-network", &th)
-                    .child(ui::glyph("wifi", 14.0, th.fg))
+                item("menu-bar-network")
+                    .child(icon("wifi", 14.0))
                     .on_click(|_, _, _| win::process::open("ms-availablenetworks:")),
             )
             .children(sound)
             .children(battery.map(|b| {
-                item("menu-bar-battery", &th)
-                    .child(ui::text(
+                item("menu-bar-battery")
+                    .child(label(
                         format!(
                             "{}{:.0}%",
                             if b.charging { "⚡" } else { "" },
                             b.level * 100.0
                         ),
                         12.0,
-                        th.fg,
                     ))
                     .on_click(|_, _, _| win::process::open("ms-settings:batterysaver"))
             }))
             .children(language.map(|(code, _)| {
-                item("menu-bar-language", &th)
-                    .child(ui::text(code, 12.0, th.fg))
+                item("menu-bar-language")
+                    .child(label(code, 12.0))
                     .on_click(|_, _, _| glint_controls::next_language())
             }))
             .child(
-                item("menu-bar-clock", &th)
-                    .child(ui::text(clock(), 12.5, th.fg))
+                item("menu-bar-clock")
+                    .child(label(clock(), 12.5))
                     .on_click(|_, _, _| glint_controls::notifications()),
             );
 
@@ -495,8 +580,8 @@ impl Render for View {
             .items_center()
             .gap(px(4.0))
             .child(
-                item("menu-bar-glint", &th)
-                    .child(ui::glyph("command", 15.0, th.fg))
+                item("menu-bar-glint")
+                    .child(icon("command", 15.0))
                     .on_click(cx.listener(|bar, _, window, cx| {
                         bar.menu = !bar.menu;
                         // This press must not close what it opens.
@@ -505,11 +590,11 @@ impl Render for View {
                         cx.notify();
                     })),
             )
-            .child(
-                div()
-                    .px(px(6.0))
-                    .child(ui::strong(self.seen.app.clone(), 13.0, th.fg)),
-            );
+            .child(div().px(px(6.0)).child(label(self.seen.app.clone(), 13.0)));
+
+        let drop = drop::shows().map(|shows| self.drop_view(&shows, theme, open, width, cx));
+        // The menu keeps a ground of its own in every theme.
+        let look = drop::look(theme, 1.0);
 
         div()
             .size_full()
@@ -519,14 +604,14 @@ impl Render for View {
                 div()
                     .w_full()
                     .h(px(HEIGHT))
-                    .px(px(6.0))
-                    .bg(th.tint)
+                    .px(px(8.0))
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(left)
                     .child(right),
             )
-            .children(self.menu.then(|| self.menu_list(&th, cx)))
+            .children(drop)
+            .children(self.menu.then(|| self.menu_list(&look, cx)))
     }
 }

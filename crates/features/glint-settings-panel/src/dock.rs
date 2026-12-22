@@ -11,7 +11,7 @@ use gpui::{
 
 use glint_i18n::{pick, t};
 use glint_settings::{
-    BarSize, DockSettings, DockTiming, Genie, GenieMethod, Position, Preset, Spacing,
+    BarSize, BarTheme, DockSettings, DockTiming, Genie, GenieMethod, Position, Preset, Spacing,
 };
 use glint_ui::{self as ui, Btn, Theme};
 
@@ -346,6 +346,24 @@ impl SettingsPanel {
                             s.menu_bar,
                             th,
                             on(st, |d, v: bool| d.menu_bar = v),
+                        ),
+                    )
+                    .into_any_element(),
+                    ui::row(
+                        pick("Top bar theme", "Thème de la barre du haut"),
+                        None,
+                        th,
+                        ui::segmented(
+                            "menu-bar-theme",
+                            vec![
+                                pick("Dark", "Sombre").into(),
+                                pick("White", "Blanc").into(),
+                                pick("Glass", "Verre").into(),
+                                pick("Transparent", "Transparent").into(),
+                            ],
+                            BarTheme::ALL.iter().position(|v| *v == s.menu_bar_theme),
+                            th,
+                            on(st, move |d, i: usize| d.menu_bar_theme = BarTheme::ALL[i]),
                         ),
                     )
                     .into_any_element(),

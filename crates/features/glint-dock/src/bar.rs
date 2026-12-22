@@ -77,14 +77,17 @@ pub fn separator_width(k: f32) -> f32 {
     SEPARATOR * k
 }
 
-/// How far an icon bounces `since` it asked for attention (px up).
+/// One jump of an icon asking for attention.
+const JUMP: f32 = 0.72;
+/// How high it goes, px.
+pub const JUMP_HEIGHT: f32 = 20.0;
+
+/// How far up an icon is, `since` it asked for attention: it jumps as on
+/// macOS, one jump after the other under gravity, until the app is opened.
 pub fn bounce(since: Instant, at: Instant) -> f32 {
-    const TIME: f32 = 1.3;
     let t = at.saturating_duration_since(since).as_secs_f32();
-    if t >= TIME {
-        return 0.0;
-    }
-    (t / TIME * std::f32::consts::PI * 3.0).sin().abs() * 12.0 * (1.0 - t / TIME)
+    let u = (t / JUMP).fract();
+    4.0 * u * (1.0 - u) * JUMP_HEIGHT
 }
 
 /// How long an icon moves after a window landed in it.
@@ -225,10 +228,13 @@ mod tests {
     }
 
     #[test]
-    fn icons_bounce_then_rest() {
+    fn an_icon_asking_for_attention_keeps_jumping() {
         let now = Instant::now();
-        assert_eq!(bounce(now, now), 0.0);
-        assert!(bounce(now, now + Duration::from_millis(220)) > 5.0);
-        assert_eq!(bounce(now, now + Duration::from_secs(2)), 0.0);
+        let after = |ms| bounce(now, now + Duration::from_millis(ms));
+        assert_eq!(after(0), 0.0);
+        assert!(after(360) > JUMP_HEIGHT - 0.1);
+        assert!(after(720) < 0.5);
+        // Still at it a minute later.
+        assert!(after(60_120) > 1.0);
     }
 }

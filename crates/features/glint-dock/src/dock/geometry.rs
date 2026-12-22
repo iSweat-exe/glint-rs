@@ -189,13 +189,17 @@ impl Dock {
     }
 
     /// Room over the bar for the icons that bounce.
-    fn bounce_room(&self, now: Instant) -> f32 {
-        let bouncing = self
-            .apps
-            .iter()
-            .filter_map(|a| glint_apps::wants_attention(&a.app))
-            .any(|since| now.saturating_duration_since(since) < Duration::from_secs(2));
-        if bouncing { 14.0 } else { 0.0 }
+    fn bounce_room(&self) -> f32 {
+        let bouncing = self.animations
+            && self
+                .apps
+                .iter()
+                .any(|a| glint_apps::wants_attention(&a.app).is_some());
+        if bouncing {
+            bar::JUMP_HEIGHT + 4.0
+        } else {
+            0.0
+        }
     }
 
     /// Both windows take clicks (and show) only on the pill and the menus,
@@ -218,7 +222,7 @@ impl Dock {
                 None => (
                     p.x - self.deficit / 2.0,
                     p.x + p.w + self.deficit / 2.0,
-                    self.bounce_room(now),
+                    self.bounce_room(),
                     p.r + m,
                 ),
             };
