@@ -27,12 +27,22 @@ impl SettingsPanel {
 
         out.push(Item::new(
             Key::Updates,
-            ui::section(tt.updates, None, th, vec![self.updates_row(th)]),
+            ui::section(
+                tt.updates,
+                Some(Key::Updates.hint().into()),
+                th,
+                vec![self.updates_row(th)],
+            ),
         ));
 
         out.push(Item::new(
             Key::WhatsNew,
-            ui::section(t().whats_new.eyebrow, None, th, self.notes(th, cx)),
+            ui::section(
+                t().whats_new.eyebrow,
+                Some(Key::WhatsNew.hint().into()),
+                th,
+                self.notes(th, cx),
+            ),
         ));
 
         // Performance.
