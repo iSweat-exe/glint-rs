@@ -4,25 +4,23 @@
 
 //! Hiding Windows' taskbar, and putting it back whatever happens.
 //!
-//! Hiding it takes auto-hide, which frees its space; but apps then leave 1 or
-//! 2 px free at the bottom of a maximized window, for a taskbar that will not
-//! come. So the hidden taskbars are also taken off the shell's list of
-//! auto-hide bars.
+//! Hiding it takes auto-hide, which frees its space; but apps that ask whether
+//! the taskbar hides itself then leave 2 px free at the edge of a maximized
+//! window. The tray listener answers them that it does not.
 //!
 //! A marker file holds the original state before anything is touched. Quit,
 //! Ctrl+C, panics and the end of the session restore it; if the process is
 //! killed, the next start finds the marker and restores first.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::UI::Shell::{
-    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, ABM_GETSTATE,
-    ABM_SETAUTOHIDEBAREX, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
+    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowExW, GetMessageW, GetShellWindow,
@@ -34,9 +32,6 @@ use windows::core::{BOOL, PCWSTR, w};
 
 /// Explorer shows its taskbar again on some events: checked this often, ms.
 const CHECK: u32 = 500;
-/// And it may list itself as an auto-hide bar again (the screens changed):
-/// looked at once in this many checks.
-const EDGES_EVERY: u32 = 10;
 
 /// Held while Explorer is spoken to directly.
 static DIRECT: Mutex<()> = Mutex::new(());
@@ -99,8 +94,6 @@ trait Tray {
     fn set_state(&self, main: HWND, state: u32);
     fn conceal(&self, tray: HWND, hidden: bool);
     fn is_visible(&self, tray: HWND) -> bool;
-    /// Takes the taskbars off the shell's auto-hide bars.
-    fn free_edges(&self, trays: &[HWND]);
 }
 
 struct Explorer;
@@ -154,7 +147,8 @@ impl Tray for Explorer {
     }
 
     fn state(&self, main: HWND) -> u32 {
-        unsafe { SHAppBarMessage(ABM_GETSTATE, &mut appbar(main, 0)) as u32 }
+        // Explorer itself: the tray listener would answer as to another app.
+        explorer_first(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut appbar(main, 0)) as u32 })
     }
 
     fn set_state(&self, main: HWND, state: u32) {
@@ -173,39 +167,10 @@ impl Tray for Explorer {
     fn is_visible(&self, tray: HWND) -> bool {
         unsafe { IsWindowVisible(tray) }.as_bool()
     }
-
-    fn free_edges(&self, trays: &[HWND]) {
-        explorer_first(|| {
-            for monitor in crate::monitor::monitors() {
-                for edge in [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM] {
-                    let mut d = APPBARDATA {
-                        cbSize: size_of::<APPBARDATA>() as u32,
-                        uEdge: edge,
-                        rc: monitor.rect,
-                        ..Default::default()
-                    };
-                    let found = unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut d) };
-                    let bar = HWND(found as *mut _);
-                    // Another program's auto-hide bar stays.
-                    if !trays.contains(&bar) {
-                        continue;
-                    }
-                    d.hWnd = bar;
-                    d.lParam = LPARAM(0);
-                    if unsafe { SHAppBarMessage(ABM_SETAUTOHIDEBAREX, &mut d) } == 0 {
-                        log::warn!("taskbar: still listed as an auto-hide bar (edge {edge})");
-                    } else {
-                        log::info!("taskbar: taken off the auto-hide bars (edge {edge})");
-                    }
-                }
-            }
-        });
-    }
 }
 
-/// Auto-hide releases the space the taskbar reserves; then it is hidden, and
-/// taken off the auto-hide bars (`edges`: looked at even if nothing changed).
-fn hide_with(t: &impl Tray, marker: &Path, edges: bool) {
+/// Auto-hide releases the space the taskbar reserves; then it is hidden.
+fn hide_with(t: &impl Tray, marker: &Path) {
     let trays = t.windows();
     let Some(&main) = trays.first() else {
         return;
@@ -221,15 +186,10 @@ fn hide_with(t: &impl Tray, marker: &Path, edges: bool) {
         }
         t.set_state(main, ABS_AUTOHIDE);
     }
-    let mut concealed = false;
-    for &w in &trays {
+    for w in trays {
         if t.is_visible(w) {
             t.conceal(w, true);
-            concealed = true;
         }
-    }
-    if concealed || edges {
-        t.free_edges(&trays);
     }
 }
 
@@ -244,13 +204,7 @@ fn restore_with(t: &impl Tray, marker: &Path) {
         return;
     };
     // Unreadable: Windows' default, always shown.
-    let state = text.trim().parse().unwrap_or(0);
-    // Explorer lists itself again as an auto-hide bar only when auto-hide
-    // comes on.
-    if state & ABS_AUTOHIDE != 0 {
-        t.set_state(main, state & !ABS_AUTOHIDE);
-    }
-    t.set_state(main, state);
+    t.set_state(main, text.trim().parse().unwrap_or(0));
     for w in trays {
         t.conceal(w, false);
     }
@@ -315,12 +269,7 @@ fn check(first: bool) {
         restore_with(&Explorer, &w.marker);
     }
     if w.hidden {
-        static CHECKS: AtomicU32 = AtomicU32::new(0);
-        let edges = first
-            || CHECKS
-                .fetch_add(1, Ordering::Relaxed)
-                .is_multiple_of(EDGES_EVERY);
-        hide_with(&Explorer, &w.marker, edges);
+        hide_with(&Explorer, &w.marker);
     }
 }
 
@@ -391,8 +340,6 @@ mod tests {
     struct Fake {
         state: RefCell<u32>,
         hidden: RefCell<Vec<bool>>,
-        states: RefCell<Vec<u32>>,
-        freed: RefCell<u32>,
     }
 
     impl Fake {
@@ -400,8 +347,6 @@ mod tests {
             Fake {
                 state: RefCell::new(state),
                 hidden: RefCell::new(vec![false; bars]),
-                states: RefCell::default(),
-                freed: RefCell::new(0),
             }
         }
     }
@@ -417,16 +362,12 @@ mod tests {
         }
         fn set_state(&self, _: HWND, s: u32) {
             *self.state.borrow_mut() = s;
-            self.states.borrow_mut().push(s);
         }
         fn conceal(&self, w: HWND, hidden: bool) {
             self.hidden.borrow_mut()[w.0 as usize - 1] = hidden;
         }
         fn is_visible(&self, w: HWND) -> bool {
             !self.hidden.borrow()[w.0 as usize - 1]
-        }
-        fn free_edges(&self, _: &[HWND]) {
-            *self.freed.borrow_mut() += 1;
         }
     }
 
@@ -442,8 +383,8 @@ mod tests {
     fn hidden_then_put_back() {
         let (m, t) = (marker("cycle"), Fake::new(2, ON_TOP));
         // Twice: auto-hide is never taken for the original state.
-        hide_with(&t, &m, false);
-        hide_with(&t, &m, false);
+        hide_with(&t, &m);
+        hide_with(&t, &m);
         assert_eq!(*t.state.borrow(), ABS_AUTOHIDE);
         assert_eq!(*t.hidden.borrow(), [true, true]);
         restore_with(&t, &m);
@@ -455,9 +396,9 @@ mod tests {
     #[test]
     fn a_bar_explorer_showed_is_hidden_again() {
         let (m, t) = (marker("again"), Fake::new(2, 0));
-        hide_with(&t, &m, false);
+        hide_with(&t, &m);
         t.hidden.borrow_mut()[1] = false;
-        hide_with(&t, &m, false);
+        hide_with(&t, &m);
         assert_eq!(*t.hidden.borrow(), [true, true]);
         restore_with(&t, &m);
     }
@@ -472,7 +413,7 @@ mod tests {
     #[test]
     fn explorer_restarting_keeps_the_marker() {
         let (m, t) = (marker("explorer"), Fake::new(1, ON_TOP));
-        hide_with(&t, &m, false);
+        hide_with(&t, &m);
         restore_with(&Fake::new(0, 0), &m);
         assert!(m.exists());
         restore_with(&t, &m);
@@ -482,33 +423,10 @@ mod tests {
     #[test]
     fn an_unreadable_marker_shows_the_taskbar() {
         let (m, t) = (marker("garbage"), Fake::new(1, ON_TOP));
-        hide_with(&t, &m, false);
+        hide_with(&t, &m);
         std::fs::write(&m, "garbage").unwrap();
         restore_with(&t, &m);
         assert_eq!(*t.state.borrow(), 0);
         assert!(!t.hidden.borrow()[0]);
-    }
-
-    #[test]
-    fn a_hidden_taskbar_leaves_the_auto_hide_bars() {
-        let (m, t) = (marker("edges"), Fake::new(1, ON_TOP));
-        hide_with(&t, &m, false);
-        assert_eq!(*t.freed.borrow(), 1);
-        // Nothing changed: not asked again, unless it is time to look.
-        hide_with(&t, &m, false);
-        assert_eq!(*t.freed.borrow(), 1);
-        hide_with(&t, &m, true);
-        assert_eq!(*t.freed.borrow(), 2);
-        restore_with(&t, &m);
-    }
-
-    #[test]
-    fn a_taskbar_that_hid_itself_lists_itself_again() {
-        let (m, t) = (marker("relist"), Fake::new(1, ABS_AUTOHIDE));
-        hide_with(&t, &m, false);
-        t.states.borrow_mut().clear();
-        restore_with(&t, &m);
-        // Off, then on again.
-        assert_eq!(*t.states.borrow(), [0, ABS_AUTOHIDE]);
     }
 }
