@@ -12,3 +12,4 @@ pub mod genie;
 pub mod magnify;
 pub mod motion;
 pub mod scroll;
+pub mod spread;

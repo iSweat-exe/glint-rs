@@ -79,12 +79,25 @@ impl Render for Dock {
             .map(|(i, m)| m.render(i, at, &th, self.hovered, &state, cx))
             .collect();
         let scrolls = self.view.is_some();
+        // The widgets of the bar, with or without their tiles.
+        let faces = Theme {
+            tiles: self.settings.read(cx).v.widget_backgrounds,
+            ..th
+        };
+        self.spread_drawn = self.spread(window, self.magnifier.widening());
         let mut slots: Vec<_> = self
             .layout
             .clone()
             .into_iter()
             .enumerate()
-            .map(|(i, s)| self.slot(i, s, at, &th, window, cx))
+            .map(|(i, s)| {
+                let el = self.slot(i, s, at, &faces, window, cx);
+                if s == Slot::Separator && self.parts_nothing(i) {
+                    div().flex_none().opacity(0.0).child(el).into_any_element()
+                } else {
+                    el
+                }
+            })
             .collect();
         self.again = glint_widgets::next_redraw();
         let add = self.editing.then(|| {
@@ -117,6 +130,8 @@ impl Render for Dock {
         slots.extend(add.map(IntoElement::into_any_element));
         if scrolls {
             slots = self.scrolling_row(slots, window, &th);
+        } else if self.m.full {
+            slots = self.spaced(slots);
         }
 
         div()
@@ -144,7 +159,6 @@ impl Render for Dock {
                     .text_color(th.fg)
                     .flex()
                     .items_center()
-                    .when(self.m.full, |d| d.justify_center())
                     .gap(px(self.m.gap))
                     .px(px(self.m.pad))
                     .font_family(glint_ui::FONT)
@@ -181,6 +195,43 @@ impl Render for Dock {
             .child(pointer_events(cx.entity()))
             .children(self.drag.is_some().then(|| drag_events(cx.entity())))
             .children(self.pan.is_some().then(|| scroll::pan_events(cx.entity())))
+    }
+}
+
+impl Dock {
+    /// With the widgets apart, a separator at an end of the bar or against
+    /// the room between them parts nothing: it is not drawn.
+    fn parts_nothing(&self, at: usize) -> bool {
+        let (_, split) = self.arrange;
+        if !split || self.editing {
+            return false;
+        }
+        let apps = self.layout.iter().position(|s| *s == Slot::Apps);
+        at == 0
+            || at + 1 == self.layout.len()
+            || apps.is_some_and(|apps| at + 1 == apps || at == apps + 1)
+    }
+
+    /// The row of a full-width bar, with the room it leaves where it goes.
+    fn spaced(&self, slots: Vec<gpui::AnyElement>) -> Vec<gpui::AnyElement> {
+        let spread = self.spread_drawn;
+        let mut out = Vec::with_capacity(slots.len() + 3);
+        for (i, el) in slots.into_iter().enumerate() {
+            let first = if i == 0 { spread.left } else { 0.0 };
+            let room = first + self.lead(&spread, i);
+            if room > 0.0 {
+                // Less the gap the spacer adds.
+                out.push(
+                    div()
+                        .flex_none()
+                        .w(px(room))
+                        .ml(px(-self.m.gap))
+                        .into_any_element(),
+                );
+            }
+            out.push(el);
+        }
+        out
     }
 }
 

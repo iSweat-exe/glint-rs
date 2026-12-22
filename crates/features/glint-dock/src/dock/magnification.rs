@@ -152,10 +152,9 @@ impl Dock {
         } else {
             pill.y - y
         };
-        let Some(left) = self.apps_left().filter(|_| out > 0.0) else {
+        let Some(mut from) = self.apps_x(window).filter(|_| out > 0.0) else {
             return false;
         };
-        let mut from = self.content_left(window) + left;
         (0..self.apps.len()).any(|i| {
             let scale = self.magnifier.scale(i);
             let to = from + self.m.app_slot * scale;
@@ -186,6 +185,25 @@ impl Dock {
         }
     }
 
+    /// The cursor's x in the row at rest, from the bar's content's start.
+    fn in_row(&self, x: f32, window: &Window) -> f32 {
+        let rest = self.spread(window, 0.0);
+        let origin = rest.left + rest.before;
+        let (align, _) = self.arrange;
+        let Some(apps) = self.apps_left().filter(|_| align != Align::Middle) else {
+            // Grown about their middle: both ends move as much.
+            return x - origin;
+        };
+        // Grown to one side: from the end that stays.
+        let (n, slot, max) = (self.apps.len(), self.m.app_slot, self.magnifier.max);
+        let (start, width) = (origin + apps, n as f32 * slot);
+        if align == Align::Start {
+            apps + magnify::unstretch(x - start, n, max, slot)
+        } else {
+            apps + width - magnify::unstretch(start + width - x, n, max, slot)
+        }
+    }
+
     /// Gives the icons their scales at `at`.
     pub(super) fn magnify(&mut self, at: Instant, window: &Window, cx: &App) {
         let pointer = self.magnify_pointer(window, cx);
@@ -193,8 +211,7 @@ impl Dock {
         if max > 1.0 {
             self.magnifier.max = max;
         }
-        // The bar widens on both sides of its centre: the cursor, in base px.
-        let x = pointer.map(|(x, _)| x - Self::area(window).0 / 2.0 + self.base_width() / 2.0);
+        let x = pointer.map(|(x, _)| self.in_row(x, window));
         let left = self.apps_left();
         let apps = self.apps.len();
         let slot = self.m.app_slot;
@@ -230,8 +247,14 @@ impl Dock {
             return None;
         }
         let max = self.magnifier.max;
-        let half = (self.base_width() + magnify::extra(max, self.m.app_slot)) / 2.0 + 1.0;
         let pill = self.pill(window);
+        // A bar of the full width is whole whatever its content does: cut to
+        // its content, its ends would be missing.
+        let half = if self.m.full {
+            pill.w / 2.0
+        } else {
+            (self.base_width() + magnify::extra(max, self.m.app_slot)) / 2.0 + 1.0
+        };
         let center = pill.x + pill.w / 2.0;
         // Whole px: the same zone on every frame.
         Some((

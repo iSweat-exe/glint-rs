@@ -44,6 +44,7 @@ use glint_apps::AppWindow;
 use glint_desktop::shell::{self, Edge};
 use glint_geometry::motion::{Shape, Slide};
 use glint_geometry::scroll::Scroll;
+use glint_geometry::spread::{Align, Spread};
 use glint_glass as glass;
 use glint_glass::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};
 use glint_host::{Ctx, DockHost, Dragged, MenuKind, Settings};
@@ -219,6 +220,10 @@ pub struct Dock {
     covered_since: Instant,
     /// The dock's strip of the screen is its own.
     reserved: bool,
+    /// Full width: where the content is gathered, the widgets apart or not.
+    arrange: (Align, bool),
+    /// The room around the apps as last drawn (for the drag of an item).
+    spread_drawn: Spread,
     /// The screen the dock moved to (0: where it started), the one it is
     /// going to, the one whose edge is pushed since when.
     home: isize,
@@ -328,6 +333,7 @@ impl Dock {
         });
         let v = settings.read(cx).v.clone();
         let layout = layout::slots(&v);
+        let arrange = layout::arrangement(&v);
         let apps = bar::bar_apps(v.pins.as_deref().unwrap_or_default());
         let m = extras::metrics(&v);
         let top = v.position == Position::Top;
@@ -377,6 +383,8 @@ impl Dock {
             covered: false,
             covered_since: now,
             reserved: false,
+            arrange,
+            spread_drawn: Spread::default(),
             home: 0,
             moving: None,
             summon: None,

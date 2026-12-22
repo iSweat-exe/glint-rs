@@ -71,6 +71,8 @@ pub struct Theme {
     /// `--c-popover`: menus over a panel.
     pub popover: Hsla,
     pub light: bool,
+    /// Widgets are drawn on tiles.
+    pub tiles: bool,
 }
 
 pub(crate) const WHITE: Hsla = Hsla {
@@ -181,6 +183,7 @@ impl Theme {
                 card_hover: k(0.08),
                 popover: rgba(0xfafafc, 0.98),
                 light,
+                tiles: true,
             };
         }
         // Dark set; the tint depends on the style.
@@ -231,6 +234,7 @@ impl Theme {
             card_hover: w(0.08),
             popover: rgba(0x1e1e20, 0.98),
             light,
+            tiles: true,
         }
     }
 }

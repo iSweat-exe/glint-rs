@@ -67,6 +67,7 @@ impl Dock {
                 }
             }
         }
+        self.arrange = layout::arrangement(&s);
         let layout = layout::slots(&s);
         if layout != self.layout {
             // A widget just added, or resized, comes in view.

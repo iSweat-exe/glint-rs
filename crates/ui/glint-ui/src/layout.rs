@@ -24,8 +24,9 @@ pub fn section(
     let mut card = div()
         .flex()
         .flex_col()
-        .px(px(14.0))
-        .rounded(px(12.0))
+        // Settings' cards: concentric with their panel.
+        .px(px(12.0))
+        .rounded(px(22.0))
         .bg(th.fill)
         .border(px(0.5))
         .border_color(th.surface_stroke);

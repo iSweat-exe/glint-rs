@@ -8,7 +8,7 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, Entity,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Div, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, Point, Render, ShapedLine, SharedString, Styled, TextRun,
@@ -564,7 +564,7 @@ impl Field {
     }
 
     /// A field in its box (28 px high, on `--c-field`).
-    pub fn boxed(field: &Entity<Field>, th: &Theme, cx: &App) -> impl IntoElement + use<> {
+    pub fn boxed(field: &Entity<Field>, th: &Theme, cx: &App) -> Div {
         let focused = field.read(cx).focus.clone();
         let accent = th.accent;
         div()

@@ -11,7 +11,8 @@ use gpui::{
 
 use glint_i18n::{pick, t};
 use glint_settings::{
-    BarSize, DockPadding, DockSettings, EDGE_GAP, EDGE_GAP_MAX, Position, Preset, Spacing,
+    BarSize, DockPadding, DockSettings, EDGE_GAP, EDGE_GAP_MAX, FullAlign, Position, Preset,
+    Spacing,
 };
 use glint_ui::{self as ui, Btn, Theme};
 
@@ -131,6 +132,31 @@ impl SettingsPanel {
                 on(st, move |d, i: usize| d.bar_size = sizes[i]),
             ),
         );
+        let not_full = (s.bar_size != BarSize::Full).then(|| {
+            pick(
+                "Only with the full width size.",
+                "Seulement avec la taille pleine largeur.",
+            )
+        });
+        out.push(
+            self.card(Key::FullAlign, not_full, th).choices(
+                FullAlign::ALL.iter().position(|a| *a == s.full_align),
+                [
+                    pick("Left", "À gauche"),
+                    pick("Center", "Au centre"),
+                    pick("Right", "À droite"),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, label)| Choice::drawn(label, pictures::full(i, s.full_split)))
+                .collect(),
+                on(st, |d, i: usize| d.full_align = FullAlign::ALL[i]),
+            ),
+        );
+        out.push(
+            self.card(Key::FullSplit, not_full, th)
+                .switch(s.full_split, on(st, |d, v: bool| d.full_split = v)),
+        );
         out.push(
             self.card(Key::Spacing, None, th).choices(
                 Spacing::ALL.iter().position(|v| *v == s.spacing),
@@ -157,6 +183,14 @@ impl SettingsPanel {
                 on(st, move |d, i: usize| d.padding = DockPadding::ALL[i]),
             ),
         );
+        out.push(self.card(Key::WidgetBackgrounds, None, th).choices(
+            Some(usize::from(!s.widget_backgrounds)),
+            vec![
+                Choice::drawn(pick("With", "Avec"), pictures::widgets(true)),
+                Choice::drawn(pick("Without", "Sans"), pictures::widgets(false)),
+            ],
+            on(st, |d, i: usize| d.widget_backgrounds = i == 0),
+        ));
         let gap = s.edge_gap.min(EDGE_GAP_MAX);
         let full = (s.bar_size == BarSize::Full).then(|| {
             pick(
@@ -189,6 +223,10 @@ impl SettingsPanel {
             ],
             on(st, move |d, i: usize| d.position = positions[i]),
         ));
+        out.push(
+            self.card(Key::ReserveSpace, None, th)
+                .switch(s.reserve_space, on(st, |d, v: bool| d.reserve_space = v)),
+        );
 
         out.push(group(tt.editing, th));
         out.push(

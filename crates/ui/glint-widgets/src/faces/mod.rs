@@ -41,7 +41,12 @@ use crate::model::Instance;
 
 /// The tile under a widget: its fill and its hairline.
 pub fn surface(th: &Theme) -> impl IntoElement {
-    paint::continuous(zoomed(ITEM_R), th.surface, Some(th.surface_stroke))
+    let (fill, stroke) = if th.tiles {
+        (th.surface, Some(th.surface_stroke))
+    } else {
+        (gpui::transparent_black(), None)
+    };
+    paint::continuous(zoomed(ITEM_R), fill, stroke)
 }
 
 /// A widget. `live`: its own buttons work. `sample`: an example of it, for

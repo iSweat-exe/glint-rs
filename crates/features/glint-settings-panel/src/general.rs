@@ -57,10 +57,6 @@ impl SettingsPanel {
             on(st, |d, v: bool| d.hide_native_taskbar = v),
         ));
         out.push(
-            self.card(Key::ReserveSpace, None, th)
-                .switch(s.reserve_space, on(st, |d, v: bool| d.reserve_space = v)),
-        );
-        out.push(
             self.card(Key::FollowScreen, None, th)
                 .switch(s.follow_screen, on(st, |d, v: bool| d.follow_screen = v)),
         );

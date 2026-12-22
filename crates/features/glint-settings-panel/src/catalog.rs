@@ -22,10 +22,14 @@ pub(crate) enum Key {
     AccentColor,
     Presets,
     BarSize,
+    FullAlign,
+    FullSplit,
     Spacing,
     Padding,
+    WidgetBackgrounds,
     Height,
     Position,
+    ReserveSpace,
     Wiggle,
     FrameRate,
     GlassFps,
@@ -45,7 +49,6 @@ pub(crate) enum Key {
     Language,
     Startup,
     HideTaskbar,
-    ReserveSpace,
     FollowScreen,
     Launcher,
     Config,
@@ -57,7 +60,7 @@ pub(crate) enum Key {
 
 impl Key {
     /// In the pages' order.
-    pub const ALL: [Key; 42] = [
+    pub const ALL: [Key; 45] = [
         Key::Theme,
         Key::GlassLook,
         Key::GlassTint,
@@ -69,10 +72,14 @@ impl Key {
         Key::AccentColor,
         Key::Presets,
         Key::BarSize,
+        Key::FullAlign,
+        Key::FullSplit,
         Key::Spacing,
         Key::Padding,
+        Key::WidgetBackgrounds,
         Key::Height,
         Key::Position,
+        Key::ReserveSpace,
         Key::Wiggle,
         Key::FrameRate,
         Key::GlassFps,
@@ -92,7 +99,6 @@ impl Key {
         Key::Language,
         Key::Startup,
         Key::HideTaskbar,
-        Key::ReserveSpace,
         Key::FollowScreen,
         Key::Launcher,
         Key::Config,
@@ -116,10 +122,14 @@ impl Key {
             | K::AccentColor => Page::Appearance,
             K::Presets
             | K::BarSize
+            | K::FullAlign
+            | K::FullSplit
             | K::Spacing
             | K::Padding
+            | K::WidgetBackgrounds
             | K::Height
             | K::Position
+            | K::ReserveSpace
             | K::Wiggle => Page::Dock,
             K::FrameRate
             | K::GlassFps
@@ -136,7 +146,6 @@ impl Key {
             K::Language
             | K::Startup
             | K::HideTaskbar
-            | K::ReserveSpace
             | K::FollowScreen
             | K::Launcher
             | K::Config => Page::General,
@@ -159,6 +168,12 @@ impl Key {
             K::AccentColor => s.accent_color,
             K::Presets => s.presets,
             K::BarSize => s.bar_size,
+            K::FullAlign => pick("Full width: alignment", "Pleine largeur : alignement"),
+            K::FullSplit => pick(
+                "Widgets opposite the icons",
+                "Widgets à l'opposé des icônes",
+            ),
+            K::WidgetBackgrounds => pick("Widget backgrounds", "Fond des widgets"),
             K::Spacing => pick("Icon spacing", "Espacement des icônes"),
             K::Padding => pick("Dock padding", "Marge intérieure du dock"),
             K::Height => pick("Height above the edge", "Hauteur au-dessus du bord"),
@@ -182,7 +197,7 @@ impl Key {
             K::Language => s.language,
             K::Startup => s.startup,
             K::HideTaskbar => s.replace_taskbar,
-            K::ReserveSpace => s.reserve,
+            K::ReserveSpace => pick("Always visible", "Toujours visible"),
             K::FollowScreen => s.follow,
             K::Launcher => t().launcher,
             K::Config => s.config,
@@ -296,8 +311,20 @@ impl Key {
             K::Startup => s.startup_hint,
             K::HideTaskbar => s.replace_taskbar_hint,
             K::ReserveSpace => pick(
-                "Maximized windows stop before the dock, which stays in sight.",
-                "Les fenêtres agrandies s'arrêtent avant le dock, qui reste visible.",
+                "The dock never hides and maximized windows stop before it. Only a full screen app covers it.",
+                "Le dock ne se range jamais et les fenêtres agrandies s'arrêtent avant lui. Seule une application en plein écran le couvre.",
+            ),
+            K::FullAlign => pick(
+                "Where the icons are on a full-width dock.",
+                "La place des icônes sur un dock en pleine largeur.",
+            ),
+            K::FullSplit => pick(
+                "The widgets go away from the icons, to the other side. In the middle: those placed before your apps go left, the others right.",
+                "Les widgets s'éloignent des icônes, de l'autre côté. Au centre : ceux placés avant vos apps vont à gauche, les autres à droite.",
+            ),
+            K::WidgetBackgrounds => pick(
+                "A tile behind each widget, or nothing.",
+                "Une tuile derrière chaque widget, ou rien.",
             ),
             K::FollowScreen => pick(
                 "With several screens: push the pointer against a screen's edge to bring the dock there.",
@@ -328,6 +355,9 @@ impl Key {
             K::AccentFromWallpaper | K::AccentColor => "color accent couleur",
             K::Presets => "layout widgets disposition",
             K::BarSize => "width full largeur taille pleine",
+            K::FullAlign => "left center right gauche centre droite pleine largeur",
+            K::FullSplit => "split opposite separate oppose separer pleine largeur",
+            K::WidgetBackgrounds => "tile card tuile carte transparent",
             K::Spacing => "gap ecart",
             K::Padding => "margin marge padding",
             K::Height => "distance bottom hauteur bord",
@@ -343,7 +373,7 @@ impl Key {
             K::Language => "langue francais english",
             K::Startup => "boot login demarrage",
             K::HideTaskbar => "taskbar windows barre des taches",
-            K::ReserveSpace => "maximize space place agrandir",
+            K::ReserveSpace => "maximize space place agrandir reserve hide cacher ranger visible",
             K::FollowScreen => "monitor screen ecran",
             K::Launcher => "search alt space recherche",
             K::Config => "export import backup sauvegarde",

@@ -382,9 +382,11 @@ impl Dock {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let spread = self.spread(window, 0.0);
         let mut at = self.content_left(window) + self.m.pad;
         let mut slot = 0;
-        for s in &self.layout {
+        for (i, s) in self.layout.iter().enumerate() {
+            at += self.lead(&spread, i);
             let w = self.slot_width(*s);
             if x < at + w / 2.0 {
                 break;
@@ -397,8 +399,8 @@ impl Dock {
             Dragged::Slot(id) => self.change(cx, |d| d.add_slot(&id, Some(slot))),
             Dragged::App(app) => {
                 let place = self
-                    .apps_left()
-                    .map(|left| ((x - self.content_left(window) - left) / self.m.app_slot).round())
+                    .apps_x(window)
+                    .map(|from| ((x - from) / self.m.app_slot).round())
                     .map(|i| i.max(0.0) as usize);
                 self.change(cx, |d| d.pin(app, place));
             }

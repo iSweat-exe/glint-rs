@@ -20,7 +20,8 @@ pub fn width(units: u32) -> f32 {
 }
 
 /// The bar's metrics at a size (Settings › Dock): `normal` as above; `small`
-/// at 75 %; `full` from edge to edge, against the screen's, square.
+/// at 75 %; `full` from edge to edge, against the screen's, square, and as
+/// low as `small`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     /// What everything in the bar is multiplied by.
@@ -42,16 +43,20 @@ impl Metrics {
     /// `margin_in`: between the content and the bar's edge, -1 small,
     /// 0 normal, 1 spacious.
     pub fn new(small: bool, full: bool, room: i8, margin_in: i8) -> Self {
-        let k = if small { 0.75 } else { 1.0 };
+        let k = if small || full { 0.75 } else { 1.0 };
         let (gap, slot) = match room.signum() {
             -1 => (4.0, 48.0),
             1 => (14.0, 62.0),
             _ => (GAP, 52.0),
         };
-        let pad = match margin_in.signum() {
-            -1 => 4.0,
-            1 => 14.0,
-            _ => GAP,
+        // A full-width bar is lower: less above and below.
+        let pad = match (margin_in.signum(), full) {
+            (-1, false) => 4.0,
+            (1, false) => 14.0,
+            (_, false) => GAP,
+            (-1, true) => 3.0,
+            (1, true) => 10.0,
+            (_, true) => 6.0,
         };
         Self {
             k,
@@ -86,5 +91,7 @@ mod tests {
         // Smaller with the small bar, square at full width.
         assert_eq!(Metrics::new(true, false, 0, 0).height, 60.0);
         assert_eq!(Metrics::new(false, true, 0, 1).radius, 0.0);
+        // And lower there.
+        assert_eq!(Metrics::new(false, true, 0, 0).height, 57.0);
     }
 }

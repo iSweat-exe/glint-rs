@@ -47,6 +47,32 @@ pub fn extra(max: f32, slot: f32) -> f32 {
     (REACH * slot * (max - 1.0)).ceil()
 }
 
+/// Where the cursor is on a row of `n` icons at rest, when it is `at` px from
+/// the end of the row that stays put and the row grows towards it. The icons
+/// before the cursor push it on: what is magnified must be what it is on.
+pub fn unstretch(at: f32, n: usize, max: f32, slot: f32) -> f32 {
+    // Where a point of the row at rest is once the icons have grown.
+    let grown = |x: f32| {
+        x + (0..n)
+            .map(|i| {
+                let under = ((x - slot * i as f32) / slot).clamp(0.0, 1.0);
+                slot * (scale(x - slot * (i as f32 + 0.5), max, slot) - 1.0) * under
+            })
+            .sum::<f32>()
+    };
+    // Never further than `at` itself: growing only pushes on.
+    let (mut lo, mut hi) = (at - extra(max, slot), at);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if grown(mid) < at {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + hi) / 2.0
+}
+
 /// How fast the magnification comes and goes: about 0.2 s.
 const OMEGA: f32 = 28.0;
 
@@ -118,6 +144,24 @@ mod tests {
         assert!(less > 1.0 && less < 1.6);
         assert!(extra(less, SLOT) <= 61.0);
         assert_eq!(fit(1.6, -20.0, SLOT), 1.0);
+    }
+
+    #[test]
+    fn the_icon_under_the_cursor_is_the_magnified_one() {
+        for at in [5.0, 60.0, 130.0, 250.0, 400.0] {
+            let x = unstretch(at, 8, 1.6, SLOT);
+            // Grown again, it is where the cursor was.
+            let back: f32 = x
+                + (0..8)
+                    .map(|i| {
+                        let under = ((x - SLOT * i as f32) / SLOT).clamp(0.0, 1.0);
+                        let center = SLOT * (i as f32 + 0.5);
+                        SLOT * (scale(x - center, 1.6, SLOT) - 1.0) * under
+                    })
+                    .sum::<f32>();
+            assert!((back - at).abs() < 0.1, "{at}: {x} -> {back}");
+        }
+        assert_eq!(unstretch(100.0, 8, 1.0, SLOT), 100.0);
     }
 
     #[test]

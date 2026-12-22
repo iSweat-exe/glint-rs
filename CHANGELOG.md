@@ -31,6 +31,12 @@ One section per version, the newest first. Glint shows it after an update.
   cards with a drawing of the result, every setting says what it does, a
   setting that has no effect is greyed out and says why, a changed slider shows
   a Reset button, and the window is larger. It reopens on the page you left.
+  Their corners now follow the panel's, with the same margin all round.
+- Full width dock: put the icons on the left, in the middle or on the right,
+  with the widgets on the opposite side. The bar is lower, and no longer loses
+  its ends when the pointer is on it.
+- Widgets can be shown without their background (Settings > Dock).
+- "Always visible" (was "Reserve space") is now in Settings > Dock.
 - Fixed: with the Windows taskbar hidden, maximized windows of Chrome and of
   apps built like it (Electron) left a thin line of wallpaper at the bottom of
   the screen. Maximize an already maximized window again to see it go.

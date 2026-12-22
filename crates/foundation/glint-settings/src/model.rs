@@ -179,6 +179,21 @@ impl DockPadding {
     pub const ALL: [Self; 3] = [Self::Small, Self::Normal, Self::Spacious];
 }
 
+/// Where the content of a full-width dock is gathered; with the widgets
+/// apart, where the apps are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FullAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+impl FullAlign {
+    pub const ALL: [Self; 3] = [Self::Left, Self::Center, Self::Right];
+}
+
 /// The look of the top bar's drop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -516,6 +531,11 @@ pub struct DockSettings {
     /// Between the dock and the screen's edge, px, up to `EDGE_GAP_MAX`. A
     /// bar of the full width stays against it.
     pub edge_gap: u32,
+    pub full_align: FullAlign,
+    /// A full-width dock puts its widgets away from its apps.
+    pub full_split: bool,
+    /// The widgets of the dock are drawn on tiles.
+    pub widget_backgrounds: bool,
     pub timing: DockTiming,
     pub genie: Genie,
     pub genie_method: GenieMethod,
@@ -589,6 +609,9 @@ impl Default for DockSettings {
             spacing: Spacing::Normal,
             padding: DockPadding::Normal,
             edge_gap: EDGE_GAP,
+            full_align: FullAlign::Center,
+            full_split: true,
+            widget_backgrounds: true,
             timing: DockTiming::default(),
             genie: Genie::Off,
             genie_method: GenieMethod::default(),

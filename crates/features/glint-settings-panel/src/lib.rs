@@ -207,7 +207,8 @@ impl SettingsPanel {
             .map(|key| {
                 Item::plain(
                     ui::list_row(("result", key as usize), th)
-                        .py(px(8.0))
+                        .p(px(kit::INSET))
+                        .rounded(px(kit::CARD_R))
                         .bg(th.fill)
                         .child(ui::picture(key.page().icon(), 22.0))
                         .child(
@@ -297,26 +298,25 @@ impl Render for SettingsPanel {
             .size_full()
             .flex()
             .text_color(th.fg)
-            // Sidebar (`.sidebar`): 8 px from the panel's edges, a surface
-            // of radius 18, 14/8 px of padding; title 22/700; items 34 px.
+            // Sidebar: `INSET` from the panel's edges, `INSET` inside; title
+            // 22/700; items 34 px. Corners: see `kit.rs`.
             .child(
                 div()
-                    .w(px(210.0))
+                    .w(px(220.0))
                     .h_full()
                     .flex_none()
-                    .py(px(8.0))
-                    .pl(px(8.0))
+                    .py(px(kit::INSET))
+                    .pl(px(kit::INSET))
                     .child(
                         div()
                             .size_full()
                             .relative()
-                            .py(px(14.0))
-                            .px(px(8.0))
+                            .p(px(kit::INSET))
                             .flex()
                             .flex_col()
                             .gap(px(12.0))
                             .child(glint_ui::paint::continuous(
-                                18.0,
+                                kit::CARD_R,
                                 th.surface,
                                 Some(th.surface_stroke),
                             ))
@@ -347,7 +347,10 @@ impl Render for SettingsPanel {
                                             _ => {}
                                         }
                                     }))
-                                    .child(Field::boxed(&self.search, &th, cx)),
+                                    .child(
+                                        Field::boxed(&self.search, &th, cx)
+                                            .rounded(px(kit::INNER_R)),
+                                    ),
                             )
                             .child(div().flex().flex_col().gap(px(2.0)).children(
                                 PAGES.into_iter().map(|page| {
@@ -356,7 +359,7 @@ impl Render for SettingsPanel {
                                         ui::picture(page.icon(), 20.0).into_any_element(),
                                         page.name(),
                                         page == self.page && !searching,
-                                        (34.0, 8.0, 9.0, 10.0, 13.0),
+                                        (34.0, 8.0, 9.0, kit::INNER_R, 13.0),
                                         &th,
                                     )
                                     .on_click(
@@ -366,7 +369,8 @@ impl Render for SettingsPanel {
                             )),
                     ),
             )
-            // Page: header (16 16 6 22, title 17/700), scroll (6 22 20).
+            // Page: the title over the cards' content; the close button (28)
+            // round the panel's own corner; cards `INSET` from the edges.
             .child(
                 div()
                     .flex_1()
@@ -377,10 +381,11 @@ impl Render for SettingsPanel {
                     .child(
                         div()
                             .flex_none()
-                            .pt(px(16.0))
-                            .pr(px(16.0))
-                            .pb(px(6.0))
-                            .pl(px(22.0))
+                            // 34, the panel's radius, less half the button.
+                            .pt(px(20.0))
+                            .pr(px(20.0))
+                            .pb(px(8.0))
+                            .pl(px(2.0 * kit::INSET))
                             .flex()
                             .items_center()
                             .justify_between()
@@ -402,10 +407,9 @@ impl Render for SettingsPanel {
                             .track_scroll(&self.scroll)
                             .flex()
                             .flex_col()
-                            .gap(px(10.0))
-                            .pt(px(6.0))
-                            .px(px(22.0))
-                            .pb(px(20.0))
+                            .gap(px(8.0))
+                            .mb(px(kit::INSET))
+                            .px(px(kit::INSET))
                             .children(items.into_iter().map(|i| div().flex_none().child(i.el))),
                     ),
             )

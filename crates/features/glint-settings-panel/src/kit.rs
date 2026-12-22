@@ -4,6 +4,10 @@
 
 //! The settings' own parts: one card a setting, its name, what it does, and
 //! its control, large. A setting that does nothing now is greyed and says why.
+//!
+//! Corners are concentric: an outer radius is the inner one plus the margin
+//! between them. The panel's is 34; at `INSET` from it, cards and the sidebar
+//! have `CARD_R`; at `INSET` inside those, what they hold has `INNER_R`.
 
 use std::rc::Rc;
 
@@ -16,6 +20,13 @@ use glint_i18n::{pick, t};
 use glint_ui::{self as ui, Btn, Theme};
 
 use crate::catalog::Key;
+
+/// Around the cards, the sidebar, and inside them.
+pub(crate) const INSET: f32 = 12.0;
+/// The panel's 34, less `INSET`.
+pub(crate) const CARD_R: f32 = 22.0;
+/// `CARD_R` less `INSET`.
+pub(crate) const INNER_R: f32 = 10.0;
 
 /// A part of a page, and the settings it holds (for the search to find it).
 pub(crate) struct Item {
@@ -62,9 +73,8 @@ impl Card<'_> {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .px(px(14.0))
-            .py(px(12.0))
-            .rounded(px(12.0))
+            .p(px(INSET))
+            .rounded(px(CARD_R))
             .bg(th.fill)
             .border(px(1.5))
             .border_color(if self.found {
@@ -220,16 +230,20 @@ impl Card<'_> {
         self.block(div().flex().flex_wrap().gap(px(8.0)).children(
             options.into_iter().enumerate().map(|(i, c)| {
                 let selected = now == Some(i);
+                let drawn = c.picture.is_some();
                 let pick_one = pick_one.clone();
                 div()
                     .id(("choice", id * 100 + i))
-                    .min_w(px(if c.picture.is_some() { 92.0 } else { 70.0 }))
+                    .min_w(px(if drawn { 92.0 } else { 70.0 }))
                     .flex()
                     .flex_col()
                     .items_center()
                     .gap(px(6.0))
-                    .p(px(8.0))
-                    .rounded(px(10.0))
+                    .map(|d| match drawn {
+                        true => d.p(px(4.0)),
+                        false => d.p(px(8.0)),
+                    })
+                    .rounded(px(INNER_R))
                     .border(px(2.0))
                     .border_color(if selected {
                         th.accent

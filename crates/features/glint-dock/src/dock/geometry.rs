@@ -4,6 +4,8 @@
 
 //! Where things are: the pill, the glass, the window regions.
 
+use glint_geometry::spread;
+
 use super::*;
 
 impl Dock {
@@ -69,9 +71,43 @@ impl Dock {
         if self.overflow(window) > 0.0 {
             return self.pill(window).x - self.scrolled(window);
         }
+        self.spread(window, self.magnifier.widening()).left
+    }
+
+    /// Where the room the content leaves goes, the apps `grown` wider. A bar
+    /// that fits its content has it on both sides.
+    pub(super) fn spread(&self, window: &Window, grown: f32) -> Spread {
         let (w, _) = Self::area(window);
-        self.snapped((w - self.base_width() - self.magnifier.widening()) / 2.0)
-            .max(0.0)
+        let apps = self.layout.iter().position(|s| *s == Slot::Apps).map(|at| {
+            let before: f32 = self.layout[..at]
+                .iter()
+                .map(|s| self.slot_width(*s) + self.m.gap)
+                .sum();
+            (self.m.pad + before, self.slot_width(Slot::Apps))
+        });
+        let (align, split) = self.arrange;
+        let s = spread::spread(w, self.base_width(), grown, apps, align, split);
+        Spread {
+            left: self.snapped(s.left),
+            before: self.snapped(s.before),
+            after: self.snapped(s.after),
+        }
+    }
+
+    /// The room put before slot `at` (the count of slots: the "+").
+    pub(super) fn lead(&self, spread: &Spread, at: usize) -> f32 {
+        let apps = self.layout.iter().position(|s| *s == Slot::Apps);
+        match apps {
+            Some(apps) if at == apps => spread.before,
+            Some(apps) if at == apps + 1 => spread.after,
+            _ => 0.0,
+        }
+    }
+
+    /// Where the apps start, window px.
+    pub(super) fn apps_x(&self, window: &Window) -> Option<f32> {
+        let spread = self.spread(window, self.magnifier.widening());
+        Some(self.content_left(window) + spread.before + self.apps_left()?)
     }
 
     /// On a whole px at rest, for sharpness; not while the icons are
