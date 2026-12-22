@@ -8,6 +8,8 @@
 use glint_geometry::motion::{Grow, Shape, Slide};
 use parking_lot::Mutex;
 
+use crate::windows_pair::{DOCK, PANES, pane};
+
 /// One glass surface: a shape of the dock (logical px of the dock window)
 /// at rest, and how it moves. The motion is evaluated here, at render time,
 /// for the next vblank: the UI evaluates the same for the same vblank.
@@ -25,6 +27,10 @@ pub struct Surface {
     pub reach: Option<(f32, f32)>,
     /// Drawn around the surface, outside it only (never under the glass).
     pub shadow: Shadow,
+    /// Above 0: a drop hanging from the top edge, not a rounded rectangle:
+    /// its body is this far in from the shape's sides, which curves join at
+    /// the top, and only its bottom corners are round (logical px).
+    pub shoulder: f32,
 }
 
 /// A drop shadow, as CSS `box-shadow: 0 y blur rgba(0, 0, 0, alpha)`, logical px.
@@ -88,16 +94,26 @@ pub(crate) struct Scene {
     pub(crate) version: u64,
 }
 
-pub(crate) static SCENE: Mutex<Scene> = Mutex::new(Scene {
+const EMPTY: Scene = Scene {
     surfaces: Vec::new(),
     dpr: 1.0,
     look: None,
     slide: Slide::still(0.0),
     version: 0,
-});
+};
+static SCENES: [Mutex<Scene>; PANES] = [Mutex::new(EMPTY), Mutex::new(EMPTY)];
+
+/// The scene of the pane this thread draws.
+pub(crate) fn current() -> &'static Mutex<Scene> {
+    &SCENES[pane()]
+}
 
 pub fn set_surfaces(surfaces: Vec<Surface>, dpr: f32) {
-    let mut s = SCENE.lock();
+    set_surfaces_of(DOCK, surfaces, dpr);
+}
+
+pub(crate) fn set_surfaces_of(pane: usize, surfaces: Vec<Surface>, dpr: f32) {
+    let mut s = SCENES[pane].lock();
     if s.surfaces == surfaces && s.dpr == dpr {
         return;
     }
@@ -119,20 +135,21 @@ pub fn set_surfaces(surfaces: Vec<Surface>, dpr: f32) {
     crate::pacing::poke();
 }
 
+/// Every pane has the same glass.
 pub fn set_look(look: Look) {
-    let mut s = SCENE.lock();
-    if s.look.as_ref() == Some(&look) {
-        return;
+    for scene in &SCENES {
+        let mut s = scene.lock();
+        if s.look.as_ref() != Some(&look) {
+            s.look = Some(look.clone());
+            s.version += 1;
+        }
     }
-    s.look = Some(look);
-    s.version += 1;
-    drop(s);
     crate::pacing::poke();
 }
 
 /// The dock starts sliding (or stops): same `Slide` as the UI's.
 pub fn set_slide(slide: Slide) {
-    let mut s = SCENE.lock();
+    let mut s = SCENES[DOCK].lock();
     if s.slide == slide {
         return;
     }
@@ -144,7 +161,7 @@ pub fn set_slide(slide: Slide) {
 
 /// A slide or a grow is under way: the worker renders every vblank until it ends.
 pub fn animating(at: std::time::Instant) -> bool {
-    let s = SCENE.lock();
+    let s = current().lock();
     !s.slide.done(at)
         || s.surfaces
             .iter()
@@ -159,7 +176,7 @@ pub fn animating(at: std::time::Instant) -> bool {
 pub type Bounds = ((f32, f32, f32, f32), bool, f32);
 
 pub fn bounds() -> Option<Bounds> {
-    let s = SCENE.lock();
+    let s = current().lock();
     let mut out: Option<(f32, f32, f32, f32)> = None;
     let mut slides = false;
     for f in &s.surfaces {
@@ -175,9 +192,9 @@ pub fn bounds() -> Option<Bounds> {
 }
 
 pub fn surface_count() -> usize {
-    SCENE.lock().surfaces.len()
+    current().lock().surfaces.len()
 }
 
 pub fn scene_version() -> u64 {
-    SCENE.lock().version
+    current().lock().version
 }

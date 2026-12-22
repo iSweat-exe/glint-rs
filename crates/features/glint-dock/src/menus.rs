@@ -372,6 +372,7 @@ impl Menu {
             live: false,
             reach: None,
             shadow: SHADOW,
+            shoulder: 0.0,
         }
     }
 

@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod drop;
+mod glass;
 
 use std::time::{Duration, Instant};
 
@@ -114,6 +115,8 @@ struct View {
     left: Option<Instant>,
     /// The notification icons are out from under the chevron.
     tray_open: bool,
+    /// The drop's pane of glass, in the Glass theme.
+    glass: glass::Pane,
     /// The region last given to the window.
     region: Vec<(RECT, i32)>,
     _tick: Task<()>,
@@ -178,15 +181,16 @@ impl View {
             open: Slide::new(0.0, 0.0, Instant::now(), Duration::ZERO, LINEAR),
             left: None,
             tray_open: false,
+            glass: glass::Pane::default(),
             region: Vec::new(),
             _tick: tick,
         };
-        bar.place(window);
+        bar.place(window, cx);
         bar
     }
 
     /// At the top of its screen, its strip reserved and its window clipped.
-    fn place(&mut self, window: &mut Window) {
+    fn place(&mut self, window: &mut Window, cx: &App) {
         let Some(now) = win::window_rect(self.hwnd) else {
             return;
         };
@@ -270,6 +274,13 @@ impl View {
             win::set_region(self.hwnd, win::region(&region));
             self.region = region;
         }
+        let theme = self.settings.read(cx).v.menu_bar_theme;
+        let drop = drop::shows().map(|shows| {
+            let to = self.open.target().max(self.open.at(Instant::now()));
+            drop::size(&shows, to)
+        });
+        self.glass
+            .follow(theme, self.hwnd, wanted, monitor.rect, k, drop);
     }
 
     /// The cursor is on the bar or on its open menu.
@@ -310,7 +321,7 @@ impl View {
         if self.open.target() < 1.0 {
             self.slide_drop(1.0, cx);
             // The window's region grows before the drop does.
-            self.place(window);
+            self.place(window, cx);
         }
     }
 
@@ -322,6 +333,9 @@ impl View {
             self.hidden = full_screen;
             self.menu = false;
             win::set_visible(self.hwnd, !full_screen);
+            if full_screen {
+                self.glass.hide();
+            }
         }
         if self.hidden {
             return;
@@ -330,6 +344,7 @@ impl View {
         if dragged != self.behind {
             self.behind = dragged;
             self.menu &= !dragged;
+            self.glass.set_topmost(!dragged);
             win::set_topmost(self.hwnd, !dragged);
             cx.notify();
         }
@@ -349,7 +364,7 @@ impl View {
                 self.slide_drop(0.0, cx);
             }
         }
-        self.place(window);
+        self.place(window, cx);
         // Asked for, the services keep reading; a change is then seen below.
         let _ = (
             glint_media::audio::output(),
@@ -690,15 +705,24 @@ impl Render for View {
                         bar.menu = !bar.menu;
                         // This press must not close what it opens.
                         bar.pressed = true;
-                        bar.place(window);
+                        bar.place(window, cx);
                         cx.notify();
                     })),
             )
             .child(div().px(px(6.0)).child(label(self.seen.app.clone(), 13.0)));
 
-        let drop = drop::shows().map(|shows| self.drop_view(&shows, theme, open, width, cx));
-        // The menu keeps a ground of its own in every theme.
-        let look = drop::look(theme, 1.0);
+        let glassy = ui::Theme::new(&self.settings.read(cx).v, self.glass.is_on());
+        let shows = drop::shows();
+        self.glass.draw(
+            shows.as_ref().map(|s| (drop::size(s, open), open)),
+            width,
+            !self.open.done(at),
+            window.scale_factor(),
+        );
+        let drop = shows.map(|shows| self.drop_view(&shows, theme, &glassy, open, width, cx));
+        // The menu keeps a ground of its own in every theme (no glass under it).
+        let ground = ui::Theme::new(&self.settings.read(cx).v, false);
+        let look = drop::look(theme, 1.0, &ground);
 
         div()
             .size_full()

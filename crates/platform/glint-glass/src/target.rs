@@ -8,6 +8,7 @@ use glint_platform::{RECT, monitor_at};
 use parking_lot::Mutex;
 
 use crate::pacing::poke;
+use crate::windows_pair::{DOCK, PANES, pane};
 
 /// Where the glass goes, from the dock.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,11 +21,15 @@ pub struct Target {
     pub scale: f64,
 }
 
-static TARGET: Mutex<Option<Target>> = Mutex::new(None);
+static TARGET: [Mutex<Option<Target>>; PANES] = [Mutex::new(None), Mutex::new(None)];
 
 /// The dock moved or showed (`Some`), or is hidden (`None`: nothing captured).
 pub fn set_target(t: Option<Target>) {
-    let mut cur = TARGET.lock();
+    set_target_of(DOCK, t);
+}
+
+pub(crate) fn set_target_of(pane: usize, t: Option<Target>) {
+    let mut cur = TARGET[pane].lock();
     if *cur != t {
         *cur = t;
         drop(cur);
@@ -33,7 +38,7 @@ pub fn set_target(t: Option<Target>) {
 }
 
 pub(crate) fn target() -> Option<Target> {
-    *TARGET.lock()
+    *TARGET[pane()].lock()
 }
 
 /// Extra pixels captured around the surfaces (logical px), for refraction and blur.

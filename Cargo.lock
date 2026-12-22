@@ -1793,6 +1793,7 @@ dependencies = [
  "glint-core",
  "glint-desktop",
  "glint-geometry",
+ "glint-glass",
  "glint-host",
  "glint-i18n",
  "glint-media",

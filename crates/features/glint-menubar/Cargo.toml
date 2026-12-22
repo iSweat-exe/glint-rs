@@ -20,6 +20,7 @@ glint-controls.workspace = true
 glint-core.workspace = true
 glint-desktop.workspace = true
 glint-geometry.workspace = true
+glint-glass.workspace = true
 glint-host.workspace = true
 glint-i18n.workspace = true
 glint-media.workspace = true

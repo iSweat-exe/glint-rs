@@ -8,12 +8,13 @@
 
 use std::sync::Arc;
 
+use glint_geometry::corner;
 use glint_i18n::pick;
 use glint_media::playback::{self, Control, NowPlaying};
 use glint_online::ai_usage::{self, Usage, Window as Limit};
 use glint_platform::time::{local_of, unix_ms};
 use glint_settings::BarTheme;
-use glint_ui as ui;
+use glint_ui::{self as ui, Theme};
 use gpui::{
     AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     StatefulInteractiveElement, Styled, Window, canvas, div, point, px, rgb,
@@ -96,7 +97,8 @@ fn rgba(hex: u32, a: f32) -> Hsla {
     }
 }
 
-pub(crate) fn look(theme: BarTheme, open: f32) -> Look {
+/// `glass`: the dock's theme, which the Glass drop wears over the same glass.
+pub(crate) fn look(theme: BarTheme, open: f32, glass: &Theme) -> Look {
     let dark = Look {
         fill: rgba(0x0b0d12, 1.0),
         stroke: rgba(0xffffff, 0.08),
@@ -115,13 +117,28 @@ pub(crate) fn look(theme: BarTheme, open: f32) -> Look {
             track: rgba(0x000000, 0.12),
             hover: rgba(0x000000, 0.07),
         },
-        // A tinted pane with a light edge; denser open, for its text.
-        BarTheme::Glass => Look {
-            fill: rgba(0x2a3550, 0.42 + 0.34 * open),
-            stroke: rgba(0xffffff, 0.40),
-            dim: rgba(0xf2f4f8, 0.75),
-            ..dark
-        },
+        // Closed, the dock's bar; open, the dock's panels.
+        BarTheme::Glass => {
+            let panel = if glass.pill.a > 0.9 {
+                glass.pill
+            } else {
+                glass.tint
+            };
+            let mix = |a: f32, b: f32| a + (b - a) * open;
+            Look {
+                fill: Hsla {
+                    h: panel.h,
+                    s: panel.s,
+                    l: mix(glass.pill.l, panel.l),
+                    a: mix(glass.pill.a, panel.a),
+                },
+                stroke: glass.stroke,
+                fg: glass.fg,
+                dim: glass.dim,
+                track: glass.strong,
+                hover: glass.hover,
+            }
+        }
         BarTheme::Transparent => Look {
             fill: rgba(0x0b0d12, 0.82 * open),
             stroke: rgba(0xffffff, 0.08 * open),
@@ -145,35 +162,40 @@ pub(crate) fn floating(content: impl Fn(Hsla) -> AnyElement) -> AnyElement {
         .into_any_element()
 }
 
-/// The drop's outline: shoulders curving out of the top edge, round corners
-/// below.
-fn shape(fill: Hsla, stroke: Hsla, radius: f32) -> impl IntoElement {
+/// The bottom corners' radius at `open`, for a `w` x `h` drop.
+pub(crate) fn radius(open: f32, w: f32, h: f32) -> f32 {
+    corner::radius(16.0 + 6.0 * open, w - 2.0 * SHOULDER, h)
+}
+
+/// The drop's outline, the same as the glass under it: quarter circles out of
+/// the top edge, continuous corners below.
+fn shape(fill: Hsla, stroke: Hsla, r: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |b, _, window: &mut Window, _| {
             let (x, y) = (f32::from(b.origin.x), f32::from(b.origin.y));
             let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
-            // The body, between the shoulders.
-            let (l, r, bottom) = (x + SHOULDER, x + w - SHOULDER, y + h);
-            let (s, c) = (SHOULDER, radius.min(h - SHOULDER));
+            let s = SHOULDER;
+            let (left, right, bottom) = (x + s, x + w - s, y + h);
+            // A quarter circle as a cubic.
+            let k = s * 0.552;
             let at = |x: f32, y: f32| point(px(x), px(y));
+            // A corner of the body: from its side (u) round to its bottom (v).
             let draw = |mut p: PathBuilder, color: Hsla, window: &mut Window| {
-                p.move_to(at(l - s, y));
-                p.cubic_bezier_to(at(l, y + s), at(l - s * 0.4, y), at(l, y + s * 0.4));
-                p.line_to(at(l, bottom - c));
-                p.cubic_bezier_to(
-                    at(l + c, bottom),
-                    at(l, bottom - c * 0.35),
-                    at(l + c * 0.35, bottom),
-                );
-                p.line_to(at(r - c, bottom));
-                p.cubic_bezier_to(
-                    at(r, bottom - c),
-                    at(r - c * 0.35, bottom),
-                    at(r, bottom - c * 0.35),
-                );
-                p.line_to(at(r, y + s));
-                p.cubic_bezier_to(at(r + s, y), at(r, y + s * 0.4), at(r + s * 0.4, y));
+                p.move_to(at(x, y));
+                p.cubic_bezier_to(at(left, y + s), at(x + k, y), at(left, y + s - k));
+                let bl = |(u, v): (f32, f32)| at(left + v * r, bottom - u * r);
+                p.line_to(bl(corner::CUBICS[0][0]));
+                for c in &corner::CUBICS {
+                    p.cubic_bezier_to(bl(c[3]), bl(c[1]), bl(c[2]));
+                }
+                let br = |(u, v): (f32, f32)| at(right - u * r, bottom - v * r);
+                p.line_to(br(corner::CUBICS[0][0]));
+                for c in &corner::CUBICS {
+                    p.cubic_bezier_to(br(c[3]), br(c[1]), br(c[2]));
+                }
+                p.line_to(at(right, y + s));
+                p.cubic_bezier_to(at(x + w, y), at(right, y + s - k), at(x + w - k, y));
                 if let Ok(path) = p.build() {
                     window.paint_path(path, color);
                 }
@@ -556,12 +578,13 @@ impl View {
         &self,
         shows: &Shows,
         theme: BarTheme,
+        glass: &Theme,
         open: f32,
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (w, h) = size(shows, open);
-        let look = look(theme, open);
+        let look = look(theme, open, glass);
         // The panel's content, once there is room for it.
         let content = ((open - 0.45) / 0.45).clamp(0.0, 1.0);
         let head = match shows {
@@ -588,7 +611,7 @@ impl View {
             .w(px(w))
             .h(px(h))
             .overflow_hidden()
-            .child(shape(look.fill, look.stroke, 16.0 + 6.0 * open))
+            .child(shape(look.fill, look.stroke, radius(open, w, h)))
             .child(
                 div()
                     .w_full()

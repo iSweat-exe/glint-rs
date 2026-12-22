@@ -57,6 +57,7 @@ impl Render for Dock {
             live: magnifying || !self.arrivals.is_empty(),
             reach: self.magnify_zone(window).map(|(l, r, _)| (l, r)),
             shadow: PILL_SHADOW,
+            shoulder: 0.0,
         }];
         surfaces.extend(self.menus.iter().map(Menu::surface));
         // No glass with a contrast theme or without transparency effects:

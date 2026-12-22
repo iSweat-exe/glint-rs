@@ -27,7 +27,7 @@
 use std::mem::size_of;
 
 use crate::capture::wgc::Layer;
-use crate::scene::SCENE;
+use crate::scene;
 use crate::shaders::{BLIT_HLSL, BLUR_HLSL, bytes, compile, compile_src};
 use crate::uniforms::*;
 use windows::Win32::Foundation::{HMODULE, HWND, RECT};
@@ -691,7 +691,7 @@ impl Renderer {
             (rc.bottom - rc.top).max(1) as u32,
         );
         self.ensure_swap(size)?;
-        let scene = SCENE.lock().clone();
+        let scene = scene::current().lock().clone();
         // The frost blurs the desktop once per picture, not once per surface.
         let frosted = scene
             .look
@@ -737,6 +737,7 @@ impl Renderer {
                     let s = &f.at(at, dy);
                     let Some((u, clip)) = uniforms(
                         s,
+                        f.shoulder,
                         &f.shadow,
                         &scene,
                         look,
