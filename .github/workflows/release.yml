@@ -1,0 +1,70 @@
+# Copyright (c) 2026 Glint. All rights reserved.
+# Glint proprietary and confidential source code. Copying, modification,
+# distribution or use without Glint's prior written permission is prohibited.
+
+# main is production: what is merged there is built, signed and published as
+# the latest release, which installed copies of Glint update to.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           the private key file's content
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+# The matching public key is crates/services/glint-update/release-key.pub.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One release at a time, and never cut one short.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - uses: swatinem/rust-cache@v2
+      - run: cargo fetch --locked
+      # Fail in seconds rather than after the build.
+      - name: Check what the release needs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::the TAURI_SIGNING_PRIVATE_KEY secret is missing"; exit 1; }
+          version=$(cargo xtask version)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::error::v$version is already released: bump the version"; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: cargo xtask installer
+      - name: Sign the installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        # An exact version: this tool reads the private key.
+        run: npx --yes @tauri-apps/cli@2.13.1 signer sign "target/installer/Glint_${VERSION}_x64-setup.exe"
+      - run: cargo xtask feed "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" \
+            "target/installer/Glint_${VERSION}_x64-setup.exe" \
+            target/installer/latest.json \
+            --target "$GITHUB_SHA" \
+            --title "Glint v$VERSION" \
+            --notes-file target/installer/notes.md \
+            --latest

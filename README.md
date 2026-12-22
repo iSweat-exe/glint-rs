@@ -4,7 +4,7 @@ A glass dock for Windows 11, written in Rust: the interface with
 [GPUI](https://gpui.rs), the Clear Glass with Direct3D 11 in a window of its
 own. No Tauri, no WebView2.
 
-Private repository. Copyright (c) 2026 Glint (micro-entreprise). All rights
+Copyright (c) 2026 Glint (micro-entreprise). All rights
 reserved: see [LICENSE](LICENSE).
 
 ## Run it
@@ -23,9 +23,33 @@ cargo run --release
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo xtask headers        # copyright notices (--fix adds them)
 cargo xtask layers         # dependencies between layers
 ```
+
+## Release it
+
+`main` is production. Each pull request bumps the version and writes its notes:
+
+```powershell
+cargo xtask bump patch      # or minor, major; then fill in CHANGELOG.md
+```
+
+CI checks it; once merged, the `Release` workflow builds the installer, signs
+it and publishes it on GitHub, and installed copies update themselves.
+
+### Once: the signing key
+
+```powershell
+npx @tauri-apps/cli@2.13.1 signer generate -w "$HOME\.tauri\glint.key"
+```
+
+1. Copy the content of `glint.key.pub` into
+   `crates/services/glint-update/release-key.pub` and commit it.
+2. In the repository's Settings > Secrets and variables > Actions, add
+   `TAURI_SIGNING_PRIVATE_KEY` (content of `glint.key`) and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. Keep a backup of the key and its password: without them, installed copies
+   can no longer be updated.
 
 ## Where things are
 
@@ -33,7 +57,7 @@ cargo xtask layers         # dependencies between layers
 | --- | --- |
 | [apps/glint](apps/glint) | the executable |
 | [crates](crates) | the code, in five layers: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| [tools/xtask](tools/xtask) | the repository's checks |
+| [tools/xtask](tools/xtask) | the repository's checks and release tasks |
 | [branding](branding) | the icon and the banner |
 | [docs](docs) | architecture, how to add things, ideas |
 | [OLD](OLD) | the previous app (Tauri) and its website: the reference to port from, not built here |
@@ -61,7 +85,7 @@ space, the launcher, the gallery, the widgets of `OLD` (81, in every size, with
 their settings, several of each), the 13 panels, Settings, export and import.
 Only the gallery's cards are examples: what is not set up says how to set it up.
 
-Also real: Philips Hue (pinned certificate), signed updates (minisign), the
+Also real: Philips Hue (pinned certificate), signed updates from GitHub releases (minisign), the
 installer (`cargo xtask installer`: one `Glint_<version>_x64-setup.exe`, built
 with Glint's own interface, nothing else to install; it updates in place,
 silently with `/S`, and uninstalls with `--uninstall`, `--purge` for the

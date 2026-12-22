@@ -59,8 +59,6 @@ platform may use each other (`glint-i18n` reads Windows' language,
 
 ## Rules
 
-- **Notice.** Every code file starts with Glint's copyright notice
-  (`cargo xtask headers --fix`).
 - **`unsafe`** lives in `platform`, and in services that call Win32. The
   other crates forbid it (`#![forbid(unsafe_code)]`).
 - **Services know nothing of the interface.** They return plain data; the

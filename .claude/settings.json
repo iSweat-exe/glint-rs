@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Project rule (CLAUDE.md): if this request changes the project, ask questions with AskUserQuestion before editing anything. Every pull request bumps the version with cargo xtask bump.'"
+          }
+        ]
+      }
+    ]
+  }
+}
