@@ -161,6 +161,20 @@ impl Spacing {
     pub const ALL: [Spacing; 3] = [Spacing::Compact, Spacing::Normal, Spacing::Large];
 }
 
+/// The margin between the dock's content and its edge (Settings › Dock).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DockPadding {
+    Small,
+    #[default]
+    Normal,
+    Spacious,
+}
+
+impl DockPadding {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Normal, Self::Spacious];
+}
+
 /// The look of the top bar's drop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -494,6 +508,7 @@ pub struct DockSettings {
     pub position: Position,
     pub magnification: Magnification,
     pub spacing: Spacing,
+    pub padding: DockPadding,
     pub timing: DockTiming,
     pub genie: Genie,
     pub genie_method: GenieMethod,
@@ -565,6 +580,7 @@ impl Default for DockSettings {
             position: Position::Bottom,
             magnification: Magnification::default(),
             spacing: Spacing::Normal,
+            padding: DockPadding::Normal,
             timing: DockTiming::default(),
             genie: Genie::Off,
             genie_method: GenieMethod::default(),

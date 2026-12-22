@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use glint_i18n::{pick, t};
-use glint_settings::{BarSize, DockSettings, Position, Preset, Spacing};
+use glint_settings::{BarSize, DockPadding, DockSettings, Position, Preset, Spacing};
 use glint_ui::{self as ui, Btn, Theme};
 
 use super::{SettingsPanel, on};
@@ -158,6 +158,23 @@ impl SettingsPanel {
                             Spacing::ALL.iter().position(|v| *v == s.spacing),
                             th,
                             on(st, move |d, i: usize| d.spacing = Spacing::ALL[i]),
+                        ),
+                    )
+                    .into_any_element(),
+                    ui::row(
+                        pick("Dock padding", "Marge du dock"),
+                        None,
+                        th,
+                        ui::segmented(
+                            "padding",
+                            vec![
+                                pick("Small", "Petite").into(),
+                                pick("Normal", "Normale").into(),
+                                pick("Spacious", "Spacieuse").into(),
+                            ],
+                            DockPadding::ALL.iter().position(|v| *v == s.padding),
+                            th,
+                            on(st, move |d, i: usize| d.padding = DockPadding::ALL[i]),
                         ),
                     )
                     .into_any_element(),

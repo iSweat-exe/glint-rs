@@ -5,21 +5,27 @@
 //! What goes with the dock: the bar at the top of the screen, and where the
 //! genie sends minimized windows.
 
-use glint_settings::Spacing;
+use glint_settings::{DockPadding, Spacing};
 
 use super::*;
 
-/// The bar's metrics for the settings' size and spacing.
+/// The bar's metrics for the settings' size, spacing and padding.
 pub(super) fn metrics(s: &DockSettings) -> Metrics {
     let room = match s.spacing {
         Spacing::Compact => -1,
         Spacing::Normal => 0,
         Spacing::Large => 1,
     };
+    let margin_in = match s.padding {
+        DockPadding::Small => -1,
+        DockPadding::Normal => 0,
+        DockPadding::Spacious => 1,
+    };
     Metrics::new(
         s.bar_size == BarSize::Small,
         s.bar_size == BarSize::Full,
         room,
+        margin_in,
     )
 }
 

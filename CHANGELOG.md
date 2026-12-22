@@ -23,6 +23,8 @@ One section per version, the newest first. Glint shows it after an update.
   (Settings > Top bar).
 - Window previews are larger, framed to each window's proportions, and no
   longer shifted to the left of their frame.
+- New setting for the dock's padding, the margin around its content: small,
+  normal (as before) or spacious (Settings > Dock).
 - Fixed: with the Windows taskbar hidden, maximized windows of Chrome and of
   apps built like it (Electron) left a thin line of wallpaper at the bottom of
   the screen. Maximize an already maximized window again to see it go.
