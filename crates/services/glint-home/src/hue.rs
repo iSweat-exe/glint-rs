@@ -5,8 +5,7 @@
 //! Philips Hue, through the bridge's local API (developers.meethue.com):
 //! pairing with the link button (`POST /api`), then CLIP v2 for the lights
 //! (`/clip/v2/resource/light`). Always HTTPS, with the bridge's certificate
-//! pinned at pairing (`glint_platform::http::pin`). Port of
-//! OLD/src-tauri/src/home/hue.rs.
+//! pinned at pairing (`glint_platform::http::pin`).
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;

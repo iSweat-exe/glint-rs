@@ -18,10 +18,10 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Curve(pub f32, pub f32, pub f32, pub f32);
 
-/// Sliding away: the Tauri dock's `sink` (Dock.tsx), ease-in.
+/// Sliding away: ease-in.
 pub const SINK: Curve = Curve(0.4, 0.0, 1.0, 1.0);
 pub const SINK_TIME: Duration = Duration::from_millis(170);
-/// Coming back: an ease-out standing in for the Tauri dock's gentle spring.
+/// Coming back: an ease-out standing in for a gentle spring.
 pub const RISE: Curve = Curve(0.2, 0.9, 0.3, 1.0);
 pub const RISE_TIME: Duration = Duration::from_millis(280);
 
@@ -147,7 +147,7 @@ pub struct Shape {
     pub opacity: f32,
 }
 
-/// Opens with a spring-like overshoot (the Tauri popovers' `springPanel`).
+/// Opens with a spring-like overshoot (the popovers).
 pub const OPEN: Curve = Curve(0.3, 1.25, 0.5, 1.0);
 pub const OPEN_TIME: Duration = Duration::from_millis(340);
 /// Closes into its anchor, ease-in.

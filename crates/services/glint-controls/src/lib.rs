@@ -4,8 +4,7 @@
 
 //! Windows' switches behind the system widgets: theme, notifications,
 //! keyboard layout, microphone, brightness, Recycle Bin, radios, the paired
-//! Bluetooth devices, ping (OLD/src-tauri/src/controls.rs, radios.rs,
-//! bluetooth.rs, ping.rs).
+//! Bluetooth devices, ping.
 
 #![cfg(windows)]
 

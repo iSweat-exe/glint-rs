@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The dock's widgets: their catalog, their metrics, and what each draws, in
-//! the bar and in the gallery (OLD/src/widgets).
+//! the bar and in the gallery.
 
 #![forbid(unsafe_code)]
 

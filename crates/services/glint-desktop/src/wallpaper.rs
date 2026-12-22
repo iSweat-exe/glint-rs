@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Desktop wallpaper: the current picture, Bing's pictures of the last eight
-//! days, applying one (OLD/src-tauri/src/controls.rs), and Wallpaper Engine.
+//! days, applying one, and Wallpaper Engine.
 
 use std::path::PathBuf;
 use std::sync::Arc;

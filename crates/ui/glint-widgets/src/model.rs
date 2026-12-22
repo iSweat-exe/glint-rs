@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! What a widget is: its texts, its sizes, its settings, the function that
-//! draws it (OLD/src/widgets/types.ts); and one of them in the dock.
+//! draws it; and one of them in the dock.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;

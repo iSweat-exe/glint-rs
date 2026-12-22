@@ -2,8 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Time spent in each app: today hour by hour, and the last seven days
-//! (OLD/src-tauri/src/providers/screen_time.rs).
+//! Time spent in each app: today hour by hour, and the last seven days.
 //!
 //! A thread looks every few seconds at whether the user is there (input in
 //! the last two minutes) and which app is in front. Everything stays on this

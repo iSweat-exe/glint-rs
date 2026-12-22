@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! What is playing (Windows' media sessions, as the volume flyout shows), and
-//! its controls: OLD/src-tauri/src/providers/media.rs.
+//! its controls.
 
 use std::sync::Arc;
 use std::time::Duration;

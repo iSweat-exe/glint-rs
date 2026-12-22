@@ -8,7 +8,7 @@ members = ["apps/*", "crates/*/*", "tools/*"]
 default-members = ["apps/glint"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100.1"
 authors = ["Glint"]
@@ -53,6 +53,8 @@ windows-collections = "0.3"
 windows-future = "0.3"
 
 anyhow = "1"
+base64 = "0.22"
+minisign = "0.11"
 log = { version = "0.4", features = ["std"] }
 minisign-verify = "0.2"
 parking_lot = "0.12"

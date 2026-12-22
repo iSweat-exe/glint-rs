@@ -2,8 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The clipboard history: Windows' own (the Win+V list), and Glint's pins
-//! (OLD/src-tauri/src/providers/clipboard.rs).
+//! The clipboard history: Windows' own (the Win+V list), and Glint's pins.
 //!
 //! Clipboard text often holds passwords: nothing here goes online or to the
 //! log, and no error says what the clipboard holds.

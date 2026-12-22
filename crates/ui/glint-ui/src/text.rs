@@ -10,7 +10,7 @@ use crate::{Theme, zpx};
 
 pub const ICON_FONT: &str = "Segoe MDL2 Assets";
 
-/// Inter, bundled (assets/fonts, as the Tauri app bundles Inter Variable).
+/// Inter, bundled (assets/fonts).
 pub const FONT: &str = "Inter";
 
 pub fn icon(glyph: &'static str, size: f32, color: Hsla) -> Div {

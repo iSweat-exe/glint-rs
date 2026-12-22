@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Glint's own footprint (Settings › General › Performance; OLD's stats.rs).
+//! Glint's own footprint (Settings › General › Performance).
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};

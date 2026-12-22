@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Wallpaper Engine (Steam), which covers the desktop's picture while it
-//! runs (OLD/src-tauri/src/wallpaper_engine.rs): its wallpaper's title and
+//! runs: its wallpaper's title and
 //! preview, and pausing or muting it through its command line. It does not
 //! tell whether it is paused or muted: that is what Glint last asked for,
 //! forgotten when it restarts.

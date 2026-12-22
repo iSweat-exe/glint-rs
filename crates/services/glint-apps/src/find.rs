@@ -18,7 +18,7 @@ pub fn path_of(exe: &str) -> Option<String> {
         }
         "explorer.exe" | "regedit.exe" | "notepad.exe" => format!(r"{}\{exe}", env("WINDIR")),
         "taskmgr.exe" => format!(r"{}\System32\{exe}", env("WINDIR")),
-        "glint.exe" => format!(r"{}\Glint\{exe}", env("LOCALAPPDATA")),
+        "glint.exe" => format!(r"{}\Programs\Glint\{exe}", env("LOCALAPPDATA")),
         "wallpaper64.exe" => format!(
             r"{}\Steam\steamapps\common\wallpaper_engine\{exe}",
             env("ProgramFiles(x86)")

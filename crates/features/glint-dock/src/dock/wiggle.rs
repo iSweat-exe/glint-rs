@@ -5,9 +5,8 @@
 //! The wiggle of the edit mode (Dock.module.css `.wiggle`: 0.32 s, back and
 //! forth, each item out of phase).
 //!
-//! The previous app rocked items by 0.6°, which moved their edges by about a
-//! pixel. GPUI cannot rotate elements: here each item goes round a circle of
-//! one pixel instead.
+//! GPUI cannot rotate elements: instead of rocking, each item goes round a
+//! circle of one pixel.
 
 use std::f32::consts::TAU;
 use std::time::Duration;

@@ -2,12 +2,15 @@
 # Glint proprietary and confidential source code. Copying, modification,
 # distribution or use without Glint's prior written permission is prohibited.
 
+# What a pull request must pass. Kept short: the installer is only built by the
+# release (release.yml).
 name: CI
 
 on:
+  pull_request:
+  # On main too, so that pull requests start from a warm cache.
   push:
     branches: [main]
-  pull_request:
 
 permissions:
   contents: read
@@ -16,33 +19,30 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # No debug symbols: faster to build, smaller to cache.
+  CARGO_PROFILE_DEV_DEBUG: 0
+
 jobs:
-  windows:
+  check:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # rust-toolchain.toml picks the toolchain.
       - run: rustup show
       - uses: swatinem/rust-cache@v2
-      - run: cargo xtask headers
-      - run: cargo xtask layers
+      # Fails when Cargo.lock is not up to date, before anything rewrites it.
+      - run: cargo fetch --locked
+      - name: Version and release notes
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --depth=1 origin "$BASE"
+          cargo xtask version-check FETCH_HEAD
       - run: cargo fmt --all --check
+      - run: cargo xtask layers
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-
-  installer:
-    # The installer is built on every push: a broken build shows here, and the
-    # file is there to download and try.
-    needs: windows
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup show
-      - uses: swatinem/rust-cache@v2
-      - run: cargo xtask installer
-      - uses: actions/upload-artifact@v4
-        with:
-          name: glint-installer
-          path: target/installer/Glint_*_x64-setup.exe
-          if-no-files-found: error
-          retention-days: 30

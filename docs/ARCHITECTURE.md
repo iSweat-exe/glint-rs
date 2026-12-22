@@ -59,8 +59,6 @@ platform may use each other (`glint-i18n` reads Windows' language,
 
 ## Rules
 
-- **Notice.** Every code file starts with Glint's copyright notice
-  (`cargo xtask headers --fix`).
 - **`unsafe`** lives in `platform`, and in services that call Win32. The
   other crates forbid it (`#![forbid(unsafe_code)]`).
 - **Services know nothing of the interface.** They return plain data; the
@@ -73,7 +71,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
   pins); what it shows follows.
 - **Views do not know the dock.** They get a `Ctx` and ask through `DockHost`.
 - **Dependencies** are declared once, in the root `Cargo.toml`. Permissive
-  licenses only: `deny.toml`.
+  licenses only.
 - Warnings are errors in CI.
 
 ## Adding things

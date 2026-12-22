@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The apps using the most of the PC, grouped by exe as Task Manager groups
-//! an app's processes (OLD/src-tauri/src/providers/processes.rs).
+//! an app's processes.
 
 use std::collections::HashMap;
 use std::sync::Arc;

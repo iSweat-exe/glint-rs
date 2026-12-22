@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! German, Spanish and Italian of the texts written at the spot, by their
-//! English (generated from the previous app's dictionaries; sorted by
+//! English (sorted by
 //! English for `pick`'s binary search).
 
 pub(crate) static TABLE: &[(&str, [&str; 3])] = &[

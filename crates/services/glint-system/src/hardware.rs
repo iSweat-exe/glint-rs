@@ -2,8 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! CPU, memory, GPU, battery, network, storage, temperatures
-//! (OLD/src-tauri/src/providers/system.rs, hardware.rs).
+//! CPU, memory, GPU, battery, network, storage, temperatures.
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};

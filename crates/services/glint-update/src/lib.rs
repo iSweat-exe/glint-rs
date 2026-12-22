@@ -2,10 +2,10 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Updates of Glint (OLD/src-tauri/src/updates.rs, OLD/src/lib/updates.ts).
+//! Updates of Glint.
 //!
-//! The release feed is a signed `latest.json` (the same feed the previous
-//! app read): the new version, its notes, and per platform the installer's
+//! The release feed is `latest.json`, an asset of the latest release (written
+//! by `cargo xtask feed`): the new version, its notes, and per platform the installer's
 //! address and its minisign signature. The installer is downloaded, checked
 //! against the public key built into Glint, and only then started; it
 //! replaces the running app and starts it again. Before it runs, the caller
@@ -31,10 +31,11 @@ pub use glint_core::product::VERSION;
 pub use notes::{Block, WhatsNew, blocks, mark_whats_new_shown, pending_whats_new};
 
 /// The feed, a release asset of the repository.
-const ENDPOINT: &str = "https://github.com/iSweat-exe/Glint/releases/latest/download/latest.json";
-/// The key the installers are signed with (a minisign public key, as Tauri's
-/// updater wrote it).
-const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZBNjkzQUM1RDIyOEJENjUKUldSbHZTalN4VHBwK25weUloTFMvQjMxT0ZkOUk1QU9JbTlSWUR3ek1TblNPZ1l0amlrdXIvcjAK";
+const ENDPOINT: &str =
+    "https://github.com/iSweat-exe/glint-rs/releases/latest/download/latest.json";
+/// The key the installers are signed with: the `.pub` file written by
+/// `cargo xtask keygen`. Its private half is a secret of the repository.
+const PUBLIC_KEY: &str = include_str!("../release-key.pub");
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const FIRST: Duration = Duration::from_secs(15);
 /// An installer is some tens of megabytes: on a slow line, a few minutes.

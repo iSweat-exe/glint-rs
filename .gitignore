@@ -5,3 +5,8 @@
 .idea
 .vscode
 .impeccable
+# A global ignore of `bin/` must not hide Rust binaries.
+!**/src/bin/
+# A private signing key never belongs here.
+*.key
+.glint/

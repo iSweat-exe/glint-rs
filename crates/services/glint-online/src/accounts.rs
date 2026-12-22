@@ -2,9 +2,8 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Online services read with the user's keys: osu! and PostHog
-//! (OLD/src-tauri/src/online.rs, online/posthog.rs). The keys are in the
-//! Windows Credential Manager; the addresses are built here.
+//! Online services read with the user's keys: osu! and PostHog. The keys are
+//! in the Windows Credential Manager; the addresses are built here.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};

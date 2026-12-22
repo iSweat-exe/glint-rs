@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Weather by Open-Meteo (free, no key, no account), for the city chosen or
-//! the PC's location (OLD/src/data/weather.ts, OLD/src-tauri/src/geo.rs). Only
+//! the PC's location. Only
 //! coordinates rounded to two decimals (about 1 km) are sent.
 
 use std::sync::Arc;

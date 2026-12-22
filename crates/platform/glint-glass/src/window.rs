@@ -6,8 +6,8 @@
 //! GPUI window, holding only the DirectComposition visual of `renderer.rs`.
 //!
 //! Why a window: GPUI composes its window with
-//! `CreateTargetForHwnd(hwnd, topmost = false)`, the very target the Tauri
-//! app put its glass on (under WebView2). A window has one target per
+//! `CreateTargetForHwnd(hwnd, topmost = false)`, the very target a glass
+//! visual would need in that window. A window has one target per
 //! `topmost` value, and the other one (`true`) would draw the glass *over*
 //! the UI. A child window under GPUI's content is no answer either: DWM clips
 //! sibling children by each other's whole rectangle. Two top-level windows
@@ -169,8 +169,8 @@ impl GlassWindow {
         .is_ok()
     }
 
-    /// Win+Shift+D, else Ctrl+Alt+Shift+D: the keyboard goes to the dock
-    /// (OLD/src-tauri/src/launcher.rs). False if both are taken.
+    /// Win+Shift+D, else Ctrl+Alt+Shift+D: the keyboard goes to the dock.
+    /// False if both are taken.
     pub fn register_focus_hotkey(&self) -> bool {
         [MOD_WIN | MOD_SHIFT, MOD_CONTROL | MOD_ALT | MOD_SHIFT]
             .into_iter()

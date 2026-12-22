@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The configuration as a `.glint` file (OLD/src/store/configFile.ts): the
+//! The configuration as a `.glint` file: the
 //! settings, without what belongs to this PC. Keys and private links are not
 //! settings: they never go in.
 

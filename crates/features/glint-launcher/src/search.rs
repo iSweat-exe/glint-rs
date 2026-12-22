@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The launcher's ranking (OLD/src/lib/launcherSearch.ts): the start of the
+//! The launcher's ranking: the start of the
 //! name matches best, then the start of a word in it, then initials, then any
 //! part, then every word of the query, then one typo, then the letters in
 //! order.

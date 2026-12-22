@@ -3,9 +3,8 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The accounts of the analytics and social widgets: GitHub, LeetCode,
-//! YouTube, X, TikTok, Instagram, Plausible, Dub; and Binance's prices
-//! (OLD/src-tauri/src/online.rs, web.rs). The keys are in the Windows
-//! Credential Manager.
+//! YouTube, X, TikTok, Instagram, Plausible, Dub; and Binance's prices. The
+//! keys are in the Windows Credential Manager.
 
 use std::collections::HashMap;
 use std::time::Duration;

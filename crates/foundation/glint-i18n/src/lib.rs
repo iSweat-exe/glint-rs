@@ -2,8 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The interface's languages and texts, copied from the previous app's
-//! dictionaries (OLD/src/i18n). The language follows Settings › General ›
+//! The interface's languages and texts. The language follows Settings › General ›
 //! Language (`set_language`), else the Windows display language (English,
 //! French, German, Spanish or Italian, English for any other).
 //!

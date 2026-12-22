@@ -4,7 +4,7 @@
 
 //! The design system: the theme's colours, text, icons, layouts and
 //! controls, drawn the same way everywhere. Metrics follow the previous
-//! app's widget kit (OLD/src/components/widget-kit, Settings.module.css).
+//! app's widget kit.
 
 #![forbid(unsafe_code)]
 

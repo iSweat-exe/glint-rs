@@ -2,9 +2,9 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Steam's Web API: the games of the last two weeks, the friends online
-//! (OLD/src-tauri/src/online/steam.rs). Steam hides parts of a profile by its
-//! privacy settings: each is told apart from an error.
+//! Steam's Web API: the games of the last two weeks, the friends online.
+//! Steam hides parts of a profile by its privacy settings: each is told apart
+//! from an error.
 
 use std::sync::Arc;
 use std::time::Duration;

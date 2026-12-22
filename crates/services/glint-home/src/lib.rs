@@ -3,9 +3,8 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Smart home: lights, plugs, switches and sensors of Home Assistant (its
-//! local REST API) and Philips Hue (the bridge's local CLIP v2 API), as in
-//! OLD/src-tauri/src/home/. Nothing goes through a cloud, and nothing but the
-//! local network is ever asked.
+//! local REST API) and Philips Hue (the bridge's local CLIP v2 API). Nothing
+//! goes through a cloud, and nothing but the local network is ever asked.
 //!
 //! Each connection is one entry of the Windows Credential Manager: the
 //! address and the token (or key) are saved together, so a saved token cannot

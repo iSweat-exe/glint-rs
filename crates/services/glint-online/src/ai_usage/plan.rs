@@ -101,11 +101,7 @@ fn config_limits() -> Option<Limits> {
 pub(super) fn local_limits() -> Option<Limits> {
     let bridge = std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .and_then(|d| {
-            ["Glint", "app.glint.dock"]
-                .iter()
-                .find_map(|id| read_json(&d.join(id).join("claude-limits.json")))
-        })
+        .and_then(|d| read_json(&d.join("Glint").join("claude-limits.json")))
         .and_then(|v| from_status_line(&v));
     let cache = config_limits();
     let at = |l: &Option<Limits>| l.as_ref().map_or(0, |l| l.updated);

@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Settings, as the Tauri app's SettingsPanel.tsx: a sidebar with three
+//! Settings: a sidebar with three
 //! pages (Appearance, Dock, General), each a column of sections. Every
 //! control writes `DockSettings` (saved to disk); what the dock applies
 //! itself (glass, language, frame rate) takes effect at once, the rest goes

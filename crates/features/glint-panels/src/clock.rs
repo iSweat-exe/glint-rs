@@ -41,7 +41,7 @@ const ZONES: [(&str, &str); 20] = [
     ("Pacific/Auckland", "New Zealand Standard Time"),
 ];
 
-/// As many clocks as OLD's panel allows.
+/// The most clocks the panel shows.
 const MAX_CLOCKS: usize = 8;
 
 pub struct Panel {

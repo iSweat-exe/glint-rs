@@ -45,13 +45,10 @@ pub(crate) fn newer(feed: &str, current: &str) -> Result<Option<Release>, String
     if new <= now {
         return Ok(None);
     }
-    // The NSIS installer first, as Tauri's updater does.
-    let platforms = &v["platforms"];
-    let target = ["windows-x86_64-nsis", "windows-x86_64"]
-        .into_iter()
-        .map(|k| &platforms[k])
-        .find(|p| p["url"].is_string() && p["signature"].is_string())
-        .ok_or("this version has no installer for this PC")?;
+    let target = &v["platforms"]["windows-x86_64"];
+    if !target["url"].is_string() || !target["signature"].is_string() {
+        return Err("this version has no installer for this PC".into());
+    }
     let url = target["url"].as_str().unwrap_or_default().to_string();
     if !url.starts_with("https://") {
         return Err("the installer is not offered over HTTPS".into());

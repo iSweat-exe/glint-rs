@@ -5,8 +5,6 @@
 //! The real notification-area icons, so a right click in the dock's tray
 //! opens the app's own menu, as the taskbar did.
 //!
-//! Ported from OLD/src-tauri/src/tray_spy.rs.
-//!
 //! The registry (tray.rs) says which icons exist, but not how to talk to
 //! them: the window, id and callback message each app gave
 //! `Shell_NotifyIcon`. Only the taskbar knows those, and on Windows 11 it

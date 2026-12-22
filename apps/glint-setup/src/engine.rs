@@ -92,7 +92,7 @@ pub struct Installed {
 
 /// The install Windows lists, if any.
 pub fn installed() -> Option<Installed> {
-    // The earlier installer wrote the folder between quotes.
+    // Some installers write the folder between quotes.
     let dir = registry::string(UNINSTALL_KEY, "InstallLocation")?;
     let dir = dir.trim().trim_matches('"').trim().to_string();
     let version = registry::string(UNINSTALL_KEY, "DisplayVersion").unwrap_or_default();

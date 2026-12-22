@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! What the widgets share (OLD/src/components/widget-kit): tiles, rings,
+//! What the widgets share: tiles, rings,
 //! sparklines, bars, buttons, cards.
 
 use std::f32::consts::TAU;

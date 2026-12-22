@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! What is over the dock (OLD/src-tauri/src/shell/dodge.rs): the window in
+//! What is over the dock: the window in
 //! front, and whether it is full screen.
 
 use windows::Win32::Foundation::{HWND, RECT};

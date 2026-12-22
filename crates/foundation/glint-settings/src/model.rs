@@ -190,7 +190,7 @@ impl Preset {
     }
 }
 
-/// Clear Glass sliders (OLD/src/glass/settings.ts: ranges and defaults).
+/// Clear Glass sliders.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Glass {

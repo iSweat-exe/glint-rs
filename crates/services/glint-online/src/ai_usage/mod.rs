@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Claude and Codex usage: their local logs, and (connected) the Claude
-//! plan's 5-hour and weekly limits (OLD/src-tauri/src/providers/ai_usage.rs).
+//! plan's 5-hour and weekly limits.
 
 mod codex;
 mod logs;

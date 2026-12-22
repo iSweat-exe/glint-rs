@@ -5,7 +5,7 @@
 //! The dock: a GPUI window over the screen's work area, clipped by a window
 //! region to what it shows (the pill, open menus), with the glass window
 //! right under it, clipped the same way. Clicks anywhere else reach the apps
-//! behind. (The Tauri dock does the same with its window strip.)
+//! behind.
 //!
 //! - Shapes and their motion are the dock's own: the pill (which slides),
 //!   menus (which grow, `menus.rs`). Each render hands them to the glass,
@@ -69,7 +69,7 @@ use scroll::{Pan, View};
 
 /// The taskbar is hidden and the dock placed by then, at launch.
 const SETTLED: Duration = Duration::from_millis(1500);
-/// Shadows (drawn by the glass, outside the shapes only), as the Tauri dock's CSS.
+/// Shadows (drawn by the glass, outside the shapes only).
 const PILL_SHADOW: glass::Shadow = glass::Shadow {
     y: 4.0,
     blur: 12.0,
@@ -91,7 +91,7 @@ const SETTLING: Duration = Duration::from_millis(700);
 const PREVIEW_DWELL: Duration = Duration::from_millis(520);
 /// Time to cross from the icon to its previews.
 const PREVIEW_GRACE: Duration = Duration::from_millis(300);
-/// How often the cursor is checked (the Tauri dock's peek check).
+/// How often the cursor is checked (to show or hide the dock).
 const POLL: Duration = Duration::from_millis(50);
 
 /// Opens the dock on the primary screen.

@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Live data: a value read again every so often, on a thread of its own,
-//! while something asks for it (OLD/src-tauri/src/providers/mod.rs).
+//! while something asks for it.
 //!
 //! Views call `get` while they render, which keeps the feed going; when the
 //! value changes, `version` does, and the dock draws again. A feed nothing

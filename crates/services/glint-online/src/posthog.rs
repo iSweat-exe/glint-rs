@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! PostHog, for the widgets: an event (unique users, events, users so far)
-//! over a period, or a saved insight (OLD/src-tauri/src/online/posthog.rs).
+//! over a period, or a saved insight.
 //! The queries are built here from fixed pieces: the event's name is the only
 //! text that comes from the settings, checked before it is quoted.
 

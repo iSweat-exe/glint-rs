@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The dock as the desktop's shell: hiding the Windows taskbar, reserving
-//! space as an official app bar (OLD/src-tauri/src/shell/appbar.rs).
+//! space as an official app bar.
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Once, mpsc};

@@ -16,8 +16,6 @@
 //!
 //! The GPU's load comes from the "GPU Engine" performance counters (any
 //! vendor, no driver SDK), its name from DXGI.
-//!
-//! Ported from OLD/src-tauri/src/providers/sensors.rs.
 
 use glint_platform::text::{from_wide, pcwstr, wide};
 use windows::Win32::System::Com::{

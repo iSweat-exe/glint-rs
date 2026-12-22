@@ -12,7 +12,6 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 /// `%LOCALAPPDATA%\Glint\data`: logs, what is measured on this PC, downloads.
-/// Its own folder: the installed previous app lives in `%LOCALAPPDATA%\Glint`.
 pub fn local_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(|d| PathBuf::from(d).join(crate::product::NAME).join("data"))

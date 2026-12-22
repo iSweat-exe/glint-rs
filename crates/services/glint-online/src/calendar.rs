@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Calendar events from iCal links: Google, Outlook and iCloud publish one
-//! per calendar (OLD/src-tauri/src/web.rs). The links are secrets: they are
+//! per calendar. The links are secrets: they are
 //! in the Windows Credential Manager, and never logged.
 
 use std::sync::Arc;
@@ -139,8 +139,7 @@ pub fn retry() {
     FEED.refresh();
 }
 
-/// An event of this PC, stored in `calendar-local.json` (the previous app kept
-/// them in the widget's settings).
+/// An event of this PC, stored in `calendar-local.json`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Own {
     id: u64,

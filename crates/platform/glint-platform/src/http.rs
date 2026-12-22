@@ -3,8 +3,8 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! HTTP requests through Windows' own client (`Windows.Web.Http`): its
-//! proxies and certificates, no dependency (OLD/src-tauri/src/web.rs,
-//! online.rs). Blocking: called from the services' threads.
+//! proxies and certificates, no dependency. Blocking: called from the
+//! services' threads.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, OnceLock};

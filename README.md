@@ -2,9 +2,9 @@
 
 A glass dock for Windows 11, written in Rust: the interface with
 [GPUI](https://gpui.rs), the Clear Glass with Direct3D 11 in a window of its
-own. No Tauri, no WebView2.
+own.
 
-Private repository. Copyright (c) 2026 Glint (micro-entreprise). All rights
+Copyright (c) 2026 Glint (micro-entreprise). All rights
 reserved: see [LICENSE](LICENSE).
 
 ## Run it
@@ -23,9 +23,34 @@ cargo run --release
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo xtask headers        # copyright notices (--fix adds them)
 cargo xtask layers         # dependencies between layers
 ```
+
+## Release it
+
+`main` is production. Each pull request bumps the version and writes its notes:
+
+```powershell
+cargo xtask bump patch      # or minor, major; then fill in CHANGELOG.md
+```
+
+CI checks it; once merged, the `Release` workflow builds the installer, signs
+it and publishes it on GitHub, and installed copies update themselves.
+
+### Once: the signing key
+
+```powershell
+cargo xtask keygen
+```
+
+It asks for a password, writes the private key to `~\.glint\signing.key` and
+the public one to `crates/services/glint-update/release-key.pub`.
+
+1. Commit `release-key.pub`.
+2. In the repository's Settings > Secrets and variables > Actions, add
+   `GLINT_SIGNING_KEY` (content of `signing.key`) and `GLINT_SIGNING_PASSWORD`.
+3. Keep a backup of the key and its password: without them, installed copies
+   can no longer be updated.
 
 ## Where things are
 
@@ -33,10 +58,9 @@ cargo xtask layers         # dependencies between layers
 | --- | --- |
 | [apps/glint](apps/glint) | the executable |
 | [crates](crates) | the code, in five layers: see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| [tools/xtask](tools/xtask) | the repository's checks |
+| [tools/xtask](tools/xtask) | the repository's checks and release tasks |
 | [branding](branding) | the icon and the banner |
 | [docs](docs) | architecture, how to add things, ideas |
-| [OLD](OLD) | the previous app (Tauri) and its website: the reference to port from, not built here |
 
 ## Switches (environment variables)
 
@@ -57,28 +81,26 @@ cargo xtask layers         # dependencies between layers
 
 Real: the layout (saved), pins, folders, window previews, attention badges,
 bar size and position, scrolling when the bar is full, hiding under windows, following the screen, reserving
-space, the launcher, the gallery, the widgets of `OLD` (81, in every size, with
+space, the launcher, the gallery, the widgets (81, in every size, with
 their settings, several of each), the 13 panels, Settings, export and import.
 Only the gallery's cards are examples: what is not set up says how to set it up.
 
-Also real: Philips Hue (pinned certificate), signed updates (minisign), the
+Also real: Philips Hue (pinned certificate), signed updates from GitHub releases (minisign), the
 installer (`cargo xtask installer`: one `Glint_<version>_x64-setup.exe`, built
 with Glint's own interface, nothing else to install; it updates in place,
 silently with `/S`, and uninstalls with `--uninstall`, `--purge` for the
 settings too),
 English, French, German, Spanish and Italian (a language picked in Settings,
 else Windows'; German, Spanish and Italian fall back to English for the few
-texts not translated), and the take-over of an earlier install's screen time,
-clips and wallpapers, Windows' accessibility settings (a contrast theme gives
+texts not translated), Windows' accessibility settings (a contrast theme gives
 the system's colours and opaque panes, no transparency effects gives opaque
 panes, no animation effects makes the bar and its menus move at once), and the
 bubbles under the pointer on the bar's charts (Claude cost, crypto, network,
 ping, PostHog) and on a window preview's title. A new app comes into the bar
 with a short animation: its room opens, its icon grows and fades in.
 
-Not ported: the widgets `OLD` only announced, Gmail, Search Console and
-DataFast's data (`OLD` had none either), the screen reader's announcements.
-`TODO(port)` names the file to port.
+Not there yet: Gmail, Search Console and DataFast's data, the screen
+reader's announcements.
 
 | Where | What |
 | --- | --- |

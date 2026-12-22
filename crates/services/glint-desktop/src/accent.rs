@@ -3,8 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! "Accent from wallpaper": the most prominent vivid colour of the desktop's
-//! picture, adjusted to stay readable (OLD/src-tauri/src/accent.rs,
-//! OLD/src/lib/accentColor.ts). Everything stays on this PC.
+//! picture, adjusted to stay readable. Everything stays on this PC.
 
 use std::sync::Arc;
 use std::time::Duration;

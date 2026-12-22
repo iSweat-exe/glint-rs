@@ -4,9 +4,7 @@
 
 //! The dock's menus: the right-click menu, the popovers that open above a
 //! dock item (the system tray, a widget's panel), the launcher, Settings and
-//! the widget gallery. Their places, sizes, corners and motion follow the
-//! Tauri dock (DockMenu.tsx, DockPopover.tsx, Launcher.tsx,
-//! SettingsPanel.tsx, Gallery.tsx); what is inside each (but the right-click
+//! the widget gallery. What is inside each (but the right-click
 //! menu) is a view of `panels`.
 //!
 //! Each open menu is a `Shape` (where it rests) and a `Grow` (how it opens
@@ -32,7 +30,7 @@ use glint_i18n::{fmt, t};
 use glint_ui::Theme;
 use glint_ui::paint;
 
-// Metrics (logical px) from the Tauri dock's CSS and tokens.ts.
+// Metrics (logical px) of the menus.
 /// Menu.module.css: 200 px wide, 5 px inset, 24 px rows, 12 px corners.
 const MENU_W: f32 = 200.0;
 const MENU_PAD: f32 = 5.0;
@@ -50,7 +48,7 @@ const NUDGE: f32 = 10.0;
 /// Launcher.module.css: 600 px wide, 22 % down the screen.
 const LAUNCHER_W: f32 = 600.0;
 const LAUNCHER_R: f32 = 34.0;
-/// Settings and the gallery (their Tauri design sizes, made to fit).
+/// Settings and the gallery (their design sizes, made to fit).
 const SETTINGS_SIZE: (f32, f32) = (720.0, 480.0);
 const GALLERY_SIZE: (f32, f32) = (1340.0, 772.0);
 

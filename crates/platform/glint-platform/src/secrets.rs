@@ -2,13 +2,12 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! API keys and private links, in the Windows Credential Manager
-//! (OLD/src-tauri/src/secrets.rs). The interface stores, tests and forgets a
-//! secret; only services read one.
+//! API keys and private links, in the Windows Credential Manager. The
+//! interface stores, tests and forgets a secret; only services read one.
 
 use windows::Win32::Security::Credentials::{
-    CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW,
-    CredEnumerateW, CredFree, CredReadW, CredWriteW,
+    CRED_FLAGS, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
+    CredReadW, CredWriteW,
 };
 use windows::core::PWSTR;
 
@@ -74,49 +73,6 @@ pub fn delete(key: &str) {
     if let Some(t) = target(key) {
         let _ = unsafe { CredDeleteW(pcwstr(&t), CRED_TYPE_GENERIC, None) };
     }
-}
-
-/// Moves every secret saved as `<old><key>` (the names of the first
-/// versions, "OpenDock/") to `Glint/<key>`. A key already saved under the
-/// new name is kept and the old one dropped. Returns how many moved.
-pub fn migrate_prefix(old: &str) -> usize {
-    let mut found: Vec<(String, Vec<u8>)> = Vec::new();
-    let filter = wide(&format!("{old}*"));
-    unsafe {
-        let mut count = 0u32;
-        let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
-        if CredEnumerateW(pcwstr(&filter), None, &mut count, &mut list).is_err() {
-            return 0;
-        }
-        for i in 0..count as usize {
-            let c = &**list.add(i);
-            if c.Type != CRED_TYPE_GENERIC || c.CredentialBlob.is_null() {
-                continue;
-            }
-            let name = c.TargetName.to_string().unwrap_or_default();
-            if let Some(key) = name.strip_prefix(old) {
-                let blob =
-                    std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize)
-                        .to_vec();
-                found.push((key.to_string(), blob));
-            }
-        }
-        CredFree(list as _);
-    }
-    let mut moved = 0;
-    for (key, blob) in found {
-        if target(&key).is_none() {
-            continue;
-        }
-        let kept = get(&key).is_some()
-            || String::from_utf8(blob).is_ok_and(|value| set(&key, &value).is_ok());
-        if kept {
-            let t = wide(&format!("{old}{key}"));
-            let _ = unsafe { CredDeleteW(pcwstr(&t), CRED_TYPE_GENERIC, None) };
-            moved += 1;
-        }
-    }
-    moved
 }
 
 #[cfg(test)]

@@ -2,9 +2,8 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Clear Glass optics: the displacement profile across the bezel, ported
-//! from OLD/src/glass/liquid.ts (`displacementProfile`), and the designed look
-//! (`clearGlass` in OLD/src/styles/tokens.ts with the default settings).
+//! Clear Glass optics: the displacement profile across the bezel, and the
+//! designed look with the default settings.
 
 /// The `convexSquircle` surface: glass height across the bezel, 0 at the
 /// outer edge, 1 where the flat top starts.
