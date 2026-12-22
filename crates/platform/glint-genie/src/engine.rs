@@ -33,7 +33,8 @@ use crate::input::post_minimize;
 use crate::mesh::Scene;
 use crate::overlay::{Flight, Overlay};
 use crate::{
-    COMMAND, Command, FLYING, HOOKED, KEPT, LANDINGS, RETURNING, THREAD, WATCHED, commands, targets,
+    COMMAND, Command, FLYING, HOOKED, KEPT, LANDINGS, Landing, RETURNING, THREAD, WATCHED,
+    commands, targets,
 };
 
 /// A frame of the watched window arrived.
@@ -277,7 +278,11 @@ impl Engine {
         if let Some(app) = self.apps.get(&d.window) {
             // Felt as the last of the window comes in.
             let at = Instant::now() + d.duration.mul_f32(0.8);
-            LANDINGS.lock().push((app.clone(), at));
+            LANDINGS.lock().push(Landing {
+                app: app.clone(),
+                at,
+                out: false,
+            });
         }
         let Some(overlay) = self.overlay.as_mut() else {
             return;
@@ -335,6 +340,7 @@ impl Engine {
         let minimized = unsafe { IsIconic(hwnd(window)) }.as_bool();
         match (picture, flight, self.duration) {
             (Some(picture), Some(flight), Some(duration)) if minimized => {
+                let app = self.apps.get(&window).cloned();
                 let Some(overlay) = self.overlay() else {
                     show();
                     return;
@@ -346,9 +352,16 @@ impl Engine {
                     show();
                     WATCHED.store(window, Ordering::SeqCst);
                 };
-                let flown = overlay
-                    .open(&picture, &flight, true)
-                    .and_then(|scene| overlay.run(&picture, &scene, duration, true, arrive));
+                let flown = overlay.open(&picture, &flight, true).and_then(|scene| {
+                    if let Some(app) = app {
+                        LANDINGS.lock().push(Landing {
+                            app,
+                            at: Instant::now(),
+                            out: true,
+                        });
+                    }
+                    overlay.run(&picture, &scene, duration, true, arrive)
+                });
                 match flown {
                     // Watched at once: it may be sent back before Windows
                     // says it is in front.

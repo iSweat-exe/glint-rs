@@ -91,23 +91,28 @@ impl Dock {
         glint_genie::set_targets(targets);
     }
 
-    /// Windows on their way into an icon: it takes the blow when they land.
+    /// Windows going into an icon or out of it: the icon moves with them.
     pub(super) fn take_landings(&mut self, now: Instant, cx: &mut Context<Self>) {
         let new = glint_genie::take_landings();
-        self.landings.retain(|_, at| now < *at + bar::SWALLOW);
+        self.landings.retain(|_, (at, _)| now < *at + bar::SWALLOW);
         if !new.is_empty() && self.animations {
-            self.landings.extend(new);
+            self.landings
+                .extend(new.into_iter().map(|l| (l.app, (l.at, l.out))));
             cx.notify();
         }
     }
 
-    /// How far down an app's icon is pushed by a window landing in it.
+    /// How far down an app's icon is pushed by a window landing in it, or
+    /// (negative) lifted by one leaving it.
     pub(super) fn swallow(&self, app: &BarApp, at: Instant) -> f32 {
         app.app
             .matches
             .iter()
             .filter_map(|exe| self.landings.get(exe))
-            .map(|&landed| bar::swallow(landed, at))
+            .map(|&(when, out)| {
+                let dip = bar::swallow(when, at);
+                if out { -dip } else { dip }
+            })
             .find(|dip| *dip != 0.0)
             .unwrap_or(0.0)
     }

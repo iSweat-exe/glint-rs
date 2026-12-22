@@ -97,12 +97,20 @@ pub fn set_duration(duration: Option<Duration>) {
     send(Command::Speed(duration));
 }
 
-/// The apps a window is flying into, and when it gets there.
-static LANDINGS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+/// An icon takes a window in, or lets one out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Landing {
+    /// The app's exe (lowercase file name).
+    pub app: String,
+    /// When the window reaches the icon, or springs from it.
+    pub at: Instant,
+    pub out: bool,
+}
 
-/// The landings since the last call: the app's exe (lowercase file name) and
-/// when its window reaches the icon, for the icon to take the blow.
-pub fn take_landings() -> Vec<(String, Instant)> {
+static LANDINGS: Mutex<Vec<Landing>> = Mutex::new(Vec::new());
+
+/// The landings since the last call, for the icons to move with them.
+pub fn take_landings() -> Vec<Landing> {
     std::mem::take(&mut *LANDINGS.lock())
 }
 
