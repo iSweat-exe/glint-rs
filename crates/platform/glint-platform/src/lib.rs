@@ -21,6 +21,7 @@ mod region;
 pub mod registry;
 pub mod secrets;
 pub mod shortcut;
+pub mod sqlite;
 pub mod taskbar;
 pub mod text;
 pub mod time;

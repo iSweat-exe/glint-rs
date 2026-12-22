@@ -12,7 +12,9 @@ One section per version, the newest first. Glint shows it after an update.
   permission, celebrates when it is done, and your plan limits stay up to date.
 - Optional unofficial reading of the limits with `claude -p /usage`.
 - The plan limits last shown by Claude Desktop are read from its cache, even
-  without Claude Code. You can turn this off in Settings › Claude.
+  without Claude Code. Desktop locks that cache while it runs: quit it (from
+  its tray icon) and Glint picks the limits up. You can turn this off in
+  Settings › Claude.
 - The right of the top bar: notification icons under a chevron, Bluetooth device batteries, battery, sound, network, Bluetooth, quick settings, the time as Windows writes it, notifications.
 - A mascot on the dock (Settings, off by default), with Clawd: it walks, takes breaks, hops and parachutes, sleeps when you are away, and can be picked up and dropped (from high, by parachute), works when Claude Code does, hides now and then when nothing goes on, and reacts to clicks, notifications, music, the night and your AI limits. Four sizes; you can add your own mascots.
 - An app with a notification now jumps in the dock as on macOS, until you open it.

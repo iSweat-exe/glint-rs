@@ -19,6 +19,8 @@ doctest = false
 workspace = true
 
 [dependencies]
+brotli-decompressor.workspace = true
+flate2.workspace = true
 glint-claude.workspace = true
 glint-core.workspace = true
 glint-platform.workspace = true

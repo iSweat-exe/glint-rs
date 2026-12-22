@@ -176,8 +176,8 @@ fn desktop_row(
 ) -> AnyElement {
     let on = s.claude_desktop_cache;
     let status: SharedString = pick(
-        "Unofficial: reads the limits Claude Desktop last showed, from its cache. No sign-in, no request.",
-        "Non officiel : lit les dernières limites affichées par Claude Desktop, dans son cache. Ni connexion ni requête.",
+        "Unofficial: reads the limits Claude Desktop last showed, from its cache, once Desktop has quit. No sign-in, no request.",
+        "Non officiel : lit les dernières limites affichées par Claude Desktop, dans son cache, une fois Desktop quitté. Ni connexion ni requête.",
     )
     .into();
     let label = if on {

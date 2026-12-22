@@ -17,6 +17,8 @@ license-file = "LICENSE"
 publish = false
 
 [workspace.dependencies]
+flate2 = "1"
+brotli-decompressor = "5"
 # Glint
 glint-apps = { path = "crates/services/glint-apps" }
 glint-assets = { path = "crates/ui/glint-assets" }
