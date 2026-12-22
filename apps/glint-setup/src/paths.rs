@@ -16,7 +16,7 @@ pub const UNINSTALLER: &str = "uninstall.exe";
 pub const ICON: &str = "glint.ico";
 /// The shortcuts' name.
 pub const SHORTCUT: &str = "Glint.lnk";
-/// What Windows' Settings › Apps lists (the earlier installer used it too).
+/// What Windows' Settings › Apps lists.
 pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Glint";
 /// Launch at startup: the value Glint's own setting writes.
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";

@@ -3,7 +3,6 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 // The Clear Glass surface: refraction, dispersion, rim light and shadow.
-// Port of GLASS_WGSL (OLD/src/glass/shader.ts).
 // `hlsl_polyline()` (glint-geometry) is put in front at compile time.
 
 cbuffer U : register(b0) {

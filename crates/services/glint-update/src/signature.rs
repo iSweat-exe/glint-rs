@@ -2,8 +2,8 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The signature of an installer (minisign, the key and the signatures as
-//! Tauri's updater writes them: the whole minisign file, in base64).
+//! The signature of an installer (minisign; key and signature are the whole
+//! minisign text, in base64, as `cargo xtask` writes them).
 
 use minisign_verify::{PublicKey, Signature};
 

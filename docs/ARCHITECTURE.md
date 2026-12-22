@@ -71,7 +71,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
   pins); what it shows follows.
 - **Views do not know the dock.** They get a `Ctx` and ask through `DockHost`.
 - **Dependencies** are declared once, in the root `Cargo.toml`. Permissive
-  licenses only: `deny.toml`.
+  licenses only.
 - Warnings are errors in CI.
 
 ## Adding things

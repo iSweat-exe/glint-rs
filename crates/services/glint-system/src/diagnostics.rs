@@ -2,8 +2,8 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Logs and crash reports, so "the dock disappeared" can be answered
-//! (OLD/src-tauri/src/diagnostics.rs). On this PC only:
+//! Logs and crash reports, so "the dock disappeared" can be answered. On this
+//! PC only:
 //!
 //! - every `log` call goes to `glint.log` (and the console, when there is
 //!   one), with secrets removed; 2 MB a file, 5 kept;

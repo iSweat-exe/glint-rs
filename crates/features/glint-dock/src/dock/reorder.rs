@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Reordering in the edit mode (OLD/src/App.tsx): the bar's slots sort among
+//! Reordering in the edit mode: the bar's slots sort among
 //! themselves, the pinned apps inside their block. The item follows the
 //! cursor, its neighbours make room, and dropping it keeps the order.
 

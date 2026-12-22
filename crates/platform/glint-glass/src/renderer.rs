@@ -5,16 +5,14 @@
 //! Native Clear Glass: the glass drawn by Rust, on the GPU, into the
 //! DirectComposition visual of the glass window (`window.rs`).
 //!
-//! Copied from the Tauri app (OLD/src-tauri/src/glass/native.rs). What changed:
-//! the visual is the root of a window of its own, placed right under the
+//! The visual is the root of a window of its own, placed right under the
 //! GPUI dock window (which owns its own DirectComposition target, the reason
 //! the glass cannot share that window any more), and the scene comes from
-//! GPUI's layout instead of the page: surfaces (logical px of the dock
+//! GPUI's layout: surfaces (logical px of the dock
 //! window) and a `Slide` evaluated at the next vblank, the same clock the UI
 //! uses, so the glass and the pill move in the same frame.
 //!
-//! The shader is GLASS_WGSL (OLD/src/glass/shader.ts) ported to HLSL: same
-//! uniforms, same optics. The swap chain covers the window's client area and
+//! The shader is in `shaders/glass.hlsl`. The swap chain covers the window's client area and
 //! never moves; the desktop texture (the capture rectangle: the glass bounds
 //! plus the refraction margin) is placed in it by the shader (`tex_origin`),
 //! so a new capture rectangle and the glass drawn for it show in one present.

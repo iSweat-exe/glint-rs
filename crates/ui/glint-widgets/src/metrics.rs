@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The bar's metrics (OLD/src/styles/tokens.ts): a widget is N units of
+//! The bar's metrics: a widget is N units of
 //! 64 px with 8 px between (`N*64 + (N-1)*8`) on a tile of radius 18; apps sit
 //! in 52 px slots with 46 px icons; the bar is 80 px tall with 26 px corners.
 

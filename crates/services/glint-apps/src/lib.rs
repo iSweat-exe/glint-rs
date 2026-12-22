@@ -3,9 +3,8 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Apps: the first-run pins, Start's "All apps", the apps with a window
-//! open, their icons, launching them. Ported from OLD/src-tauri/src/apps.rs
-//! (`default_pins`, `installed_apps`, `app_icon`, `app_activate`), without
-//! its icons' disk cache.
+//! open, their icons, launching them. Icons are
+//! not cached on disk.
 
 #![cfg(windows)]
 
@@ -31,7 +30,7 @@ pub use pins::{default_pins, marked};
 pub use running::{running_now, running_unpinned};
 pub use windows::{AppWindow, Preview, close_window, focus_window, windows_of};
 
-/// The Start button's path (the Tauri app's `START_MENU`).
+/// The Start button's path (not a file).
 pub const START: &str = "start:";
 
 #[derive(Clone, Debug, PartialEq)]

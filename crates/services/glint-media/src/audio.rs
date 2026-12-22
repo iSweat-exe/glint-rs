@@ -2,8 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The output's volume and each app's (the volume mixer):
-//! OLD/src-tauri/src/mixer.rs and controls.rs.
+//! The output's volume and each app's (the volume mixer).
 //!
 //! The list follows Windows' mixer: System sounds first, then the apps in
 //! Windows' order (rows never jump); one row per exe (a browser's processes

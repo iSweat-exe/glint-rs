@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The thin scrollbar of the previous app's lists (Windows' and Chromium's:
+//! The thin scrollbar of the lists (Windows' and Chromium's:
 //! 10 px, arrows at the ends).
 
 use std::cell::Cell;

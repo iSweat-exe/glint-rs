@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Windows' own Save and Open dialogs (OLD/src-tauri/src/config_file.rs).
+//! Windows' own Save and Open dialogs.
 //! Blocking, on a thread of their own: they need one of the shell's.
 
 use std::path::PathBuf;

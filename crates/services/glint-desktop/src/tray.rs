@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The notification-area icons of running apps (OLD/src-tauri/src/tray.rs).
+//! The notification-area icons of running apps.
 //!
 //! Windows 11 records every icon under `NotifyIconSettings`: its exe, its
 //! tooltip, a PNG of it. Those whose exe runs are kept. A left click brings

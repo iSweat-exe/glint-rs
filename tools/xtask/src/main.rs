@@ -11,6 +11,8 @@
 //!   `CHANGELOG.md`.
 //! - `version-check <ref>`: the version is above the one of `ref` (a branch or
 //!   a commit) and has its release notes. The CI of pull requests runs it.
+//! - `keygen`: a new signing key for the releases.
+//! - `sign`: the installer's signature, with the key in `GLINT_SIGNING_KEY`.
 //! - `feed <date>`: checks the installer's signature and writes the release
 //!   feed (`latest.json`) and the notes next to it.
 
@@ -18,6 +20,7 @@
 
 mod feed;
 mod installer;
+mod keys;
 mod layers;
 mod version;
 
@@ -37,10 +40,12 @@ fn main() -> ExitCode {
         ["version"] => version::current(&root()),
         ["bump", level] => version::bump(&root(), level),
         ["version-check", base] => version::check(&root(), base),
+        ["keygen"] => keys::generate(&root()),
+        ["sign"] => keys::sign(&root()),
         ["feed", date] => feed::write(&root(), date),
         _ => Err(
             "usage: cargo xtask layers | installer | version | bump <patch|minor|major> \
-             | version-check <ref> | feed <date>"
+             | version-check <ref> | keygen | sign | feed <date>"
                 .to_string(),
         ),
     };

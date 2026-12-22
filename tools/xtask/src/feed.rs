@@ -16,6 +16,9 @@ use crate::version;
 #[path = "../../../crates/services/glint-update/src/signature.rs"]
 mod signature;
 
+#[cfg(test)]
+pub(crate) use signature::verify;
+
 /// The key built into the app.
 pub(crate) const PUBLIC_KEY: &str =
     include_str!("../../../crates/services/glint-update/release-key.pub");
@@ -33,9 +36,8 @@ pub fn write(root: &Path, date: &str) -> Result<String, String> {
     let signature = String::from_utf8(read(&format!("{name}.sig"))?)
         .map_err(|_| "the signature file is not text")?;
     let signature = signature.trim();
-    signature::verify(PUBLIC_KEY, signature, &installer).map_err(|e| {
-        format!("{e}\nDoes release-key.pub match the TAURI_SIGNING_PRIVATE_KEY secret?")
-    })?;
+    signature::verify(PUBLIC_KEY, signature, &installer)
+        .map_err(|e| format!("{e}\nDoes release-key.pub match the GLINT_SIGNING_KEY secret?"))?;
     let changelog = fs::read_to_string(root.join("CHANGELOG.md")).map_err(|e| e.to_string())?;
     let notes = version::notes(&changelog, &version)?;
     let feed = json!({

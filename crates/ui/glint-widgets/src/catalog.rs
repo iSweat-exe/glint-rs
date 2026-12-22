@@ -2,8 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Every widget: its texts, sizes and settings (OLD/src/widgets/*/manifest.ts
-//! and i18n.ts), and the function that draws it.
+//! Every widget: its texts, sizes and settings, and the function that draws it.
 
 use glint_host::PanelKind;
 

@@ -3,8 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Apps asking for attention: those that flash their taskbar button (a new
-//! message, a finished download), until they come to the front
-//! (OLD/src-tauri/src/previews.rs, OLD/src/store/attention.ts). Windows tells
+//! message, a finished download), until they come to the front. Windows tells
 //! it to shell-hook windows: this is one, hidden, on a thread of its own.
 
 use std::collections::HashMap;

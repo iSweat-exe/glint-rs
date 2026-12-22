@@ -1,8 +1,7 @@
 # Glint: rules for Claude
 
 A dock for Windows 11 in Rust (GPUI). Layout: [README.md](README.md),
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). `OLD/` is the previous app, a
-reference that is never edited.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## 1. Ask before doing
 

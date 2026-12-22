@@ -5,5 +5,3 @@
 *.yml text eol=lf
 *.ttf binary
 *.png binary
-# The previous app, kept as a reference.
-OLD/** linguist-vendored

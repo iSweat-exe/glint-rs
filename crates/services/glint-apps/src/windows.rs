@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! An app's windows, and their live previews drawn by DWM in a window of
-//! Glint's (OLD/src-tauri/src/previews.rs).
+//! Glint's.
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{

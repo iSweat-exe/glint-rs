@@ -3,7 +3,7 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Launch at startup: the user's Run key, which Windows' Settings › Apps ›
-//! Startup and Task Manager list and switch (OLD/src-tauri/src/autostart.rs).
+//! Startup and Task Manager list and switch.
 
 use glint_platform::registry;
 

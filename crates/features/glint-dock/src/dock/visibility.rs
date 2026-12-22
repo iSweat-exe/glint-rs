@@ -188,8 +188,7 @@ impl Dock {
     }
 
     /// Slides away while the window in front covers the dock, and comes back
-    /// when it does not, or when the cursor pushes the screen's edge
-    /// (OLD/src-tauri/src/shell/dodge.rs).
+    /// when it does not, or when the cursor pushes the screen's edge.
     fn dodge(
         &mut self,
         now: Instant,

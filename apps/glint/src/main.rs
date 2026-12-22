@@ -17,14 +17,6 @@ fn main() {
     }
     glint_system::stats::mark_boot();
     glint_system::diagnostics::init();
-    // What an earlier Glint left on this PC, taken over once.
-    for line in glint_core::migrate::run() {
-        log::info!("migrate: {line}");
-    }
-    let moved = glint_platform::secrets::migrate_prefix("OpenDock/");
-    if moved > 0 {
-        log::info!("migrate: {moved} key(s) moved from OpenDock/ to Glint/");
-    }
     // Two docks would fight over the taskbar, the tray and the hotkeys.
     // GLINT_SECOND=1: this one knows (development).
     let first = glint_platform::process::only_instance();

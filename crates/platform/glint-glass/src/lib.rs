@@ -5,9 +5,8 @@
 //! The Clear Glass engine: captures what is under the dock and draws the
 //! glass in a window of its own (`window.rs`), on a thread of its own.
 //!
-//! Derived from the previous app's native renderer
-//! (OLD/src-tauri/src/glass). The scene comes straight from the dock,
-//! in-process:
+//! The scene comes straight
+//! from the dock, in-process:
 //! - `set_target`: where the dock window is (screen px), or `None` while hidden;
 //! - `set_surfaces` / `set_look` / `set_slide`: the scene (the pill, open
 //!   menus and panels, each with its motion).

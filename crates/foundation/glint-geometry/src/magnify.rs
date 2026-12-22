@@ -2,7 +2,7 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Dock magnification (OLD/src/lib/magnify.ts): icons near the cursor grow
+//! Dock magnification: icons near the cursor grow
 //! along a smooth bell, their neighbours less, and the bar widens around them.
 //!
 //! Positions are the row's *base* ones (as laid out without magnification).
