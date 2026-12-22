@@ -5,16 +5,17 @@
 //! An app's windows, and their live previews drawn by DWM in a window of
 //! Glint's.
 
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
     DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_EXTENDED_FRAME_BOUNDS,
     DwmGetWindowAttribute, DwmQueryThumbnailSourceSize, DwmRegisterThumbnail,
     DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
 };
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowPlacement, GetWindowTextW, IsIconic, PostMessageW, SW_RESTORE, SetForegroundWindow,
-    ShowWindow, WINDOWPLACEMENT, WM_CLOSE,
+    GetWindowPlacement, GetWindowRect, GetWindowTextW, IsIconic, PostMessageW, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, WINDOWPLACEMENT, WM_CLOSE,
 };
 
 use crate::App;
@@ -102,7 +103,9 @@ pub fn close_window(id: isize) {
 /// A window drawn live in another one, until dropped.
 pub struct Preview {
     thumbnail: isize,
-    /// Where it was last put (px of the window it is drawn in).
+    /// The window it is drawn in.
+    target: isize,
+    /// Where it was last put (px from that window's corner).
     at: Option<RECT>,
 }
 
@@ -114,18 +117,22 @@ impl Preview {
             .ok()?;
         Some(Self {
             thumbnail,
+            target,
             at: None,
         })
     }
 
-    /// Shows it in a slot (px of the target's window): whole, centred, never
-    /// enlarged.
+    /// Shows it in a slot (px of the target's client area): whole, centred,
+    /// never enlarged.
     pub fn place(&mut self, left: i32, top: i32, right: i32, bottom: i32) {
+        // DWM counts from the window's corner, and a window of GPUI's has an
+        // invisible border before its client area.
+        let (dx, dy) = client_inset(hwnd(self.target));
         let slot = RECT {
-            left,
-            top,
-            right,
-            bottom,
+            left: left + dx,
+            top: top + dy,
+            right: right + dx,
+            bottom: bottom + dy,
         };
         if self.at == Some(slot) {
             return;
@@ -155,6 +162,20 @@ impl Preview {
 impl Drop for Preview {
     fn drop(&mut self) {
         let _ = unsafe { DwmUnregisterThumbnail(self.thumbnail) };
+    }
+}
+
+/// From the window's corner to its client area's.
+fn client_inset(window: HWND) -> (i32, i32) {
+    let mut frame = RECT::default();
+    let mut client = POINT::default();
+    let read = unsafe {
+        GetWindowRect(window, &mut frame).is_ok() && ClientToScreen(window, &mut client).as_bool()
+    };
+    if read {
+        (client.x - frame.left, client.y - frame.top)
+    } else {
+        (0, 0)
     }
 }
 

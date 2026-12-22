@@ -21,6 +21,8 @@ One section per version, the newest first. Glint shows it after an update.
 - The top bar can have a background of its own: dark, white, glass or
   transparent (the default, as before), chosen apart from the drop's theme
   (Settings > Top bar).
+- Window previews are larger, framed to each window's proportions, and no
+  longer shifted to the left of their frame.
 - Fixed: with the Windows taskbar hidden, maximized windows of Chrome and of
   apps built like it (Electron) left a thin line of wallpaper at the bottom of
   the screen. Maximize an already maximized window again to see it go.

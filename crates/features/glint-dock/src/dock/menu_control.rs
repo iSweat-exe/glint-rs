@@ -95,14 +95,15 @@ impl Dock {
                     .into()
             }
             MenuKind::Preview => {
-                let (windows, ui, thumbs, app) = (
+                let (windows, height, ui, thumbs, app) = (
                     self.previewed.clone(),
+                    self.previewed_height,
                     self.ui.0 as isize,
                     self.thumbs.clone(),
                     self.previewed_app.clone(),
                 );
                 glint_host::view(&ctx, cx, move |ctx, _| {
-                    Previews::new(ctx, windows, ui, thumbs, app)
+                    Previews::new(ctx, windows, height, ui, thumbs, app)
                 })
                 .into()
             }
@@ -118,7 +119,7 @@ impl Dock {
                 .v
                 .folder(&self.folder)
                 .map_or((0.0, 0.0), folder::size),
-            MenuKind::Preview => preview::size(&self.previewed),
+            MenuKind::Preview => preview::size(&self.previewed, self.previewed_height),
             MenuKind::Widget => widget_settings::size(&self.widget, &self.settings.read(cx).v),
             MenuKind::Tray => {
                 let icons = glint_desktop::tray::items().map_or(8, |i| i.len().max(1));

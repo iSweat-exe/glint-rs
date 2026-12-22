@@ -40,7 +40,7 @@ const MENU_EDGE: f32 = 8.0;
 /// Popover.module.css / radii: cards 20, panels 34; 12 px from the screen edges.
 const CARD_R: f32 = 20.0;
 const PANEL_R: f32 = 34.0;
-const POPOVER_EDGE: f32 = 12.0;
+pub(crate) const POPOVER_EDGE: f32 = 12.0;
 /// DockPopover.tsx: grows from 35 % of its size, 10 px lower.
 const ORIGIN_SCALE: f32 = 0.35;
 const NUDGE: f32 = 10.0;

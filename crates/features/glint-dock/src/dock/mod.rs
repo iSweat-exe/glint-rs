@@ -204,6 +204,8 @@ pub struct Dock {
     menu_update: bool,
     /// The windows previewed.
     previewed: Vec<AppWindow>,
+    /// The height of their thumbnails.
+    previewed_height: f32,
     /// The app they belong to: its path and its name, for the icon.
     previewed_app: (String, String),
     thumbs: Thumbs,
@@ -366,6 +368,7 @@ impl Dock {
             menu_app: None,
             menu_update: false,
             previewed: Vec::new(),
+            previewed_height: 0.0,
             previewed_app: (String::new(), String::new()),
             thumbs: Thumbs::default(),
             preview_left: now,

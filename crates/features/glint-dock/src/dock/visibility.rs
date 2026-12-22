@@ -478,6 +478,8 @@ impl Dock {
             return;
         }
         self.previewed_app = (a.app.path.clone(), a.app.name.clone());
+        let room = Self::area(window).0 - 2.0 * crate::menus::POPOVER_EDGE;
+        self.previewed_height = crate::preview::thumb_height(&windows, room);
         self.previewed = windows;
         self.preview_left = now;
         let anchor = self.anchor(Item::App(i));
