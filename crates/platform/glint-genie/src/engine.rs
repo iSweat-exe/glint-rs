@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
@@ -27,8 +27,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use glint_platform::process;
 
 use crate::capture::{Picture, Watch};
+use crate::input::post_minimize;
 use crate::overlay::{Flight, Overlay};
-use crate::{COMMAND, Command, KEPT, THREAD, commands, targets};
+use crate::{COMMAND, Command, KEPT, THREAD, WATCHED, commands, targets};
 
 /// A frame of the watched window arrived.
 pub(crate) const FRAME: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 2;
@@ -134,7 +135,7 @@ impl Engine {
             self.watch(front.0 as isize);
             return;
         }
-        self.watch = None;
+        self.unwatch();
         self.kept.clear();
         self.publish();
         for window in self.calmed.drain() {
@@ -162,20 +163,48 @@ impl Engine {
         let Some(device) = self.overlay().map(|o| o.device().clone()) else {
             return;
         };
-        self.watch = None;
+        self.unwatch();
         if !set_transitions(window, false) {
             return;
         }
         self.calmed.insert(window);
         self.apps.insert(window, app_of(window));
         match Watch::new(&device, window) {
-            Ok(w) => self.watch = Some(w),
+            Ok(w) => {
+                self.watch = Some(w);
+                WATCHED.store(window, Ordering::SeqCst);
+            }
             Err(e) => {
                 log::debug!("genie: no capture: {e}");
                 set_transitions(window, true);
                 self.calmed.remove(&window);
             }
         }
+    }
+
+    fn unwatch(&mut self) -> Option<Watch> {
+        WATCHED.store(0, Ordering::SeqCst);
+        self.watch.take()
+    }
+
+    /// Asked to before the window goes: its picture covers it first.
+    fn minimize(&mut self, window: isize) {
+        if self.watch.as_ref().is_none_or(|w| w.window != window)
+            || unsafe { IsIconic(hwnd(window)) }.as_bool()
+        {
+            post_minimize(window);
+            return;
+        }
+        self.fly_away(window, || {
+            post_minimize(window);
+            // Gone before the picture leaves its place.
+            let asked = Instant::now();
+            while !unsafe { IsIconic(hwnd(window)) }.as_bool()
+                && asked.elapsed() < Duration::from_millis(100)
+            {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
     }
 
     fn flight(&self, window: isize, from: RECT) -> Option<Flight> {
@@ -194,22 +223,30 @@ impl Engine {
         })
     }
 
+    /// The window went by itself (its own button, another program).
     fn minimized(&mut self, window: isize) {
-        let Some(duration) = self.duration else {
-            return;
-        };
-        if self.watch.as_ref().is_none_or(|w| w.window != window) {
-            return;
+        if self.watch.as_ref().is_some_and(|w| w.window == window) {
+            self.fly_away(window, || {});
         }
-        let Some(picture) = self.watch.take().and_then(Watch::into_picture) else {
+    }
+
+    /// The watched window into the dock; `leave` runs once its picture is on
+    /// screen, and is run even without one.
+    fn fly_away(&mut self, window: isize, leave: impl FnOnce()) {
+        let flight = self.duration.and_then(|duration| {
+            let picture = self.unwatch()?.into_picture()?;
+            let flight = self.flight(window, picture.rect)?;
+            Some((duration, picture, flight))
+        });
+        let Some((duration, picture, flight)) = flight else {
+            leave();
             return;
         };
-        let Some(flight) = self.flight(window, picture.rect) else {
+        let Some(overlay) = self.overlay() else {
+            leave();
             return;
         };
-        if let Some(overlay) = self.overlay()
-            && let Err(e) = overlay.fly(&picture, &flight, duration, false, || {})
-        {
+        if let Err(e) = overlay.fly(&picture, &flight, duration, false, leave, || {}) {
             log::warn!("genie: {e}");
             self.overlay = None;
             return;
@@ -241,7 +278,7 @@ impl Engine {
                     show();
                     return;
                 };
-                if let Err(e) = overlay.fly(&picture, &flight, duration, true, show) {
+                if let Err(e) = overlay.fly(&picture, &flight, duration, true, || {}, show) {
                     log::warn!("genie: {e}");
                     self.overlay = None;
                     show();
@@ -265,7 +302,7 @@ impl Engine {
                 self.apps.remove(&window);
                 self.kept.retain(|k| k.0 != window);
                 if self.watch.as_ref().is_some_and(|w| w.window == window) {
-                    self.watch = None;
+                    self.unwatch();
                 }
                 self.publish();
             }
@@ -323,6 +360,7 @@ pub(crate) fn run(ready: &mpsc::Sender<()>) {
                 match command {
                     Command::Speed(duration) => engine.set_duration(duration),
                     Command::Restore(window) => engine.restore(window),
+                    Command::Minimize(window) => engine.minimize(window),
                     Command::Stop(done) => {
                         engine.set_duration(None);
                         let _ = done.send(());

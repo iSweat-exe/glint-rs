@@ -27,6 +27,7 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R32G32_FLOAT,
     DXGI_SAMPLE_DESC,
@@ -350,14 +351,15 @@ impl Overlay {
         }
     }
 
-    /// Runs an animation, to the dock or (`back`) from it; `arrived` is run
-    /// under the last frame of a way back.
+    /// Runs an animation, to the dock or (`back`) from it. `covered` runs once
+    /// the first frame is on screen, `arrived` under the last of a way back.
     pub(crate) fn fly(
         &mut self,
         picture: &Picture,
         flight: &Flight,
         duration: Duration,
         back: bool,
+        covered: impl FnOnce(),
         arrived: impl FnOnce(),
     ) -> Result<()> {
         let area = area(flight);
@@ -387,7 +389,10 @@ impl Overlay {
                 size.1 as i32,
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             )?;
+            // The frame is composed before anything under it goes.
+            let _ = DwmFlush();
         }
+        covered();
         let start = Instant::now();
         loop {
             let x = (start.elapsed().as_secs_f32() / duration.as_secs_f32().max(0.001)).min(1.0);

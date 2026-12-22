@@ -26,9 +26,10 @@ pub mod text;
 pub mod time;
 mod window;
 pub mod winrt;
+pub mod work_area;
 
 pub use input::{animations_enabled, cursor, mouse_button_down};
-pub use monitor::{Monitor, monitor_at, monitor_by_handle};
+pub use monitor::{Monitor, monitor_at, monitor_by_handle, monitors};
 pub use region::{region, set_region};
 pub use window::{
     activate, client_rect, contains, foreground, hwnd, move_to, prepare_overlay, set_visible,

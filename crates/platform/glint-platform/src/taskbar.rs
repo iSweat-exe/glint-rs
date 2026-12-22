@@ -15,15 +15,23 @@ use std::sync::{Mutex, OnceLock, TryLockError};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
-use windows::Win32::UI::Shell::{
-    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
-};
+use windows::Win32::UI::Shell::{ABM_GETSTATE, ABM_SETSTATE, APPBARDATA, SHAppBarMessage};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowExW, GetMessageW, GetShellWindow,
     GetWindowThreadProcessId, IsWindowVisible, MSG, RegisterClassW, SW_HIDE, SW_SHOWNA, SetTimer,
     ShowWindow, WM_ENDSESSION, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, w};
+
+use crate::work_area;
+
+/// Neither auto-hidden nor on top: apps leave no strip free for it.
+const SHOWN: u32 = 0;
+
+/// Where the work areas as they were are remembered, next to the marker.
+fn areas(marker: &Path) -> PathBuf {
+    marker.with_extension("areas")
+}
 
 /// Explorer shows its taskbar again on some events: checked this often, ms.
 const CHECK: u32 = 500;
@@ -110,7 +118,7 @@ impl Tray for Explorer {
     }
 }
 
-/// Auto-hide releases the space the taskbar reserves; then it is hidden.
+/// Taken out of auto-hide, then hidden; `work_area` releases its space.
 fn hide_with(t: &impl Tray, marker: &Path) {
     let trays = t.windows();
     let Some(&main) = trays.first() else {
@@ -125,7 +133,7 @@ fn hide_with(t: &impl Tray, marker: &Path) {
         if written.is_err() {
             return;
         }
-        t.set_state(main, ABS_AUTOHIDE);
+        t.set_state(main, SHOWN);
     }
     for w in trays {
         if t.is_visible(w) {
@@ -188,6 +196,10 @@ pub fn restore() {
     };
     if let Some(w) = wanted.as_ref() {
         restore_with(&Explorer, &w.marker);
+        let areas = areas(&w.marker);
+        // Unlocked: Windows tells every window, this thread's too.
+        drop(wanted);
+        work_area::restore(&areas);
     }
 }
 
@@ -195,6 +207,7 @@ pub fn restore() {
 /// uninstaller's `--restore-taskbar`): nothing else of the module runs.
 pub fn restore_marker(marker: &Path) {
     restore_with(&Explorer, marker);
+    work_area::restore(&areas(marker));
 }
 
 /// What is wanted, done; the first time, after a restore (a previous run may
@@ -211,6 +224,10 @@ fn check(first: bool) {
     if w.hidden {
         hide_with(&Explorer, &w.marker);
     }
+    let (hidden, areas) = (w.hidden, areas(&w.marker));
+    // Unlocked: Windows tells every window, one may be waiting for the lock.
+    drop(wanted);
+    work_area::apply(hidden, &areas);
 }
 
 fn guard_exits() {
@@ -325,7 +342,7 @@ mod tests {
         // Twice: auto-hide is never taken for the original state.
         hide_with(&t, &m);
         hide_with(&t, &m);
-        assert_eq!(*t.state.borrow(), ABS_AUTOHIDE);
+        assert_eq!(*t.state.borrow(), SHOWN);
         assert_eq!(*t.hidden.borrow(), [true, true]);
         restore_with(&t, &m);
         assert_eq!(*t.state.borrow(), ON_TOP);
@@ -345,9 +362,10 @@ mod tests {
 
     #[test]
     fn without_a_marker_the_user_s_setting_stays() {
-        let t = Fake::new(1, ABS_AUTOHIDE);
+        const AUTOHIDE: u32 = 1;
+        let t = Fake::new(1, AUTOHIDE);
         restore_with(&t, &marker("none"));
-        assert_eq!(*t.state.borrow(), ABS_AUTOHIDE);
+        assert_eq!(*t.state.borrow(), AUTOHIDE);
     }
 
     #[test]

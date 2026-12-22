@@ -292,10 +292,11 @@ impl Dock {
         let strip = self.on_screen(self.pill(window), window).and_then(|dock| {
             let m = win::monitor_at((dock.left + dock.right) / 2, (dock.top + dock.bottom) / 2)?;
             let edge = if self.top { Edge::Top } else { Edge::Bottom };
-            // Under the top bar, whose strip is its own.
+            // Under the top bar, whose strip is its own. Its height, not
+            // the work area's, which this very strip changes.
             let mut screen = m.rect;
             if self.top && self.menu_bar.is_some() {
-                screen.top = screen.top.max(m.work.top);
+                screen.top += (glint_menubar::HEIGHT * window.scale_factor()).round() as i32;
             }
             Some(shell::strip(edge, screen, dock))
         });

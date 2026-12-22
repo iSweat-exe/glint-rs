@@ -29,7 +29,7 @@ use gpui::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 /// The bar's height, logical px.
-const HEIGHT: f32 = 30.0;
+pub const HEIGHT: f32 = 30.0;
 /// The window's: the bar and the room of its menu.
 const WINDOW_HEIGHT: f32 = 300.0;
 const MENU_WIDTH: f32 = 240.0;
@@ -195,6 +195,8 @@ impl View {
         {
             win::move_to(self.hwnd, wanted);
             self.region.clear();
+            // Drawn again at its new width.
+            window.refresh();
         }
         let bar = RECT {
             bottom: screen.top + (HEIGHT * k).round() as i32,

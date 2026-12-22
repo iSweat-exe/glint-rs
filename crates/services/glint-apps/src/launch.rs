@@ -59,7 +59,9 @@ fn activate_now(app: &App, front: Option<isize>) {
         }
         if let Some(hwnd) = window_of(app) {
             if front == Some(hwnd.0 as isize) && !IsIconic(hwnd).as_bool() {
-                let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                if !glint_genie::minimize(hwnd.0 as isize) {
+                    let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                }
                 return;
             }
             if IsIconic(hwnd).as_bool() {

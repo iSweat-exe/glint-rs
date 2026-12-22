@@ -12,6 +12,7 @@ use windows::Graphics::Capture::{
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device,
@@ -43,6 +44,9 @@ pub(crate) struct Watch {
     device: ID3D11Device,
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
+    winrt: IDirect3DDevice,
+    /// The size the pool's frames have.
+    size: SizeInt32,
     latest: Option<(Direct3D11CaptureFrame, RECT)>,
 }
 
@@ -80,11 +84,12 @@ impl Watch {
         let dxgi: IDXGIDevice = device.cast()?;
         let winrt: IDirect3DDevice =
             unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
+        let size = item.Size()?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
             3,
-            item.Size()?,
+            size,
         )?;
         let thread = unsafe { GetCurrentThreadId() };
         pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
@@ -104,6 +109,8 @@ impl Watch {
             device: device.clone(),
             pool,
             session,
+            winrt,
+            size,
             latest: None,
         })
     }
@@ -112,6 +119,23 @@ impl Watch {
     pub(crate) fn take_frame(&mut self) {
         while let Ok(frame) = self.pool.TryGetNextFrame() {
             if unsafe { IsIconic(HWND(self.window as *mut _)) }.as_bool() {
+                continue;
+            }
+            // Resized (maximized, snapped): the pool's frames keep their old
+            // size and would cut the window, so it is made anew.
+            if let Ok(size) = frame.ContentSize()
+                && (size.Width, size.Height) != (self.size.Width, self.size.Height)
+            {
+                self.size = size;
+                let remade = self.pool.Recreate(
+                    &self.winrt,
+                    DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                    3,
+                    size,
+                );
+                if let Err(e) = remade {
+                    log::debug!("genie: capture size: {e}");
+                }
                 continue;
             }
             if let Some(rect) = frame_bounds(self.window) {

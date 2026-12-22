@@ -6,7 +6,9 @@
 //! and comes back out of it. No code goes into other programs: the window in
 //! front is watched (its last frame is kept by Windows Graphics Capture) and
 //! its own minimize animation is turned off; when it minimizes, that frame
-//! is animated by `overlay.rs`.
+//! is animated by `overlay.rs`. A click on its minimize button and Win+Down
+//! are caught first (`input.rs`): the frame is on screen before the window
+//! goes, so the desktop never shows through.
 //!
 //! All of it happens on one thread of its own, fed by Windows' window events.
 
@@ -14,12 +16,13 @@
 
 mod capture;
 mod engine;
+mod input;
 mod mesh;
 mod overlay;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex as StdMutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -44,6 +47,7 @@ pub struct Targets {
 enum Command {
     Speed(Option<Duration>),
     Restore(isize),
+    Minimize(isize),
     /// Turns everything back as it was, then answers.
     Stop(mpsc::Sender<()>),
 }
@@ -54,6 +58,8 @@ static TARGETS: Mutex<Option<Targets>> = Mutex::new(None);
 static KEPT: Mutex<Option<HashSet<isize>>> = Mutex::new(None);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 static ON: AtomicBool = AtomicBool::new(false);
+/// The window whose picture is being taken (0: none).
+static WATCHED: AtomicIsize = AtomicIsize::new(0);
 
 /// How long the animation lasts; none turns the genie off.
 pub fn set_duration(duration: Option<Duration>) {
@@ -65,6 +71,7 @@ pub fn set_duration(duration: Option<Duration>) {
     if on {
         start();
     }
+    input::listen(on);
     send(Command::Speed(duration));
 }
 
@@ -88,11 +95,22 @@ pub fn restore(window: isize) -> bool {
     true
 }
 
+/// Minimizes a window with the animation: false when its picture is not
+/// ready, and the caller minimizes it itself.
+pub fn minimize(window: isize) -> bool {
+    if window == 0 || !ON.load(Ordering::SeqCst) || WATCHED.load(Ordering::SeqCst) != window {
+        return false;
+    }
+    send(Command::Minimize(window));
+    true
+}
+
 /// Glint is ending: windows get their own animations back.
 pub fn shutdown() {
     if !ON.swap(false, Ordering::SeqCst) {
         return;
     }
+    input::listen(false);
     let (done, wait) = mpsc::channel();
     send(Command::Stop(done));
     let _ = wait.recv_timeout(Duration::from_secs(2));
