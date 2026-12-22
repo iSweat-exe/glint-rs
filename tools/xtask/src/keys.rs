@@ -24,10 +24,14 @@ const PASSWORD_VAR: &str = "GLINT_SIGNING_PASSWORD";
 /// Makes a new pair: the private key in `~/.glint/signing.key`, the public one
 /// in the repository. Asks for a password.
 pub fn generate(root: &Path) -> Result<String, String> {
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
+    // An empty or relative home would put the private key in the repository.
+    let home = ["USERPROFILE", "HOME"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .find(|p| p.is_absolute())
         .ok_or("no home folder")?;
-    let key = PathBuf::from(home).join(".glint").join("signing.key");
+    let key = home.join(".glint").join("signing.key");
     write_pair(&key, &root.join(PUBLIC_KEY_FILE), None)?;
     Ok(format!(
         "private key: {key}\n\
