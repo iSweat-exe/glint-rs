@@ -14,8 +14,8 @@ use gpui::{
 };
 
 use super::Callback;
-use crate::Theme;
 use crate::theme::WHITE;
+use crate::{Theme, motion};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Range {
@@ -89,8 +89,23 @@ fn track(
     f: Callback<f32>,
 ) -> impl IntoElement {
     let frac = ((value - range.min) / (range.max - range.min)).clamp(0.0, 1.0);
-    let (on, track) = (look.on, th.strong);
-    let ring = if th.light {
+    let (on, track, light) = (look.on, th.strong, th.light);
+    motion::glide(id.clone(), frac, motion::SOFT, move |frac| {
+        drawn(id, frac, range, enabled, look, (on, track, light), f)
+    })
+    .gauge()
+}
+
+fn drawn(
+    id: SharedString,
+    frac: f32,
+    range: Range,
+    enabled: bool,
+    look: Look,
+    (on, track, light): (Hsla, Hsla, bool),
+    f: Callback<f32>,
+) -> impl IntoElement {
+    let ring = if light {
         hsla(0.0, 0.0, 0.0, 0.18)
     } else {
         hsla(0.0, 0.0, 0.0, 0.25)

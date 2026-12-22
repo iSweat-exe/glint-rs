@@ -12,6 +12,17 @@ One section per version, the newest first. Glint shows it after an update.
   same margin on all sides, and it is only as tall as its results. The last
   result no longer touches the bottom edge.
 - A widget that opens a panel now sinks a little while you press it.
+- Small animations in the dock: an app jumps while it starts, icons dim under
+  the press, widgets light up under the pointer, and a folder's apps come one
+  after another.
+- In the launcher, the highlight slides from one result to the next and the
+  panel's height follows smoothly. The entry chosen in the right-click menu
+  blinks before it acts.
+- In the top bar, Glint's menu comes down as it fades in, the notification
+  icons slide out of the arrow, and scrolling on the speaker shows the volume.
+- Switches and choices slide, gauges move to their new value, and play turns
+  into pause with a fade.
+- All of these are off when Windows' animation effects are.
 
 ## 0.4.0
 

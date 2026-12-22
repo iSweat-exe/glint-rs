@@ -245,7 +245,7 @@ impl SettingsPanel {
                     )
                     .child(button),
             )
-            .children(progress.map(|f| ui::progress(f, th.accent, th)))
+            .children(progress.map(|f| ui::progress("update", f, th.accent, th)))
             .children(notes.map(|n| ui::hint(n, th).mt(px(6.0))))
             .into_any_element()
     }

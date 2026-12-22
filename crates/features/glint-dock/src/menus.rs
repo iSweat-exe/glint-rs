@@ -21,7 +21,7 @@ use gpui::{
 
 use crate::dock::{Dock, Hover};
 use glint_geometry::motion::{
-    CLOSE, CLOSE_TIME, Grow, LINEAR, MENU_IN, MENU_OUT, OPEN, OPEN_TIME, Shape, Slide,
+    CLOSE, CLOSE_TIME, Grow, LINEAR, MENU_IN, MENU_OUT, OPEN, OPEN_TIME, RISE, Shape, Slide,
 };
 use glint_glass as glass;
 use glint_host::MenuKind;
@@ -48,6 +48,8 @@ const ORIGIN_SCALE: f32 = 0.35;
 pub(crate) const NUDGE: f32 = 10.0;
 /// The launcher: 600 px wide, 22 % down the screen.
 const LAUNCHER_W: f32 = 600.0;
+/// How long the launcher takes to change its height.
+const RESIZE_TIME: Duration = Duration::from_millis(180);
 /// Settings and the gallery (their design sizes, made to fit).
 const SETTINGS_SIZE: (f32, f32) = (900.0, 620.0);
 const GALLERY_SIZE: (f32, f32) = (1340.0, 772.0);
@@ -74,6 +76,8 @@ pub struct Menu {
     pub grow: Grow,
     /// What it shows (all but the right-click menu).
     pub view: Option<AnyView>,
+    /// Its height on its way to another (the launcher's, as one types).
+    resize: Option<Slide>,
 }
 
 /// What a right-click menu entry does (DockMenu.tsx).
@@ -139,12 +143,44 @@ pub fn rows(s: &State) -> Vec<usize> {
         .collect()
 }
 
-/// Does what a row says.
-pub fn run(dock: &mut Dock, row: usize, window: &mut Window, cx: &mut Context<Dock>) {
+/// The chosen entry goes dark, lights again, then does what it says.
+const BLINK_OFF: Duration = Duration::from_millis(70);
+const BLINK_ON: Duration = Duration::from_millis(80);
+
+/// A row was chosen: it blinks, as on macOS, then `run`s.
+pub fn choose(dock: &mut Dock, row: usize, window: &mut Window, cx: &mut Context<Dock>) {
     let state = dock.menu_state();
     let Some(Some(entry)) = entries(&state).into_iter().nth(row) else {
         return;
     };
+    if dock.blinking().is_some() {
+        return;
+    }
+    if !glint_ui::access::motion() {
+        run(dock, entry, state, window, cx);
+        return;
+    }
+    dock.set_blinking(Some(row), cx);
+    cx.spawn_in(window, async move |this, cx| {
+        cx.background_executor().timer(BLINK_OFF).await;
+        this.update(cx, |_, cx| cx.notify()).ok();
+        cx.background_executor().timer(BLINK_ON).await;
+        this.update_in(cx, |dock, window, cx| {
+            dock.set_blinking(None, cx);
+            run(dock, entry, state, window, cx);
+        })
+        .ok();
+    })
+    .detach();
+}
+
+/// Whether the blink that started `since` is in its dark part.
+pub fn dark(since: Instant) -> bool {
+    since.elapsed() < BLINK_OFF
+}
+
+/// Does what an entry says.
+fn run(dock: &mut Dock, entry: Entry, state: State, window: &mut Window, cx: &mut Context<Dock>) {
     match entry {
         Entry::Quit => cx.quit(),
         Entry::Settings => dock.open(MenuKind::Settings, window, cx),
@@ -255,6 +291,7 @@ impl Menu {
                     shape,
                     grow,
                     view: None,
+                    resize: None,
                 }
             }
             MenuKind::Launcher => {
@@ -280,6 +317,7 @@ impl Menu {
                     shape,
                     grow,
                     view: None,
+                    resize: None,
                 }
             }
             _ => {
@@ -326,9 +364,32 @@ impl Menu {
                     shape,
                     grow,
                     view: None,
+                    resize: None,
                 }
             }
         }
+    }
+
+    /// Goes to another height, smoothly, its top in place.
+    pub fn resize(&mut self, height: f32, now: Instant) {
+        if self.resize.map_or(self.shape.h, |s| s.target()) != height {
+            let slide = Slide::new(self.shape.h, height, now, calm(RESIZE_TIME), RISE);
+            self.resize = Some(slide);
+        }
+    }
+
+    /// Once per frame.
+    pub fn step(&mut self, at: Instant) {
+        if let Some(slide) = self.resize {
+            self.shape.h = slide.at(at);
+            if slide.done(at) {
+                self.resize = None;
+            }
+        }
+    }
+
+    pub fn resizing(&self) -> bool {
+        self.resize.is_some()
     }
 
     pub fn closing(&self) -> bool {
@@ -380,7 +441,8 @@ impl Menu {
             shape: self.shape,
             grow: Some(self.grow),
             slides: false,
-            live: false,
+            // The glass follows the height frame by frame.
+            live: self.resizing(),
             reach: None,
             shadow: SHADOW,
             shoulder: 0.0,
@@ -514,7 +576,7 @@ fn context_items(
                         dock.set_hover(Hover::MenuRow(i), *on, cx)
                     }))
                     .child(label)
-                    .on_click(cx.listener(move |dock, _, window, cx| run(dock, i, window, cx)))
+                    .on_click(cx.listener(move |dock, _, window, cx| choose(dock, i, window, cx)))
                     .into_any_element()
             }
         })

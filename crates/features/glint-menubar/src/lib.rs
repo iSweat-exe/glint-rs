@@ -50,6 +50,11 @@ const TRAY: usize = 8;
 /// Device batteries shown.
 const DEVICES: usize = 3;
 const TICK: Duration = Duration::from_millis(100);
+/// The volume stays written this long after the wheel.
+const VOLUME_SHOWN: Duration = Duration::from_millis(1200);
+/// A notification icon's room in the bar, and the gap between two.
+const TRAY_ICON: f32 = 28.0;
+const TRAY_GAP: f32 = 2.0;
 
 /// Opens one of the dock's menus (Settings).
 type OpenMenu = Box<dyn Fn(MenuKind, &mut App)>;
@@ -123,6 +128,8 @@ struct View {
     left: Option<Instant>,
     /// The notification icons are out from under the chevron.
     tray_open: bool,
+    /// The volume the wheel just set, written beside the speaker.
+    volume: Option<(f32, Instant)>,
     /// The drop's pane of glass, in the Glass theme.
     glass: glass::Pane,
     /// The region last given to the window.
@@ -190,6 +197,7 @@ impl View {
             open: Slide::new(0.0, 0.0, Instant::now(), Duration::ZERO, LINEAR),
             left: None,
             tray_open: false,
+            volume: None,
             glass: glass::Pane::default(),
             region: Vec::new(),
             _tick: tick,
@@ -371,6 +379,13 @@ impl View {
             cx.notify();
         }
         self.pressed = pressed;
+        if self
+            .volume
+            .is_some_and(|(_, at)| at.elapsed() >= VOLUME_SHOWN)
+        {
+            self.volume = None;
+            cx.notify();
+        }
         // Open under the pointer, closed a moment after it left.
         if self.open.target() > 0.0 {
             if self.on_drop_shape(window) {
@@ -631,8 +646,7 @@ impl Render for View {
         let bluetooth = glint_controls::bluetooth::devices();
 
         let tray = tray::items().unwrap_or_default();
-        let shown = if self.tray_open { TRAY } else { 0 };
-        let icons = tray.iter().take(shown).enumerate().map(|(i, icon)| {
+        let icons = tray.iter().take(TRAY).enumerate().map(|(i, icon)| {
             let (left, right) = (icon.path.clone(), icon.path.clone());
             item(format!("menu-bar-tray-{i}"), ink)
                 .aria_label(SharedString::from(icon.name.clone()))
@@ -655,6 +669,33 @@ impl Render for View {
                 })
         });
 
+        // The icons slide out of the chevron, and back.
+        let icons: Vec<_> = icons
+            .map(|icon| div().flex_none().child(icon).into_any_element())
+            .collect();
+        let count = icons.len() as f32;
+        let tray_width = count * TRAY_ICON + (count - 1.0).max(0.0) * TRAY_GAP;
+        let icons = (count > 0.0).then(|| {
+            ui::motion::glide(
+                "menu-bar-tray",
+                f32::from(u8::from(self.tray_open)),
+                ui::motion::SOFT,
+                move |v| {
+                    div()
+                        .flex()
+                        .justify_end()
+                        .gap(px(TRAY_GAP))
+                        .overflow_hidden()
+                        .w(px(tray_width * v))
+                        // Away, it does not count in the row's gaps.
+                        .ml(px(-TRAY_GAP * (1.0 - v)))
+                        .opacity(v)
+                        .children(if v > 0.0 { icons } else { Vec::new() })
+                },
+            )
+        });
+
+        let written = self.volume.map(|(v, _)| v);
         let sound = audio.map(|out| {
             let (volume, muted) = (out.volume, out.muted);
             let glyph = if muted || volume <= 0.0 {
@@ -665,18 +706,30 @@ impl Render for View {
             // A click mutes, the wheel changes the volume.
             item("menu-bar-sound", ink)
                 .child(icon(glyph, 14.0, ink))
+                .children(written.map(|v| {
+                    let text = format!("{:.0}%", v * 100.0);
+                    ui::motion::glide("menu-bar-volume", 1.0, ui::motion::SOFT, move |t| {
+                        div().opacity(t).child(label(text, 12.0, ink))
+                    })
+                    .from(0.0)
+                }))
                 .aria_label(SharedString::from(format!("{:.0}%", volume * 100.0)))
                 .on_click(move |_, _, _| glint_media::audio::mute_master(!muted))
-                .on_scroll(move |e: &ScrollEvent, _, _| {
+                .on_scroll(cx.listener(move |bar, e: &ScrollEvent, _, cx| {
                     let y = match e.delta {
                         ScrollDelta::Lines(p) => p.y,
                         ScrollDelta::Pixels(p) => f32::from(p.y),
                     };
                     if y != 0.0 {
                         let step = 0.02 * y.signum();
-                        glint_media::audio::set_master((volume + step).clamp(0.0, 1.0));
+                        // From what was just set: the service may not say it yet.
+                        let from = bar.volume.map_or(volume, |(v, _)| v);
+                        let to = (from + step).clamp(0.0, 1.0);
+                        glint_media::audio::set_master(to);
+                        bar.volume = Some((to, Instant::now()));
+                        cx.notify();
                     }
-                })
+                }))
         });
 
         let chevron = (!tray.is_empty()).then(|| {
@@ -844,6 +897,19 @@ impl Render for View {
                     .child(right),
             )
             .children(drop)
-            .children(self.menu.then(|| self.menu_list(&look, cx)))
+            .children(self.menu.then(|| {
+                // It comes down as it fades in.
+                let menu = self.menu_list(&look, cx);
+                ui::motion::glide("menu-bar-menu", 1.0, ui::motion::SOFT, move |t| {
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(-6.0 * (1.0 - t)))
+                        .size_full()
+                        .opacity(t)
+                        .child(menu)
+                })
+                .from(0.0)
+            }))
     }
 }

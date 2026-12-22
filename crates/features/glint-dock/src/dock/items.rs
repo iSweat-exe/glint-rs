@@ -6,6 +6,8 @@
 
 use super::arrival::Arrival;
 use super::*;
+use glint_ui::{motion, zoomed};
+use glint_widgets::metrics::ITEM_R;
 
 pub(super) type Anchors = std::rc::Rc<std::cell::RefCell<std::collections::HashMap<Item, f32>>>;
 
@@ -241,9 +243,11 @@ impl Dock {
         let arrive = self.arrival(&a.app.path, at);
         let (width, lift) = (self.m.app_slot * scale * arrive.room, lift(scale, &self.m));
         let attention = glint_apps::wants_attention(&a.app);
+        let launch = self.launching.get(&a.app.path);
         let rise = attention
             .filter(|_| self.animations)
             .map_or(0.0, |since| bar::bounce(since, at))
+            .max(launch.map_or(0.0, |l| l.rise(at)))
             * if self.top { -1.0 } else { 1.0 };
         // Pushed into the bar by a window landing in it, up by one leaving.
         let rise = rise - self.swallow(a, at) * if self.top { -1.0 } else { 1.0 };
@@ -272,6 +276,10 @@ impl Dock {
             .left_0()
             .top(px(if self.top { -rise } else { -lift - rise }))
             .h(px(self.m.unit + lift))
+            // Dimmed under the press, as on macOS.
+            .when(!self.editing && self.animations, |d| {
+                d.active(|s| s.opacity(0.65))
+            })
             .when(self.is_target(i), |d| {
                 d.bg(th.accent.opacity(0.35)).rounded(px(14.0))
             })
@@ -334,8 +342,28 @@ impl Dock {
                 let live = !self.editing;
                 // Pressed, it is drawn a little smaller, in the middle of its room.
                 let pressed = self.sink.map_or(1.0, |s| s.scale(w.key, at));
+                // Under the pointer its tile lights up softly.
+                let hovered =
+                    live && self.animations && self.hovered == Some(Hover::Item(Item::Widget(w)));
+                let light = th.hover;
                 let face = glint_ui::zoom(self.m.k * pressed, || {
-                    widget(w, (live, false), th, &ctx, window, cx)
+                    let radius = zoomed(ITEM_R);
+                    div()
+                        .relative()
+                        .child(widget(w, (live, false), th, &ctx, window, cx))
+                        .child(motion::glide(
+                            ("widget-light", index),
+                            f32::from(u8::from(hovered)),
+                            motion::SOFT,
+                            move |v| {
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full()
+                                    .child(paint::continuous(radius, light.opacity(v), None))
+                            },
+                        ))
                 });
                 let face = div()
                     .size_full()

@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use crate::theme::WHITE;
-use crate::{Theme, hint, strong, text};
+use crate::{Theme, hint, motion, strong, text};
 
 /// A titled group (`.section`, gap 8): its title (13/600, secondary), a card
 /// (padding 0 14, radius 12, `--c-card`) whose rows are parted by 1 px
@@ -137,17 +137,16 @@ pub fn stat(label: impl Into<SharedString>, value: impl Into<SharedString>, th: 
         .child(text(label, 11.0, th.dim))
 }
 
-pub fn progress(frac: f32, color: Hsla, th: &Theme) -> Div {
+pub fn progress(id: impl Into<ElementId>, frac: f32, color: Hsla, th: &Theme) -> Div {
     div()
         .h(px(6.0))
         .w_full()
         .rounded_full()
         .bg(th.strong)
         .child(
-            div()
-                .h_full()
-                .w(relative(frac.clamp(0.0, 1.0)))
-                .rounded_full()
-                .bg(color),
+            motion::glide(id, frac.clamp(0.0, 1.0), motion::SOFT, move |v| {
+                div().h_full().w(relative(v)).rounded_full().bg(color)
+            })
+            .gauge(),
         )
 }

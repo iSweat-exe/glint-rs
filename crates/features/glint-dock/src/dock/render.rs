@@ -29,6 +29,9 @@ impl Render for Dock {
         let at = clock::next_vblank();
         self.step_arrivals(at);
         self.menus.retain(|m| !m.grow.closed(at));
+        for m in &mut self.menus {
+            m.step(at);
+        }
         let dy = self.slide.at(at);
         self.step_scroll(at, window, cx);
         self.magnify(at, window, cx);
@@ -37,15 +40,17 @@ impl Render for Dock {
             sink.step(at);
         }
         self.sink = self.sink.filter(|s| !s.over(at));
+        self.step_launches(at);
         let animating = magnifying
             || !self.slide.done(at)
-            || self.menus.iter().any(|m| !m.grow.done(at))
+            || self.menus.iter().any(|m| !m.grow.done(at) || m.resizing())
             || !self.shifts.done(at)
             || self.wiggles(cx)
             || self.bouncing()
             || !self.landings.is_empty()
             || !self.arrivals.is_empty()
-            || self.sink.is_some_and(|s| s.moving(at));
+            || self.sink.is_some_and(|s| s.moving(at))
+            || !self.launching.is_empty();
         // Away, nothing shows: nothing to draw at the screen's rate.
         if animating && !self.hidden {
             glint_ui::frames::next_frame(window);
@@ -77,11 +82,16 @@ impl Render for Dock {
         glass::set_surfaces(surfaces, window.scale_factor());
 
         let state = self.menu_state();
+        // A chosen row of the right-click menu goes dark, then lights again.
+        let hovered = match self.chosen {
+            Some((row, since)) => (!menus::dark(since)).then_some(Hover::MenuRow(row)),
+            None => self.hovered,
+        };
         let menus: Vec<_> = self
             .menus
             .iter()
             .enumerate()
-            .map(|(i, m)| m.render(i, at, &th, self.hovered, &state, cx))
+            .map(|(i, m)| m.render(i, at, &th, hovered, &state, cx))
             .collect();
         let scrolls = self.view.is_some();
         // The widgets of the bar, with or without their tiles.

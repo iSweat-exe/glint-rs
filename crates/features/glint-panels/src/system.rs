@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use gpui::{
     Context, Div, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Render,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::{frame, kit};
@@ -179,7 +179,12 @@ fn processes_list(title: &str, rows: &[Process], memory: bool, total_mb: f32, th
                         .flex_none()
                         .truncate(),
                 )
-                .child(div().flex_1().child(ui::progress(frac, th.accent, th)))
+                .child(div().flex_1().child(ui::progress(
+                    SharedString::from(format!("process-{memory}-{}", r.path)),
+                    frac,
+                    th.accent,
+                    th,
+                )))
                 .child(
                     div()
                         .w(px(58.0))
@@ -285,6 +290,7 @@ impl Render for Panel {
                     &th,
                 )
                 .child(ui::progress(
+                    SharedString::from(format!("disk-{}", d.name)),
                     used,
                     if used > 0.9 { th.red } else { th.orange },
                     &th,
@@ -316,6 +322,7 @@ impl Render for Panel {
             cards.push(
                 card(p.battery.to_string(), pc(b.level), &th)
                     .child(ui::progress(
+                        "battery",
                         b.level,
                         if !b.charging && b.level <= 0.2 {
                             th.red

@@ -198,7 +198,7 @@ impl Dock {
             ("up", None) | ("end", _) => rows.len().saturating_sub(1),
             ("up", Some(i)) => i.checked_sub(1).unwrap_or(rows.len().saturating_sub(1)),
             ("enter" | "space", Some(i)) => {
-                menus::run(self, rows[i], window, cx);
+                menus::choose(self, rows[i], window, cx);
                 return true;
             }
             _ => return false,

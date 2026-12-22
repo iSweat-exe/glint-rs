@@ -14,7 +14,7 @@ use glint_media::playback::{self, Control, NowPlaying};
 use glint_online::ai_usage::{self, Usage, Window as Limit};
 use glint_platform::time::{local_of, unix_ms};
 use glint_settings::BarTheme;
-use glint_ui::{self as ui, Theme, zpx};
+use glint_ui::{self as ui, Theme, motion, zpx};
 use gpui::{
     AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     StatefulInteractiveElement, Styled, Window, canvas, div, point, px, rgb,
@@ -361,11 +361,14 @@ fn usage_row(
                 .rounded_full()
                 .bg(look.track)
                 .child(
-                    div()
-                        .h_full()
-                        .w(zpx((OPEN_WIDTH - 2.0 * SHOULDER - 8.0) * used))
-                        .rounded_full()
-                        .bg(color),
+                    motion::glide((name, 0usize), used, motion::SOFT, move |used| {
+                        div()
+                            .h_full()
+                            .w(zpx((OPEN_WIDTH - 2.0 * SHOULDER - 8.0) * used))
+                            .rounded_full()
+                            .bg(color)
+                    })
+                    .gauge(),
                 ),
         )
         .child(
@@ -402,7 +405,16 @@ fn usage_head(u: &Usage, look: &Look) -> impl IntoElement {
             .gap(px(6.0))
             .child(mark.view(8.0))
             .child(ui::strong(percent(limit.as_ref()), 12.5, look.fg))
-            .child(ring(used, mark.color(), look.track))
+            .child({
+                let (color, track) = (mark.color(), look.track);
+                motion::glide(
+                    ("drop-ring", color.h.to_bits() as usize),
+                    used,
+                    motion::SOFT,
+                    move |used| ring(used, color, track),
+                )
+                .gauge()
+            })
     };
     div()
         .flex()
@@ -493,7 +505,17 @@ fn button(
         .justify_center()
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .child(ui::glyph(glyph, 13.0, look.fg))
+        .child(match glyph {
+            "media-play" | "media-pause" => motion::swap(
+                "swap",
+                glyph == "media-pause",
+                ("media-play", "media-pause"),
+                13.0,
+                look.fg,
+            )
+            .into_any_element(),
+            _ => ui::glyph(glyph, 13.0, look.fg).into_any_element(),
+        })
         .on_click(move |_, _, _| playback::control(control))
 }
 

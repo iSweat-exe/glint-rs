@@ -208,7 +208,7 @@ impl Panel {
                         11.0,
                         th.dim,
                     ))
-                    .child(ui::progress(o.level_progress, th.pink, th)),
+                    .child(ui::progress("osu-level", o.level_progress, th.pink, th)),
             )
             .child(ui::segmented(
                 "osu-mode",

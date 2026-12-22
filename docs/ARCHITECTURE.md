@@ -72,6 +72,10 @@ platform may use each other (`glint-i18n` reads Windows' language,
 - **Live data** is a `Feed`: views ask it while they render, it reads on its
   own thread while something asks, and the dock draws again when
   `feed::version` changes. Nothing is read while the dock is away.
+- **Small motion** goes through `glint_ui::motion` (`glide`, `chosen`,
+  `swap`): it keeps its state with the element, asks for frames only while
+  moving, and jumps when Windows' animation effects are off. Two elements
+  drawn together must not share a name.
 - **The layout is the settings.** The dock changes `DockSettings` (slots,
   pins); what it shows follows.
 - **Views do not know the dock.** They get a `Ctx` and ask through `DockHost`.

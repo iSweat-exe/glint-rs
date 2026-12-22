@@ -231,11 +231,12 @@ impl Dock {
 
     /// Room over the bar for the icons that bounce.
     fn bounce_room(&self) -> f32 {
-        let bouncing = self.animations
-            && self
-                .apps
-                .iter()
-                .any(|a| glint_apps::wants_attention(&a.app).is_some());
+        let bouncing = !self.launching.is_empty()
+            || (self.animations
+                && self
+                    .apps
+                    .iter()
+                    .any(|a| glint_apps::wants_attention(&a.app).is_some()));
         if bouncing {
             bar::JUMP_HEIGHT + 4.0
         } else {

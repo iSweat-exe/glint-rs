@@ -27,6 +27,7 @@ mod extras;
 mod geometry;
 mod items;
 mod keyboard;
+mod launch;
 mod layout;
 mod magnification;
 mod menu_control;
@@ -256,6 +257,10 @@ pub struct Dock {
     pan: Option<Pan>,
     /// The widget being pressed, or coming back up.
     sink: Option<sink::Sink>,
+    /// The apps being started, by their path.
+    launching: std::collections::HashMap<String, launch::Launch>,
+    /// The entry of the right-click menu chosen, blinking: its row and since when.
+    chosen: Option<(usize, Instant)>,
     /// When the widgets are to be drawn again.
     again: Option<Instant>,
     /// The widget whose settings are open (its slot's id).
@@ -417,6 +422,8 @@ impl Dock {
             reveal: None,
             pan: None,
             sink: None,
+            launching: Default::default(),
+            chosen: None,
             again: None,
             widget: String::new(),
             dropped: now,

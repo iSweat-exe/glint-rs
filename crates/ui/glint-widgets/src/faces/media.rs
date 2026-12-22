@@ -11,7 +11,7 @@ use glint_controls as controls;
 use glint_i18n::{percent, t};
 use glint_media::audio;
 use glint_media::playback::{self, Control};
-use glint_ui::{self as ui, Fit, Photo, zoomed, zpx};
+use glint_ui::{self as ui, Fit, Photo, motion, zoomed, zpx};
 use gpui::{
     AnyElement, App, Div, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
     Styled, Window, div, prelude::FluentBuilder as _, relative,
@@ -134,7 +134,13 @@ fn control(
         .flex()
         .items_center()
         .justify_center()
-        .child(ui::glyph(icon, 15.0, th.fg));
+        .child(match icon {
+            "play" | "pause" => {
+                motion::swap("swap", icon == "pause", ("play", "pause"), 15.0, th.fg)
+                    .into_any_element()
+            }
+            _ => ui::glyph(icon, 15.0, th.fg).into_any_element(),
+        });
     kit::press(f, id, el, move |_, _| {
         if can {
             playback::control(what);
@@ -253,8 +259,10 @@ pub fn now_playing_mini(f: &mut Face) -> AnyElement {
     let p = Playing::of(f, false);
     let th = f.th;
     let small = f.small();
-    let ring = kit::ring(p.frac.unwrap_or(0.0), 46.0, 4.0, th.strong, th.fg).child(ui::glyph(
-        p.icon(),
+    let ring = kit::ring(p.frac.unwrap_or(0.0), 46.0, 4.0, th.strong, th.fg).child(motion::swap(
+        "swap",
+        p.playing,
+        ("play", "pause"),
         18.0,
         th.fg,
     ));

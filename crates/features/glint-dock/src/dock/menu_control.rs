@@ -10,6 +10,7 @@ use crate::folder::{self, FolderView};
 use crate::preview::{self, Previews};
 use crate::widget_settings::{self, WidgetSettings};
 
+use super::launch::Launch;
 use super::sink::Sink;
 use super::*;
 
@@ -212,9 +213,10 @@ impl Dock {
     /// The launcher's panel follows what it lists; its top stays in place.
     pub(super) fn resize_launcher(&mut self, height: f32, window: &Window, cx: &mut Context<Self>) {
         let height = menus::launcher_height(height, Self::area(window).1);
+        let now = Instant::now();
         for m in &mut self.menus {
             if m.kind == MenuKind::Launcher && !m.closing() {
-                m.shape.h = height;
+                m.resize(height, now);
             }
         }
         cx.notify();
@@ -347,6 +349,12 @@ impl Dock {
                 if self.editing {
                     return;
                 }
+                // It jumps while it starts.
+                if !a.app.running && a.app.path != glint_apps::START && self.animations {
+                    let launch = Launch::new(Instant::now());
+                    self.launching.insert(a.app.path.clone(), launch);
+                    cx.notify();
+                }
                 // The window in front before the dock had the keyboard.
                 let front = if self.has_keyboard {
                     self.keyboard_from
@@ -375,6 +383,30 @@ impl Dock {
                 }
             }
         }
+    }
+
+    /// Once per frame: the apps that are started jump no more.
+    pub(super) fn step_launches(&mut self, at: Instant) {
+        let apps = &self.apps;
+        self.launching.retain(|path, launch| {
+            let Some(a) = apps.iter().find(|a| &a.app.path == path) else {
+                return false;
+            };
+            if a.app.running {
+                launch.there(at);
+            }
+            !launch.over(at)
+        });
+    }
+
+    /// The row of the right-click menu that blinks.
+    pub(crate) fn blinking(&self) -> Option<(usize, Instant)> {
+        self.chosen
+    }
+
+    pub(crate) fn set_blinking(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
+        self.chosen = row.map(|r| (r, Instant::now()));
+        cx.notify();
     }
 
     /// What a click on a widget opens, if anything.

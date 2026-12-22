@@ -78,7 +78,7 @@ pub fn separator_width(k: f32) -> f32 {
 }
 
 /// One jump of an icon asking for attention.
-const JUMP: f32 = 0.72;
+pub(crate) const JUMP: f32 = 0.72;
 /// How high it goes, px.
 pub const JUMP_HEIGHT: f32 = 20.0;
 

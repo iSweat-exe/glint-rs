@@ -24,7 +24,7 @@ use gpui::{
 use glint_apps::{self as apps, App};
 use glint_host::{Ctx, MenuKind, PanelKind};
 use glint_i18n::t;
-use glint_ui::{self as ui, Changed, Field, Theme};
+use glint_ui::{self as ui, Changed, Field, Theme, motion};
 
 /// As many rows as the launcher shows.
 const ROWS: usize = 8;
@@ -207,8 +207,8 @@ impl Launcher {
     }
 }
 
-/// A result row: 40 px, 12 px of padding, 10 px gap; the selected one on the
-/// accent pill, white.
+/// A result row: 40 px, 12 px of padding, 10 px gap; the selected one white,
+/// over the accent pill.
 fn result(i: usize, f: &Found, selected: bool, th: &Theme) -> gpui::Stateful<gpui::Div> {
     let fg = if selected { gpui::white() } else { th.fg };
     let dim = if selected {
@@ -237,8 +237,8 @@ fn result(i: usize, f: &Found, selected: bool, th: &Theme) -> gpui::Stateful<gpu
         .flex()
         .items_center()
         .gap(px(10.0))
+        .relative()
         .cursor_pointer()
-        .when(selected, |d| d.bg(th.accent))
         .when(!selected, |d| d.hover(move |s| s.bg(hover)))
         .child(icon)
         .child(
@@ -292,12 +292,13 @@ impl Render for Launcher {
                 host.launcher_height(height, window, cx)
             });
         }
+        let selected = self.selected.min(found.len().saturating_sub(1));
         let rows: Vec<_> = found
             .iter()
             .enumerate()
             .map(|(i, f)| {
                 let f2 = f.clone();
-                result(i, f, i == self.selected, &th)
+                result(i, f, i == selected, &th)
                     .on_click(cx.listener(move |l, _, window, cx| l.run(&f2, window, cx)))
                     .on_mouse_move(cx.listener(move |l, _, _, cx| {
                         if l.selected != i {
@@ -359,7 +360,33 @@ impl Render for Launcher {
                         .child(ui::hint(nothing.clone(), &th).text_center()),
                 )
             })
-            .children(rows)
+            .when(!rows.is_empty(), |d| {
+                let accent = th.accent;
+                d.child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .flex()
+                        .flex_col()
+                        // The selected row's pill, sliding from one to another.
+                        .child(motion::glide(
+                            "selection",
+                            selected as f32 * ROW_H,
+                            motion::QUICK,
+                            move |top| {
+                                div()
+                                    .absolute()
+                                    .top(px(top))
+                                    .left_0()
+                                    .w_full()
+                                    .h(px(ROW_H))
+                                    .rounded(px(ROW_R))
+                                    .bg(accent)
+                            },
+                        ))
+                        .children(rows),
+                )
+            })
     }
 }
 

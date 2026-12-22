@@ -19,7 +19,7 @@ use crate::kit;
 use glint_host::Ctx;
 use glint_i18n::{fmt, t};
 use glint_media::playback::{self as media, Control, NowPlaying, Player};
-use glint_ui::{self as ui, Fit, Photo, Theme, Type, line, tracked_lines};
+use glint_ui::{self as ui, Fit, Photo, Theme, Type, line, motion, tracked_lines};
 
 pub struct Panel {
     ctx: Ctx,
@@ -85,7 +85,10 @@ fn button(
 ) -> impl IntoElement {
     let hover = th.hover;
     div()
-        .id(icon)
+        .id(match icon {
+            "media-play" | "media-pause" => "media-play",
+            other => other,
+        })
         .flex_none()
         .size(px(if big { 52.0 } else { 40.0 }))
         .rounded_full()
@@ -93,7 +96,17 @@ fn button(
         .items_center()
         .justify_center()
         .when(big, |d| d.bg(th.hover))
-        .child(ui::glyph(icon, if big { 26.0 } else { 20.0 }, th.fg))
+        .child(match icon {
+            "media-play" | "media-pause" => motion::swap(
+                "swap",
+                icon == "media-pause",
+                ("media-play", "media-pause"),
+                if big { 26.0 } else { 20.0 },
+                th.fg,
+            )
+            .into_any_element(),
+            _ => ui::glyph(icon, if big { 26.0 } else { 20.0 }, th.fg).into_any_element(),
+        })
         .map(|d| {
             if on {
                 d.cursor_pointer()

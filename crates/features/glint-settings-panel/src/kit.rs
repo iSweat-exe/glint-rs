@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use glint_i18n::{pick, t};
-use glint_ui::{self as ui, Btn, Theme};
+use glint_ui::{self as ui, Btn, Theme, motion};
 
 use crate::catalog::Key;
 
@@ -227,48 +227,66 @@ impl Card<'_> {
         let pick_one = Rc::new(pick_one);
         let hover = th.hover;
         let id = self.key as usize;
-        self.block(div().flex().flex_wrap().gap(px(8.0)).children(
-            options.into_iter().enumerate().map(|(i, c)| {
-                let selected = now == Some(i);
-                let drawn = c.picture.is_some();
-                let pick_one = pick_one.clone();
-                div()
-                    .id(("choice", id * 100 + i))
-                    .min_w(px(if drawn { 92.0 } else { 70.0 }))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(6.0))
-                    .map(|d| match drawn {
-                        true => d.p(px(4.0)),
-                        false => d.p(px(8.0)),
-                    })
-                    .rounded(px(INNER_R))
-                    .border(px(2.0))
-                    .border_color(if selected {
-                        th.accent
-                    } else {
-                        th.surface_stroke
-                    })
-                    .when(selected, |d| d.bg(th.accent.opacity(0.14)))
-                    .when(enabled, |d| {
-                        d.cursor_pointer()
-                            .hover(move |s| s.bg(hover))
-                            .on_click(move |_, w, cx| pick_one(i, w, cx))
-                    })
-                    .children(c.picture)
-                    .child(
-                        ui::text(c.label, 12.0, if selected { th.fg } else { th.dim }).font_weight(
-                            if selected {
-                                FontWeight::BOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            },
-                        ),
-                    )
-                    .children(c.note.map(|n| ui::text(n, 11.0, th.dim)))
-            }),
-        ))
+        let places = motion::Places::default();
+        let highlight = motion::Highlight {
+            radius: INNER_R,
+            fill: th.accent.opacity(0.14),
+            border: Some((2.0, th.accent)),
+            shadow: None,
+        };
+        let row = div()
+            .relative()
+            .flex()
+            .flex_wrap()
+            .gap(px(8.0))
+            .child(motion::chosen(("chosen", id), &places, now, highlight));
+        self.block(row.children(options.into_iter().enumerate().map(|(i, c)| {
+            let selected = now == Some(i);
+            let drawn = c.picture.is_some();
+            let pick_one = pick_one.clone();
+            let card = div()
+                .id(("choice", id * 100 + i))
+                .min_w(px(if drawn { 92.0 } else { 70.0 }))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(6.0))
+                .map(|d| match drawn {
+                    true => d.p(px(4.0)),
+                    false => d.p(px(8.0)),
+                })
+                .rounded(px(INNER_R))
+                .border(px(2.0))
+                // The chosen one's is the sliding highlight.
+                .border_color(if selected {
+                    gpui::transparent_black()
+                } else {
+                    th.surface_stroke
+                })
+                .when(enabled, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.bg(hover))
+                        .on_click(move |_, w, cx| pick_one(i, w, cx))
+                })
+                .children(c.picture)
+                .child(
+                    ui::text(c.label, 12.0, if selected { th.fg } else { th.dim }).font_weight(
+                        if selected {
+                            FontWeight::BOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        },
+                    ),
+                )
+                .children(c.note.map(|n| ui::text(n, 11.0, th.dim)))
+                .flex_1();
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .child(motion::place(&places, i))
+                .child(card)
+        })))
     }
 }
 
