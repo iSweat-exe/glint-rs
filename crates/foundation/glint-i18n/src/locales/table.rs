@@ -1046,6 +1046,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "In place of Windows search. Not while an app run as administrator is in front.",
+        [
+            "Anstelle der Windows-Suche. Nicht, solange eine als Administrator ausgeführte App im Vordergrund ist.",
+            "En lugar de la búsqueda de Windows. No mientras una app ejecutada como administrador esté delante.",
+            "Al posto della ricerca di Windows. Non mentre un’app eseguita come amministratore è in primo piano.",
+        ],
+    ),
+    (
         "Insight (optional)",
         [
             "Insight (optional)",
@@ -2433,6 +2441,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Widgets im Stapel",
             "Widgets de la pila",
             "Widget nella pila",
+        ],
+    ),
+    (
+        "Win+S opens the launcher",
+        [
+            "Win+S öffnet den Starter",
+            "Win+S abre el lanzador",
+            "Win+S apre il launcher",
         ],
     ),
     ("Wind", ["Wind", "Viento", "Vento"]),

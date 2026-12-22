@@ -46,12 +46,16 @@ pub(crate) const POPOVER_EDGE: f32 = 12.0;
 /// DockPopover.tsx: grows from 35 % of its size, 10 px lower.
 const ORIGIN_SCALE: f32 = 0.35;
 pub(crate) const NUDGE: f32 = 10.0;
-/// Launcher.module.css: 600 px wide, 22 % down the screen.
+/// The launcher: 600 px wide, 22 % down the screen.
 const LAUNCHER_W: f32 = 600.0;
-const LAUNCHER_R: f32 = 34.0;
 /// Settings and the gallery (their design sizes, made to fit).
 const SETTINGS_SIZE: (f32, f32) = (900.0, 620.0);
 const GALLERY_SIZE: (f32, f32) = (1340.0, 772.0);
+
+/// The launcher's height on a screen `area` tall.
+pub(crate) fn launcher_height(height: f32, area: f32) -> f32 {
+    height.min(area * 0.7)
+}
 
 /// How long a motion lasts: none when Windows' animation effects are off
 /// (Settings › Accessibility › Visual effects).
@@ -255,14 +259,14 @@ impl Menu {
             }
             MenuKind::Launcher => {
                 let w = size.0.min(aw - 32.0);
-                let h = size.1.min(ah * 0.7);
+                let h = launcher_height(size.1, ah);
                 let (x, y) = ((aw - w) / 2.0, (ah * 0.22).round());
                 let shape = Shape {
                     x,
                     y,
                     w,
                     h,
-                    r: LAUNCHER_R,
+                    r: glint_launcher::RADIUS,
                     opacity: 1.0,
                 };
                 let grow = Grow {

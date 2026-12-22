@@ -51,6 +51,7 @@ pub(crate) enum Key {
     HideTaskbar,
     FollowScreen,
     Launcher,
+    WinS,
     Config,
     Updates,
     WhatsNew,
@@ -60,7 +61,7 @@ pub(crate) enum Key {
 
 impl Key {
     /// In the pages' order.
-    pub const ALL: [Key; 45] = [
+    pub const ALL: [Key; 46] = [
         Key::Theme,
         Key::GlassLook,
         Key::GlassTint,
@@ -101,6 +102,7 @@ impl Key {
         Key::HideTaskbar,
         Key::FollowScreen,
         Key::Launcher,
+        Key::WinS,
         Key::Config,
         Key::Updates,
         Key::WhatsNew,
@@ -148,6 +150,7 @@ impl Key {
             | K::HideTaskbar
             | K::FollowScreen
             | K::Launcher
+            | K::WinS
             | K::Config => Page::General,
             K::Updates | K::WhatsNew | K::Performance | K::Diagnostics => Page::About,
         }
@@ -200,6 +203,7 @@ impl Key {
             K::ReserveSpace => pick("Always visible", "Toujours visible"),
             K::FollowScreen => s.follow,
             K::Launcher => t().launcher,
+            K::WinS => pick("Win+S opens the launcher", "Win+S ouvre le lanceur"),
             K::Config => s.config,
             K::Updates => s.updates,
             K::WhatsNew => t().whats_new.eyebrow,
@@ -331,6 +335,10 @@ impl Key {
                 "Avec plusieurs écrans : poussez le pointeur contre le bord d'un écran pour y amener le dock.",
             ),
             K::Launcher => s.hotkey_hint,
+            K::WinS => pick(
+                "In place of Windows search. Not while an app run as administrator is in front.",
+                "À la place de la recherche Windows. Sauf quand une app lancée en administrateur est au premier plan.",
+            ),
             K::Config => s.config_hint,
             K::Updates => pick(
                 "Glint updates itself; you can also look for a new version now.",
@@ -376,6 +384,7 @@ impl Key {
             K::ReserveSpace => "maximize space place agrandir reserve hide cacher ranger visible",
             K::FollowScreen => "monitor screen ecran",
             K::Launcher => "search alt space recherche",
+            K::WinS => "win s search windows shortcut recherche raccourci",
             K::Config => "export import backup sauvegarde",
             K::Updates => "update version mise a jour",
             K::WhatsNew => "changelog notes nouveautes",

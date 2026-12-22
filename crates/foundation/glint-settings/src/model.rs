@@ -552,6 +552,8 @@ pub struct DockSettings {
     pub hide_native_taskbar: bool,
     pub reserve_space: bool,
     pub follow_screen: bool,
+    /// Win+S opens the launcher instead of Windows' search.
+    pub win_s_launcher: bool,
     pub claude_live: bool,
     /// The consent version accepted (CLAUDE_CONSENT_VERSION = 1), 0 = none.
     pub claude_consent: u32,
@@ -626,6 +628,7 @@ impl Default for DockSettings {
             hide_native_taskbar: true,
             reserve_space: false,
             follow_screen: true,
+            win_s_launcher: true,
             claude_live: false,
             claude_consent: 0,
             claude_usage_command: false,

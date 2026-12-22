@@ -70,6 +70,10 @@ impl SettingsPanel {
                 host.open(MenuKind::Launcher, w, cx);
             },
         )));
+        out.push(
+            self.card(Key::WinS, None, th)
+                .switch(s.win_s_launcher, on(st, |d, v: bool| d.win_s_launcher = v)),
+        );
 
         // Configuration.
         let mut config = vec![

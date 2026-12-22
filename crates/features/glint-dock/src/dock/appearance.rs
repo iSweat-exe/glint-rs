@@ -36,6 +36,12 @@ impl Dock {
             glint_genie::set_duration(s.genie.duration_ms().map(Duration::from_millis));
         }
         // At launch too.
+        if changed(|d| d.win_s_launcher)
+            && let Some(g) = &self.glass
+            && !g.take_search_key(s.win_s_launcher)
+        {
+            log::warn!("launcher: Win+S could not be taken");
+        }
         if changed(|d| d.hide_native_taskbar) {
             shell::set_hide_taskbar(s.hide_native_taskbar);
         }

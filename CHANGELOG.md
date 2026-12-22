@@ -2,6 +2,16 @@
 
 One section per version, the newest first. Glint shows it after an update.
 
+## 0.4.1
+
+- Win+S now opens Glint's launcher instead of Windows search (Alt+Space still
+  works). Win+Shift+S still captures the screen. To give Win+S back to Windows,
+  turn it off in Settings > General. While an app run as administrator is in
+  front, Win+S opens Windows search.
+- The launcher has a new shape: its corners follow those of its rows, with the
+  same margin on all sides, and it is only as tall as its results. The last
+  result no longer touches the bottom edge.
+
 ## 0.4.0
 
 - Much smoother motion: the dock no longer draws at 30 frames a second. It now

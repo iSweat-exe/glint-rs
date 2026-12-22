@@ -2,11 +2,13 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! The launcher (Launcher.tsx, Launcher.module.css, Alt+Space): a search
-//! field over Start's apps, those of the dock and those running, Glint's
-//! commands and panels. With an empty query,
-//! eight apps, those kept in the dock first. The arrows choose, Enter opens,
-//! Escape closes.
+//! The launcher (Win+S, Alt+Space): a search field over Start's apps, those
+//! of the dock and those running, Glint's commands and panels. With an empty
+//! query, eight apps, those kept in the dock first. The arrows choose, Enter
+//! opens, Escape closes. The panel is as tall as what it lists.
+//!
+//! Corners are concentric: the panel's radius is a row's plus the margin
+//! between them.
 
 #![cfg(windows)]
 #![forbid(unsafe_code)]
@@ -27,12 +29,41 @@ use glint_ui::{self as ui, Changed, Field, Theme};
 /// As many rows as the launcher shows.
 const ROWS: usize = 8;
 
+/// The panel's corners.
+pub const RADIUS: f32 = 24.0;
+/// Around its content, on all four sides.
+const PAD: f32 = 8.0;
+/// A row's corners, concentric with the panel's.
+const ROW_R: f32 = RADIUS - PAD;
+
+const FIELD_H: f32 = 48.0;
+/// The line under the field, and the room around it.
+const DIVIDER_H: f32 = 11.0;
+/// "In your dock".
+const HEADING_H: f32 = 24.0;
+const ROW_H: f32 = 40.0;
+/// What stands for the results when there is none.
+const EMPTY_H: f32 = 48.0;
+
+/// The panel's height with `rows` results, under a heading or not.
+fn height_of(rows: usize, heading: bool) -> f32 {
+    let results = if rows == 0 {
+        EMPTY_H
+    } else {
+        rows as f32 * ROW_H
+    };
+    let heading = if heading { HEADING_H } else { 0.0 };
+    2.0 * PAD + FIELD_H + DIVIDER_H + heading + results
+}
+
 pub struct Launcher {
     ctx: Ctx,
     field: Entity<Field>,
     selected: usize,
     /// Apps that run and are not kept in the dock.
     running: Vec<App>,
+    /// The height the dock was last told.
+    height: f32,
     _typed: Subscription,
 }
 
@@ -64,13 +95,14 @@ impl Launcher {
             field,
             selected: 0,
             running: apps::running_unpinned(&apps::running_now(), &[]),
+            height: Self::height(),
             _typed: typed,
         }
     }
 
-    /// The launcher's height: padding, field, results.
+    /// The height it opens at, before it has listed anything: a full list.
     pub fn height() -> f32 {
-        8.0 + 48.0 + 4.0 + 6.0 + 20.0 + ROWS as f32 * 40.0 + 8.0
+        height_of(ROWS, true)
     }
 
     fn found(&self, cx: &Context<Self>) -> Vec<Found> {
@@ -175,8 +207,8 @@ impl Launcher {
     }
 }
 
-/// A result row (`.result`): 40 px, 12 px of padding, 10 px gap, radius 26;
-/// the selected one on the accent pill, white.
+/// A result row: 40 px, 12 px of padding, 10 px gap; the selected one on the
+/// accent pill, white.
 fn result(i: usize, f: &Found, selected: bool, th: &Theme) -> gpui::Stateful<gpui::Div> {
     let fg = if selected { gpui::white() } else { th.fg };
     let dim = if selected {
@@ -198,10 +230,10 @@ fn result(i: usize, f: &Found, selected: bool, th: &Theme) -> gpui::Stateful<gpu
     };
     div()
         .id(("launcher-app", i))
-        .h(px(40.0))
+        .h(px(ROW_H))
         .flex_none()
         .px(px(12.0))
-        .rounded(px(26.0))
+        .rounded(px(ROW_R))
         .flex()
         .items_center()
         .gap(px(10.0))
@@ -251,6 +283,15 @@ impl Render for Launcher {
             }
             _ => false,
         };
+        let height = height_of(found.len(), in_dock);
+        if height != self.height {
+            self.height = height;
+            let host = self.ctx.host.clone();
+            // Once this view is not being drawn.
+            window.defer(cx, move |window, cx| {
+                host.launcher_height(height, window, cx)
+            });
+        }
         let rows: Vec<_> = found
             .iter()
             .enumerate()
@@ -268,15 +309,15 @@ impl Render for Launcher {
             .collect();
         div()
             .size_full()
-            .p(px(8.0))
+            .p(px(PAD))
             .flex()
             .flex_col()
             .text_color(th.fg)
             .on_key_down(cx.listener(|l, e, window, cx| l.key(e, window, cx)))
-            // The field (`.field`): 48 px, 12 px of padding, the 18 px magnifier, 21 px text.
+            // The field: 12 px of padding, the 18 px magnifier, 21 px text.
             .child(
                 div()
-                    .h(px(48.0))
+                    .h(px(FIELD_H))
                     .flex_none()
                     .px(px(12.0))
                     .flex()
@@ -285,31 +326,60 @@ impl Render for Launcher {
                     .child(ui::glyph("magnifier", 18.0, th.dim))
                     .child(Field::view(&self.field, &th, cx)),
             )
-            // Results: 4 px down, a 0.5 px divider, 6 px of padding.
             .child(
                 div()
-                    .mt(px(4.0))
-                    .pt(px(6.0))
-                    .border_t(px(0.5))
-                    .border_color(th.separator)
+                    .h(px(DIVIDER_H))
+                    .flex_none()
                     .flex()
-                    .flex_col()
-                    .when(in_dock, |d| {
-                        d.child(
-                            div().pt(px(4.0)).px(px(12.0)).pb(px(6.0)).child(
-                                ui::text(t().launch.in_dock, 10.0, th.dim)
-                                    .font_weight(FontWeight::SEMIBOLD),
-                            ),
-                        )
-                    })
-                    .when(typed && found.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .p(px(14.0))
-                                .child(ui::hint(nothing.clone(), &th).text_center()),
-                        )
-                    })
-                    .children(rows),
+                    .items_center()
+                    .child(div().h(px(1.0)).w_full().bg(th.separator)),
             )
+            .when(in_dock, |d| {
+                d.child(
+                    div()
+                        .h(px(HEADING_H))
+                        .flex_none()
+                        .px(px(12.0))
+                        .flex()
+                        .items_center()
+                        .child(
+                            ui::text(t().launch.in_dock, 10.0, th.dim)
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
+                )
+            })
+            .when(found.is_empty(), |d| {
+                d.child(
+                    div()
+                        .h(px(EMPTY_H))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(ui::hint(nothing.clone(), &th).text_center()),
+                )
+            })
+            .children(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_corners_are_concentric() {
+        assert_eq!(RADIUS, ROW_R + PAD);
+        // A row can take that radius.
+        const { assert!(ROW_R <= ROW_H / 2.0) };
+    }
+
+    #[test]
+    fn the_height_is_that_of_the_list_with_the_same_margin_under_it() {
+        assert_eq!(height_of(8, true), 419.0);
+        assert_eq!(height_of(8, true) - height_of(8, false), HEADING_H);
+        assert_eq!(height_of(3, false) - height_of(2, false), ROW_H);
+        // No result: room to say so.
+        assert_eq!(height_of(0, false), height_of(1, false) - ROW_H + EMPTY_H);
     }
 }

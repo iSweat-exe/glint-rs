@@ -208,6 +208,17 @@ impl Dock {
         cx.notify();
     }
 
+    /// The launcher's panel follows what it lists; its top stays in place.
+    pub(super) fn resize_launcher(&mut self, height: f32, window: &Window, cx: &mut Context<Self>) {
+        let height = menus::launcher_height(height, Self::area(window).1);
+        for m in &mut self.menus {
+            if m.kind == MenuKind::Launcher && !m.closing() {
+                m.shape.h = height;
+            }
+        }
+        cx.notify();
+    }
+
     /// The notes of the update just installed stay until "Continue": neither
     /// a click elsewhere nor another app in front takes them away.
     pub(super) fn holds_menu(&self) -> bool {

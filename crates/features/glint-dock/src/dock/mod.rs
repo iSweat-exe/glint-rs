@@ -508,4 +508,10 @@ impl DockHost for Host {
             .update(cx, |dock, cx| dock.give_keyboard_back(cx))
             .ok();
     }
+
+    fn launcher_height(&self, height: f32, window: &mut Window, cx: &mut App) {
+        self.0
+            .update(cx, |dock, cx| dock.resize_launcher(height, window, cx))
+            .ok();
+    }
 }
