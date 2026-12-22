@@ -25,6 +25,7 @@ glint-platform.workspace = true
 
 log.workspace = true
 parking_lot.workspace = true
+ruzstd.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

@@ -5,7 +5,8 @@
 //! The Claude plan's limits, and who is signed in to Claude Code.
 //!
 //! Without consent, only Claude Code's own cache in `~/.claude.json` (or the
-//! user's status line) is read, or, if turned on, what `claude -p /usage`
+//! user's status line) is read, Claude Desktop's HTTP cache (`desktop.rs`),
+//! or, if turned on, what `claude -p /usage`
 //! prints. Live usage (opt-in) asks Anthropic with Claude
 //! Code's sign-in: the token is read from its file and sent only to
 //! api.anthropic.com; it is never stored, logged nor refreshed.
@@ -21,7 +22,7 @@ use glint_platform::time::unix_ms;
 use parking_lot::Mutex;
 use serde_json::Value;
 
-use super::{Account, Limits, Source, Window, home, parse_iso};
+use super::{Account, Limits, Source, Window, desktop, home, parse_iso};
 
 /// Both sources give `resets_at` in Unix seconds or ISO, and the percentage
 /// as `used_percentage` (the status line) or `utilization` (the cache).
@@ -83,18 +84,31 @@ fn read_json(path: &Path) -> Option<Value> {
 }
 
 /// `~/.claude.json` can weigh megabytes: parsed again only when it changes.
-fn config_limits() -> Option<Limits> {
-    type Stamped = Option<((u64, SystemTime), Option<Limits>)>;
+fn config() -> (Option<Limits>, Option<String>) {
+    type Found = (Option<Limits>, Option<String>);
+    type Stamped = Option<((u64, SystemTime), Found)>;
     static LAST: Mutex<Stamped> = Mutex::new(None);
-    let path = home()?.join(".claude.json");
-    let meta = std::fs::metadata(&path).ok()?;
-    let stamp = (meta.len(), meta.modified().ok()?);
+    let Some(path) = home().map(|h| h.join(".claude.json")) else {
+        return Default::default();
+    };
+    let Some(stamp) = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| Some((m.len(), m.modified().ok()?)))
+    else {
+        return Default::default();
+    };
     if let Some((at, v)) = LAST.lock().as_ref()
         && *at == stamp
     {
         return v.clone();
     }
-    let v = read_json(&path).and_then(|v| from_claude_config(&v));
+    let v = read_json(&path).map_or_else(Found::default, |v| {
+        let organization = v
+            .pointer("/oauthAccount/organizationUuid")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        (from_claude_config(&v), organization)
+    });
     *LAST.lock() = Some((stamp, v.clone()));
     v
 }
@@ -105,10 +119,23 @@ pub(super) fn local_limits() -> Option<Limits> {
         .map(PathBuf::from)
         .and_then(|d| read_json(&d.join("Glint").join("claude-limits.json")))
         .and_then(|v| from_status_line(&v));
-    [bridge, config_limits(), command_limits(unix_ms())]
+    let (cached, organization) = config();
+    let desktop = DESKTOP
+        .load(Ordering::Relaxed)
+        .then(|| desktop::last_usage(organization.as_deref(), unix_ms()))
+        .flatten()
+        .and_then(|(v, at)| limits(&v, Some(at), Source::ClaudeDesktop));
+    [bridge, cached, desktop, command_limits(unix_ms())]
         .into_iter()
         .flatten()
         .max_by_key(|l| l.updated)
+}
+
+static DESKTOP: AtomicBool = AtomicBool::new(false);
+
+/// True when it changed.
+pub(super) fn set_desktop(on: bool) -> bool {
+    DESKTOP.swap(on, Ordering::Relaxed) != on
 }
 
 static COMMAND: AtomicBool = AtomicBool::new(false);

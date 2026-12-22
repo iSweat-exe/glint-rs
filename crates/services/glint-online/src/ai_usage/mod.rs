@@ -6,6 +6,7 @@
 //! plan's 5-hour and weekly limits.
 
 mod codex;
+mod desktop;
 mod logs;
 mod plan;
 
@@ -57,6 +58,7 @@ impl Window {
 pub enum Source {
     Anthropic,
     ClaudeCode,
+    ClaudeDesktop,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -172,6 +174,13 @@ pub fn set_usage_command(on: bool) {
     }
 }
 
+/// Reads the last usage Claude Desktop was given, from its cache.
+pub fn set_desktop_cache(on: bool) {
+    if plan::set_desktop(on) {
+        FEED.refresh();
+    }
+}
+
 /// The last `/usage` could not be read.
 pub fn usage_command_failed() -> bool {
     plan::command_failed()
@@ -185,6 +194,8 @@ fn read() -> Usage {
     let now = unix_ms();
     // The logs are let go of before the (optional) request.
     let logs = logs::claude_logs().map(|l| (cost(&l, now), logs::recent_entries(&l)));
+    // Claude Desktop without Claude Code: no logs, only the limits.
+    let logs = logs.or_else(|| plan::local_limits().map(|_| (no_cost(), Vec::new())));
     let claude = logs.map(|(cost, entries)| {
         let live = plan::live_limits(now);
         let mut c = summary(&entries, cost, now);
@@ -207,6 +218,17 @@ fn day_of(ms: i64) -> i64 {
     days_from_civil(y, m, d)
 }
 
+fn no_cost() -> Cost {
+    Cost {
+        today: 0.0,
+        week: 0.0,
+        month: 0.0,
+        all: 0.0,
+        days: [0.0; 30],
+        models: Vec::new(),
+    }
+}
+
 /// The hours by local calendar.
 fn cost(logs: &ClaudeLogs, now: i64) -> Cost {
     let today = day_of(now);
@@ -214,14 +236,7 @@ fn cost(logs: &ClaudeLogs, now: i64) -> Cost {
     let first = days_from_civil(y, m, 1);
     // 1970-01-01 was a Thursday.
     let monday = today - (today + 3).rem_euclid(7);
-    let mut c = Cost {
-        today: 0.0,
-        week: 0.0,
-        month: 0.0,
-        all: 0.0,
-        days: [0.0; 30],
-        models: Vec::new(),
-    };
+    let mut c = no_cost();
     for (hour, usd) in &logs.hours {
         let (day, usd) = (day_of(hour * HOUR), *usd as f32);
         c.all += usd;

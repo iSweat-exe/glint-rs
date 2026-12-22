@@ -475,6 +475,8 @@ pub struct DockSettings {
     pub claude_consent: u32,
     /// Asks the installed `claude` for `/usage` (unofficial reading).
     pub claude_usage_command: bool,
+    /// Reads the usage in Claude Desktop's cache (no sign-in, no request).
+    pub claude_desktop_cache: bool,
     pub weather_place: Option<Place>,
     pub media_sources: Vec<String>,
     /// The clock panel's cities (IANA zones).
@@ -525,6 +527,7 @@ impl Default for DockSettings {
             claude_live: false,
             claude_consent: 0,
             claude_usage_command: false,
+            claude_desktop_cache: true,
             weather_place: None,
             media_sources: Vec::new(),
             world_clocks: ["America/New_York", "Europe/London", "Asia/Tokyo"]

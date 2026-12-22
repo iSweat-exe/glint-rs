@@ -451,6 +451,7 @@ impl Render for Panel {
             .map(|l| match l.source {
                 Source::Anthropic => "Anthropic",
                 Source::ClaudeCode => "Claude Code",
+                Source::ClaudeDesktop => "Claude Desktop",
             });
         let cost = u
             .claude

@@ -65,6 +65,7 @@ minisign-verify = "0.2"
 parking_lot = "0.12"
 raw-window-handle = "0.6"
 serde = { version = "1", features = ["derive"] }
+ruzstd = "0.9"
 serde_json = { version = "1", features = ["preserve_order"] }
 unicode-segmentation = "1"
 sha2 = "0.10"

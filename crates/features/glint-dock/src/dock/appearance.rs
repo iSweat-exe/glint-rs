@@ -44,6 +44,7 @@ impl Dock {
         glint_online::accounts::configure(&s.osu_user, &s.posthog_project, s.posthog_eu);
         glint_online::ai_usage::set_live(s.claude_consented(), s.claude_live);
         glint_online::ai_usage::set_usage_command(s.claude_usage_command);
+        glint_online::ai_usage::set_desktop_cache(s.claude_desktop_cache);
         glint_media::playback::set_sources(&s.media_sources);
         let m = extras::metrics(&s);
         let top = s.position == Position::Top;

@@ -48,6 +48,7 @@ pub fn import(text: &str, now: &DockSettings) -> Result<DockSettings, String> {
     new.claude_live = now.claude_live;
     new.claude_consent = now.claude_consent;
     new.claude_usage_command = now.claude_usage_command;
+    new.claude_desktop_cache = now.claude_desktop_cache;
     new.onboarded = now.onboarded;
     new.sanitize();
     if let Some(p) = &mut new.pins {

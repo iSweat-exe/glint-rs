@@ -168,6 +168,30 @@ fn command_row(
     .into_any_element()
 }
 
+/// Claude Desktop's cache: what it was last shown.
+fn desktop_row(
+    s: &DockSettings,
+    th: &Theme,
+    set: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let on = s.claude_desktop_cache;
+    let status: SharedString = pick(
+        "Unofficial: reads the limits Claude Desktop last showed, from its cache. No sign-in, no request.",
+        "Non officiel : lit les dernières limites affichées par Claude Desktop, dans son cache. Ni connexion ni requête.",
+    )
+    .into();
+    let label = if on {
+        pick("Turn off", "Désactiver")
+    } else {
+        pick("Turn on", "Activer")
+    };
+    let button = ui::button("claude-desktop", label, Btn::Secondary, th, move |w, cx| {
+        set(!on, w, cx)
+    })
+    .into_any_element();
+    ui::row("Claude Desktop", Some(status), th, button).into_any_element()
+}
+
 impl SettingsPanel {
     /// Settings › General › Claude: the account, connecting (with consent).
     pub(super) fn claude(
@@ -323,6 +347,10 @@ impl SettingsPanel {
         rows.push(bridge_row(th));
         rows.push(command_row(s, th, {
             let set = on(st, |d, on: bool| d.claude_usage_command = on);
+            move |on, w, cx| set(on, w, cx)
+        }));
+        rows.push(desktop_row(s, th, {
+            let set = on(st, |d, on: bool| d.claude_desktop_cache = on);
             move |on, w, cx| set(on, w, cx)
         }));
         ui::section(tt.claude, Some(tt.claude_hint.into()), th, rows).into_any_element()
