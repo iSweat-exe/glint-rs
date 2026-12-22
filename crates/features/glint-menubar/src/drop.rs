@@ -14,7 +14,7 @@ use glint_media::playback::{self, Control, NowPlaying};
 use glint_online::ai_usage::{self, Usage, Window as Limit};
 use glint_platform::time::{local_of, unix_ms};
 use glint_settings::BarTheme;
-use glint_ui::{self as ui, Theme};
+use glint_ui::{self as ui, Theme, zpx};
 use gpui::{
     AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder,
     StatefulInteractiveElement, Styled, Window, canvas, div, point, px, rgb,
@@ -280,8 +280,8 @@ fn usage_row(
     div()
         .flex()
         .flex_col()
-        .gap(px(6.0))
-        .py(px(8.0))
+        .gap(zpx(6.0))
+        .py(zpx(8.0))
         .child(
             div()
                 .flex()
@@ -291,8 +291,8 @@ fn usage_row(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
-                        .child(div().size(px(9.0)).rounded_full().bg(color))
+                        .gap(zpx(8.0))
+                        .child(div().size(zpx(9.0)).rounded_full().bg(color))
                         .child(ui::strong(name, 13.0, look.fg)),
                 )
                 .child(ui::strong(
@@ -303,14 +303,14 @@ fn usage_row(
         )
         .child(
             div()
-                .h(px(4.0))
+                .h(zpx(4.0))
                 .w_full()
                 .rounded_full()
                 .bg(look.track)
                 .child(
                     div()
                         .h_full()
-                        .w(px((OPEN_WIDTH - 2.0 * SHOULDER - 8.0) * used))
+                        .w(zpx((OPEN_WIDTH - 2.0 * SHOULDER - 8.0) * used))
                         .rounded_full()
                         .bg(color),
                 ),
@@ -383,7 +383,7 @@ fn usage_panel(u: &Usage, look: &Look) -> impl IntoElement {
             div()
                 .flex()
                 .justify_between()
-                .pb(px(4.0))
+                .pb(zpx(4.0))
                 .border_b_1()
                 .border_color(look.track)
                 .child(ui::strong(pick("AI usage", "Usage IA"), 13.0, look.fg))
@@ -414,9 +414,9 @@ fn usage_panel(u: &Usage, look: &Look) -> impl IntoElement {
 fn cover(np: &NowPlaying, size: f32, look: &Look) -> impl IntoElement {
     div()
         .relative()
-        .size(px(size))
+        .size(zpx(size))
         .flex_none()
-        .rounded(px(size / 5.0))
+        .rounded(zpx(size / 5.0))
         .bg(look.track)
         .children(
             np.artwork
@@ -434,7 +434,7 @@ fn button(
     let hover = look.hover;
     div()
         .id(id)
-        .size(px(26.0))
+        .size(zpx(26.0))
         .rounded_full()
         .flex()
         .items_center()
@@ -456,7 +456,7 @@ fn play_glyph(np: &NowPlaying) -> &'static str {
 /// One line of text that ends in "…" rather than widen the drop.
 fn clipped(text: String, width: f32, size: f32, color: Hsla) -> impl IntoElement {
     ui::strong(text, size, color)
-        .max_w(px(width))
+        .max_w(zpx(width))
         .whitespace_nowrap()
         .overflow_hidden()
         .text_ellipsis()
@@ -488,18 +488,18 @@ fn playing_panel(np: &NowPlaying, look: &Look) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(zpx(10.0))
         .child(
             div()
                 .flex()
-                .gap(px(12.0))
+                .gap(zpx(12.0))
                 .child(cover(np, 56.0, look))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .justify_center()
-                        .gap(px(2.0))
+                        .gap(zpx(2.0))
                         .child(clipped(np.title.clone(), inner - 68.0, 13.0, look.fg))
                         .child(clipped(np.artist.clone(), inner - 68.0, 11.5, look.dim))
                         .child(ui::text(np.app.clone(), 10.5, look.dim)),
@@ -507,14 +507,14 @@ fn playing_panel(np: &NowPlaying, look: &Look) -> impl IntoElement {
         )
         .child(
             div()
-                .h(px(4.0))
+                .h(zpx(4.0))
                 .w_full()
                 .rounded_full()
                 .bg(look.track)
                 .child(
                     div()
                         .h_full()
-                        .w(px(inner * done.clamp(0.0, 1.0)))
+                        .w(zpx(inner * done.clamp(0.0, 1.0)))
                         .rounded_full()
                         .bg(look.fg),
                 ),
@@ -528,7 +528,7 @@ fn playing_panel(np: &NowPlaying, look: &Look) -> impl IntoElement {
                 .child(
                     div()
                         .flex()
-                        .gap(px(10.0))
+                        .gap(zpx(10.0))
                         .child(button(
                             "panel-prev",
                             "media-previous",
@@ -585,23 +585,27 @@ impl View {
     ) -> AnyElement {
         let (w, h) = size(shows, open);
         let look = look(theme, open, glass);
-        // The panel's content, once there is room for it.
-        let content = ((open - 0.45) / 0.45).clamp(0.0, 1.0);
+        // The panel's content is there as the drop opens, at the drop's scale.
+        let content = (open * 4.0).clamp(0.0, 1.0);
+        let ((closed, _), (full, _)) = sizes(shows);
+        let k = ((closed + (full - closed) * open) / full).clamp(0.4, 1.0);
         let head = match shows {
             Shows::Usage(u) => usage_head(u, &look).into_any_element(),
             Shows::Playing(np) => playing_head(np, &look).into_any_element(),
         };
         let panel = (content > 0.0).then(|| {
-            div()
-                .absolute()
-                .top(px(HEIGHT + 4.0))
-                .left(px(SHOULDER + 14.0))
-                .w(px(OPEN_WIDTH - 2.0 * SHOULDER - 28.0))
-                .opacity(content)
-                .child(match shows {
-                    Shows::Usage(u) => usage_panel(u, &look).into_any_element(),
-                    Shows::Playing(np) => playing_panel(np, &look).into_any_element(),
-                })
+            ui::zoom(k, || {
+                div()
+                    .absolute()
+                    .top(px(HEIGHT + 4.0 * k))
+                    .left(px(SHOULDER) + zpx(14.0))
+                    .w(zpx(OPEN_WIDTH - 2.0 * SHOULDER - 28.0))
+                    .opacity(content)
+                    .child(match shows {
+                        Shows::Usage(u) => usage_panel(u, &look).into_any_element(),
+                        Shows::Playing(np) => playing_panel(np, &look).into_any_element(),
+                    })
+            })
         });
         div()
             .id("menu-bar-drop")

@@ -220,10 +220,10 @@ impl Face<'_> {
         }
     }
 
-    /// Drawn again and again: something moves.
-    pub fn moving(&self) {
+    /// Drawn again at each of the screen's frames: something moves.
+    pub fn moving(&mut self) {
         if !self.sample {
-            again(Duration::from_millis(30));
+            self.window.request_animation_frame();
         }
     }
 

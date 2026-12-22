@@ -9,7 +9,8 @@ One section per version, the newest first. Glint shows it after an update.
 - The right of the top bar: notification icons under a chevron, Bluetooth device batteries, battery, sound, network, Bluetooth, quick settings, the time as Windows writes it, notifications.
 - A mascot on the dock (Settings, off by default), with Clawd: it walks, takes breaks, hops and parachutes, sleeps when you are away, and can be picked up and dropped (from high, by parachute), works when Claude Code does, hides now and then when nothing goes on, and reacts to clicks, notifications, music, the night and your AI limits. Four sizes; you can add your own mascots.
 - An app with a notification now jumps in the dock as on macOS, until you open it.
-- Opening a widget's panel is smoother.
+- Panels unfold smoothly, their text never ahead of their background; the drop's panel grows with its text.
+- The battery widgets' waves move at the screen's refresh rate.
 - Icon spacing in the dock: compact, normal or large.
 - Choose how fast the dock comes out and goes away, and how long it waits before hiding.
 - Animations and the glass now follow your screen's refresh rate.

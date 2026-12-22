@@ -14,7 +14,7 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, AnyView, Context, Hsla, InteractiveElement, IntoElement, ParentElement, Role,
+    AnyElement, AnyView, Context, InteractiveElement, IntoElement, ParentElement, Role,
     SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -348,6 +348,11 @@ impl Menu {
         }
     }
 
+    /// It grows out of the bar (the right-click menu only fades).
+    pub fn unfolds(&self) -> bool {
+        self.kind != MenuKind::Context
+    }
+
     /// Panels are the same pane as the bar in the opaque styles (GlassLayer.tsx).
     fn tint(&self, th: &Theme) -> gpui::Hsla {
         match self.kind {
@@ -387,36 +392,45 @@ impl Menu {
         cx: &mut Context<Dock>,
     ) -> AnyElement {
         let s = self.grow.apply(self.shape, at);
-        let p = self.grow.progress.at(at);
-        // Content comes once the card has most of its size (it does not scale).
-        // While the card moves it is drawn from the last frame (laid out again
-        // at each one, a panel cannot keep up with the screen), so its fade is
-        // a veil over it, not an opacity of its own.
+        // A panel unfolds: its background grows, its content stays where it
+        // rests, and the window's region (`Dock::update_region`) cuts it to
+        // the background. The content is then drawn from the last frame: laid
+        // out again at each one, a panel cannot keep up with the screen.
         let growing = !self.grow.done(at);
-        let content = ((p - 0.35) / 0.4).clamp(0.0, 1.0);
+        let unfolds = self.kind != MenuKind::Context;
+        let rest = self.shape;
         let card = div()
             .id(("menu", index))
             .absolute()
-            .left(px(s.x))
-            .top(px(s.y))
-            .w(px(s.w))
-            .h(px(s.h))
-            // A clip that changes would have the content drawn anew.
-            .when(!growing, |d| d.overflow_hidden())
-            .opacity(s.opacity)
-            .child(paint::continuous(s.r, self.tint(th), Some(th.stroke)))
+            .left(px(rest.x))
+            .top(px(rest.y))
+            .w(px(rest.w))
+            .h(px(rest.h))
+            // A clip would have the content drawn anew at each frame.
+            .when(!growing || !unfolds, |d| d.overflow_hidden())
+            // The right-click menu fades; a panel's text is never ahead of its
+            // background.
+            .opacity(if unfolds { 1.0 } else { s.opacity })
+            .child(
+                div()
+                    .absolute()
+                    .left(px(s.x - rest.x))
+                    .top(px(s.y - rest.y))
+                    .w(px(s.w))
+                    .h(px(s.h))
+                    .child(paint::continuous(s.r, self.tint(th), Some(th.stroke))),
+            )
             .font_family(glint_ui::FONT)
             .text_color(th.fg)
             // Clicks inside a menu stay there (nothing under it reacts).
             .occlude()
             .on_mouse_down(gpui::MouseButton::Right, |_, _, cx| cx.stop_propagation());
-        // The content keeps its rest size inside the growing card (clipped by it).
         let inner = div()
             .absolute()
-            .left(px(self.shape.x - s.x))
-            .top(px(self.shape.y - s.y))
-            .w(px(self.shape.w))
-            .h(px(self.shape.h));
+            .left_0()
+            .top_0()
+            .w(px(rest.w))
+            .h(px(rest.h));
         match self.kind {
             MenuKind::Context => card
                 .role(Role::Menu)
@@ -430,9 +444,7 @@ impl Menu {
                 )
                 .into_any_element(),
             _ => {
-                let fades = self.kind != MenuKind::Preview;
-                let shown = !fades || !growing || content > 0.0;
-                let view = self.view.clone().filter(|_| shown).map(|view| {
+                let view = self.view.clone().map(|view| {
                     if growing {
                         view.cached(StyleRefinement::default().size_full())
                             .into_any_element()
@@ -440,23 +452,9 @@ impl Menu {
                         view.into_any_element()
                     }
                 });
-                let veil = (fades && growing && content < 1.0).then(|| {
-                    let tint = self.tint(th);
-                    let color = Hsla {
-                        a: tint.a.max(0.85) * (1.0 - content),
-                        ..tint
-                    };
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .child(paint::continuous(s.r, color, None))
-                });
                 card.role(Role::Dialog)
                     .aria_label(self.kind.title())
                     .child(inner.children(view))
-                    .children(veil)
                     .into_any_element()
             }
         }

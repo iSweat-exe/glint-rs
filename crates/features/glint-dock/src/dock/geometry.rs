@@ -226,10 +226,16 @@ impl Dock {
                     p.r + m,
                 ),
             };
-            let (top, bottom) = if self.top {
-                (0.0, p.y + p.h + lift + m)
+            // Nothing of a panel may show through the bar's margin meanwhile.
+            let m_menu = if self.menus.iter().any(|x| x.unfolds() && !x.grow.done(now)) {
+                0.0
             } else {
-                (p.y - lift - m, h)
+                m
+            };
+            let (top, bottom) = if self.top {
+                (0.0, p.y + p.h + lift + m_menu)
+            } else {
+                (p.y - lift - m_menu, h)
             };
             parts.push((
                 RECT {
@@ -258,13 +264,25 @@ impl Dock {
             ));
         }
         for menu in &self.menus {
-            let s = menu.shape;
-            let m = menus::SHADOW.reach().max(REGION_MARGIN);
-            let below = menu.grow.nudge.max(0.0);
+            // While it unfolds, cut to its background as it is (no shadow yet):
+            // the content, already whole, never shows beyond it.
+            let unfolding = menu.unfolds() && !menu.grow.done(clock::next_vblank());
+            let (s, m, below) = if unfolding {
+                (menu.grow.apply(menu.shape, now), 0.0, 0.0)
+            } else {
+                let m = menus::SHADOW.reach().max(REGION_MARGIN);
+                (menu.shape, m, menu.grow.nudge.max(0.0))
+            };
             parts.push((
                 RECT {
                     left: px(s.x - m),
-                    top: px(s.y - m - (-menu.grow.nudge).max(0.0)),
+                    top: px(s.y
+                        - m
+                        - if unfolding {
+                            0.0
+                        } else {
+                            (-menu.grow.nudge).max(0.0)
+                        }),
                     right: px(s.x + s.w + m),
                     bottom: px(s.y + s.h + m + below),
                 },
