@@ -25,6 +25,8 @@ One section per version, the newest first. Glint shows it after an update.
 - All of these are off when Windows' animation effects are.
 - Seven new mascots in Settings > Mascot: bear, sheep, wolf, snake, rat,
   pigeon and seagull (pixel art by Kacper Woźniak, CC BY 4.0).
+- The mascot cards show the animals themselves, at each size too. The chosen
+  one moves, and so does the one under the pointer.
 
 ## 0.4.0
 

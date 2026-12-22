@@ -120,6 +120,7 @@ pub struct SettingsPanel {
     /// A file read and waiting for a yes: what it holds, and the settings.
     pending_import: Option<(String, glint_settings::DockSettings)>,
     scroll: ScrollHandle,
+    portraits: mascot::Portraits,
     /// The version whose notes show (About).
     notes_open: Option<usize>,
 }
@@ -162,6 +163,7 @@ impl SettingsPanel {
             config_note: None,
             pending_import: None,
             scroll: ScrollHandle::new(),
+            portraits: Default::default(),
             notes_open: Some(0),
         }
     }

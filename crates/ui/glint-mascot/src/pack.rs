@@ -50,7 +50,7 @@ struct Animation {
 
 /// Pixels of one colour in a row.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Run {
+pub struct Run {
     pub x: u32,
     pub y: u32,
     pub len: u32,
