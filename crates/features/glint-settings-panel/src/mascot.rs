@@ -4,9 +4,13 @@
 
 //! Settings › Mascot.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gpui::Context;
 
 use glint_i18n::pick;
+use glint_mascot::Portrait;
 use glint_settings::{DockSettings, MascotSize};
 use glint_ui::Theme;
 
@@ -14,6 +18,9 @@ use super::{SettingsPanel, on};
 use crate::catalog::Key;
 use crate::kit::{Choice, Item};
 use crate::pictures;
+
+/// The previews read so far, by the mascot's folder.
+pub(crate) type Portraits = HashMap<String, Option<Rc<Portrait>>>;
 
 impl SettingsPanel {
     pub(super) fn mascot(
@@ -28,11 +35,18 @@ impl SettingsPanel {
             .chain(packs.iter().map(|(id, _)| id.clone()))
             .collect();
         let mut mascots = vec![Choice::drawn(pick("None", "Aucune"), pictures::mascot(0.0))];
-        mascots.extend(
-            packs
-                .into_iter()
-                .map(|(_, name)| Choice::drawn(name, pictures::mascot(14.0))),
-        );
+        let cards: Vec<_> = packs
+            .into_iter()
+            .map(|(id, name)| {
+                let picture = match art(&mut self.portraits, &id) {
+                    Some(art) => pictures::portrait(art, 2.0, s.mascot == id),
+                    None => pictures::mascot(14.0),
+                };
+                Choice::drawn(translated(name), picture)
+            })
+            .collect();
+        mascots.extend(cards);
+        let chosen = art(&mut self.portraits, &s.mascot);
         let none = s.mascot.is_empty().then(|| {
             pick(
                 "Choose a mascot to set its size.",
@@ -55,10 +69,46 @@ impl SettingsPanel {
                 MascotSize::ALL.iter().position(|v| *v == s.mascot_size),
                 sizes
                     .into_iter()
-                    .map(|(name, size)| Choice::drawn(name, pictures::mascot(size)))
+                    .zip(MascotSize::ALL)
+                    .map(|((name, size), v)| {
+                        // The chosen animal at that size, at half scale.
+                        let picture = match &chosen {
+                            Some(art) => {
+                                pictures::portrait(art.clone(), v.pixel() / 2.0, v == s.mascot_size)
+                            }
+                            None => pictures::mascot(size),
+                        };
+                        Choice::drawn(name, picture)
+                    })
                     .collect(),
                 on(st, |d, i: usize| d.mascot_size = MascotSize::ALL[i]),
             ),
         ]
     }
+}
+
+/// A mascot's preview, read once.
+fn art(seen: &mut Portraits, id: &str) -> Option<Rc<Portrait>> {
+    if id.is_empty() {
+        return None;
+    }
+    seen.entry(id.to_owned())
+        .or_insert_with(|| Portrait::of(id).map(Rc::new))
+        .clone()
+}
+
+/// The name of a mascot, in the user's language when it is one of Glint's
+/// plain words.
+fn translated(name: String) -> String {
+    let word = match name.as_str() {
+        "Bear" => pick("Bear", "Ours"),
+        "Pigeon" => pick("Pigeon", "Pigeon"),
+        "Rat" => pick("Rat", "Rat"),
+        "Seagull" => pick("Seagull", "Mouette"),
+        "Sheep" => pick("Sheep", "Mouton"),
+        "Snake" => pick("Snake", "Serpent"),
+        "Wolf" => pick("Wolf", "Loup"),
+        _ => return name,
+    };
+    word.to_owned()
 }

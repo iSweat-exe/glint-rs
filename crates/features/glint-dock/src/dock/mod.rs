@@ -27,12 +27,14 @@ mod extras;
 mod geometry;
 mod items;
 mod keyboard;
+mod launch;
 mod layout;
 mod magnification;
 mod menu_control;
 mod render;
 mod reorder;
 mod scroll;
+mod sink;
 mod visibility;
 mod wiggle;
 
@@ -253,6 +255,12 @@ pub struct Dock {
     /// An item to bring in view.
     reveal: Option<Item>,
     pan: Option<Pan>,
+    /// The widget being pressed, or coming back up.
+    sink: Option<sink::Sink>,
+    /// The apps being started, by their path.
+    launching: std::collections::HashMap<String, launch::Launch>,
+    /// The entry of the right-click menu chosen, blinking: its row and since when.
+    chosen: Option<(usize, Instant)>,
     /// When the widgets are to be drawn again.
     again: Option<Instant>,
     /// The widget whose settings are open (its slot's id).
@@ -413,6 +421,9 @@ impl Dock {
             view: None,
             reveal: None,
             pan: None,
+            sink: None,
+            launching: Default::default(),
+            chosen: None,
             again: None,
             widget: String::new(),
             dropped: now,
@@ -506,6 +517,12 @@ impl DockHost for Host {
     fn give_keyboard_back(&self, cx: &mut App) {
         self.0
             .update(cx, |dock, cx| dock.give_keyboard_back(cx))
+            .ok();
+    }
+
+    fn launcher_height(&self, height: f32, window: &mut Window, cx: &mut App) {
+        self.0
+            .update(cx, |dock, cx| dock.resize_launcher(height, window, cx))
             .ok();
     }
 }

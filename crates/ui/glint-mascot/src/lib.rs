@@ -11,7 +11,9 @@
 
 mod life;
 mod pack;
+mod portrait;
 mod window;
 
-pub use pack::{packs, user_folder};
+pub use pack::{Run, packs, user_folder};
+pub use portrait::Portrait;
 pub use window::{Mascot, Perch, engaged, open, set_perch};

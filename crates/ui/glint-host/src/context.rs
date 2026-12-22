@@ -26,6 +26,8 @@ pub trait DockHost {
     /// The keyboard comes to the bar (a widget's field), and goes back.
     fn take_keyboard(&self, window: &mut Window, cx: &mut App);
     fn give_keyboard_back(&self, cx: &mut App);
+    /// The launcher's list changed: its panel takes this height.
+    fn launcher_height(&self, height: f32, window: &mut Window, cx: &mut App);
 }
 
 /// What is dragged from the gallery to the dock.

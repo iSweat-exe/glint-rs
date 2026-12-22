@@ -151,7 +151,7 @@ pub(crate) const DE: Strings = Strings {
         reserve_off: "Das Dock gleitet über maximierten Fenstern weg",
         follow: "Dem aktiven Bildschirm folgen",
         follow_hint: "Schiebe den Zeiger gegen den Rand eines Bildschirms",
-        hotkey_hint: "Drücke überall Alt+Leertaste, um Apps zu finden und zu öffnen",
+        hotkey_hint: "Drücke überall Win+S oder Alt+Leertaste, um Apps zu finden und zu öffnen",
         claude: "Claude",
         claude_not_signed: "Nicht angemeldet",
         claude_sign_in_once: "Melde dich einmal in Claude Code an.",

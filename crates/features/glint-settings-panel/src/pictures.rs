@@ -5,11 +5,17 @@
 //! The drawings on the choice cards: a small screen with what the choice
 //! gives.
 
+use std::rc::Rc;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
 use gpui::{
-    Div, Hsla, ParentElement, Styled, div, hsla, linear_color_stop, linear_gradient,
-    prelude::FluentBuilder as _, px, rgb,
+    App, Bounds, Div, Hsla, ParentElement, Pixels, Styled, Window, canvas, div, fill, hsla,
+    linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, rgb, size,
 };
 
+use glint_mascot::Portrait;
 use glint_settings::BarTheme;
 
 const W: f32 = 92.0;
@@ -216,6 +222,72 @@ pub(crate) fn drop_theme(theme: BarTheme) -> Div {
             .child(div().size(px(7.0)).rounded_full().bg(rgb(0xd97757)))
             .child(mark(ink, 18.0)),
     )
+}
+
+/// How high the dock of a mascot's card stands.
+const PERCH: f32 = 18.0;
+
+/// A mascot's card with the animal itself on the dock, each of its art pixels
+/// `pixel` px wide at most. It moves when `chosen` or under the pointer.
+pub(crate) fn portrait(art: Rc<Portrait>, pixel: f32, chosen: bool) -> Div {
+    let draw = move |b: Bounds<Pixels>, _: (), window: &mut Window, cx: &mut App| {
+        // The card around the picture: its padding and its name.
+        let card = Bounds::new(
+            b.origin - point(px(6.0), px(6.0)),
+            size(b.size.width + px(12.0), b.size.height + px(34.0)),
+        );
+        let live =
+            glint_ui::access::motion() && (chosen || card.contains(&window.mouse_position()));
+        let seconds = if live {
+            tick(window, cx);
+            SINCE.elapsed().as_secs_f32()
+        } else {
+            0.0
+        };
+        let (w, h) = art.size();
+        let pixel = pixel.min((H - PERCH) / h as f32);
+        let left = b.origin.x + (b.size.width - px(w as f32 * pixel)) / 2.0;
+        let top = b.origin.y + b.size.height - px(PERCH + h as f32 * pixel);
+        // On the screen's pixels, so that no seam shows between two of its.
+        let scale = window.scale_factor();
+        let snap = |v: Pixels| px((f32::from(v) * scale).round() / scale);
+        let at = |x: u32, y: u32| {
+            point(
+                snap(left + px(x as f32 * pixel)),
+                snap(top + px(y as f32 * pixel)),
+            )
+        };
+        for run in art.frame(seconds) {
+            let area = Bounds::from_corners(at(run.x, run.y), at(run.x + run.len, run.y + 1));
+            window.paint_quad(fill(area, run.color));
+        }
+    };
+    mascot(0.0).child(
+        canvas(|_, _, _| (), draw)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+    )
+}
+
+/// The pictures of a preview change this often at most.
+const TICK: Duration = Duration::from_millis(100);
+static SINCE: LazyLock<Instant> = LazyLock::new(Instant::now);
+static TICKING: AtomicBool = AtomicBool::new(false);
+
+/// Draws the window again in a moment; one wait at a time.
+fn tick(window: &mut Window, cx: &mut App) {
+    if TICKING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    window
+        .spawn(cx, async move |cx| {
+            cx.background_executor().timer(TICK).await;
+            TICKING.store(false, Ordering::Relaxed);
+            cx.update(|window, _| window.refresh()).ok();
+        })
+        .detach();
 }
 
 /// A mascot's card: the little one, `size` px, on the dock; none at 0.

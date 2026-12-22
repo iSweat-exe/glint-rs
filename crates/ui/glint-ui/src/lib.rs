@@ -14,6 +14,7 @@ pub mod bubble;
 mod controls;
 pub mod frames;
 mod layout;
+pub mod motion;
 pub mod paint;
 mod photo;
 mod text;

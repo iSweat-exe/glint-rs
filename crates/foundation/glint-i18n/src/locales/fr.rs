@@ -148,7 +148,7 @@ pub(crate) const FR: Strings = Strings {
         reserve_off: "Le dock s'efface au-dessus des fenêtres agrandies",
         follow: "Suivre l'écran actif",
         follow_hint: "Poussez le curseur contre le bord d'un écran",
-        hotkey_hint: "Appuyez sur Alt+Espace n'importe où pour trouver et ouvrir des apps",
+        hotkey_hint: "Appuyez sur Win+S ou Alt+Espace n'importe où pour trouver et ouvrir des apps",
         claude: "Claude",
         claude_not_signed: "Non connecté",
         claude_sign_in_once: "Connectez-vous une fois dans Claude Code.",

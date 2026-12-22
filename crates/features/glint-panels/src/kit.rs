@@ -11,7 +11,7 @@ use gpui::{
     Window, anchored, deferred, div, hsla, point, prelude::FluentBuilder as _, px, relative,
 };
 
-use glint_ui::{self as ui, Theme, Type, line, tracked};
+use glint_ui::{self as ui, Theme, Type, line, motion, tracked};
 
 /// A panel without a title bar: tabular digits everywhere.
 pub fn panel(th: &Theme) -> Div {
@@ -67,14 +67,13 @@ pub fn fact(label: &str, value: String, note: Option<String>, th: &Theme) -> Div
 }
 
 /// A bar filled to `frac`, `h` px high.
-pub fn bar(frac: f32, h: f32, color: Hsla, th: &Theme) -> Div {
+pub fn bar(id: impl Into<ElementId>, frac: f32, h: f32, color: Hsla, th: &Theme) -> Div {
     let r = px(h / 2.0);
     div().h(px(h)).rounded(r).bg(th.hover).child(
-        div()
-            .h_full()
-            .w(relative(frac.clamp(0.0, 1.0)))
-            .rounded(r)
-            .bg(color),
+        motion::glide(id, frac.clamp(0.0, 1.0), motion::SOFT, move |v| {
+            div().h_full().w(relative(v)).rounded(r).bg(color)
+        })
+        .gauge(),
     )
 }
 

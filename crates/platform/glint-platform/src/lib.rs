@@ -19,6 +19,7 @@ pub mod picture;
 pub mod process;
 mod region;
 pub mod registry;
+pub mod search_key;
 pub mod secrets;
 pub mod shortcut;
 pub mod sqlite;

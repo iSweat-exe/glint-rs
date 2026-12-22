@@ -330,6 +330,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Batteria di cuffie, mouse, tastiera e controller connessi.",
         ],
     ),
+    ("Bear", ["Bär", "Oso", "Orso"]),
     ("Bedroom", ["Schlafzimmer", "Dormitorio", "Camera da letto"]),
     (
         "Bing's picture of the day on your desktop; click to pick from the last eight days. Compatible with Wallpaper Engine: shows its wallpaper while it runs.",
@@ -1046,6 +1047,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "In place of Windows search. Not while an app run as administrator is in front.",
+        [
+            "Anstelle der Windows-Suche. Nicht, solange eine als Administrator ausgeführte App im Vordergrund ist.",
+            "En lugar de la búsqueda de Windows. No mientras una app ejecutada como administrador esté delante.",
+            "Al posto della ricerca di Windows. Non mentre un’app eseguita come amministratore è in primo piano.",
+        ],
+    ),
+    (
         "Insight (optional)",
         [
             "Insight (optional)",
@@ -1633,6 +1642,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("Picture", ["Bild", "Imagen", "Immagine"]),
+    ("Pigeon", ["Taube", "Paloma", "Piccione"]),
     ("Plan", ["Tarif", "Plan", "Piano"]),
     (
         "Play count",
@@ -1714,6 +1724,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Punteggio classificato",
         ],
     ),
+    ("Rat", ["Ratte", "Rata", "Ratto"]),
     ("Reading…", ["Lese…", "Leyendo…", "Lettura…"]),
     ("Recent", ["Zuletzt", "Reciente", "Recenti"]),
     (
@@ -1791,6 +1802,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Screenshot Capture",
         ["Bildschirmfoto", "Captura de pantalla", "Screenshot"],
     ),
+    ("Seagull", ["Möwe", "Gaviota", "Gabbiano"]),
     ("Search", ["Suche", "Búsqueda", "Ricerca"]),
     (
         "Search or open",
@@ -1831,6 +1843,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Settings",
         ["Einstellungen", "Configuración", "Impostazioni"],
     ),
+    ("Sheep", ["Schaf", "Oveja", "Pecora"]),
     (
         "Ship the 0.1.11 update",
         [
@@ -1886,6 +1899,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Smart Home",
         ["Smart Home", "Casa inteligente", "Casa intelligente"],
     ),
+    ("Snake", ["Schlange", "Serpiente", "Serpente"]),
     ("Snooze", ["Schlummermodus", "En pausa", "Sospeso"]),
     ("Snow", ["Schnee", "Nieve", "Neve"]),
     (
@@ -2435,6 +2449,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Widget nella pila",
         ],
     ),
+    (
+        "Win+S opens the launcher",
+        [
+            "Win+S öffnet den Starter",
+            "Win+S abre el lanzador",
+            "Win+S apre il launcher",
+        ],
+    ),
     ("Wind", ["Wind", "Viento", "Vento"]),
     (
         "Windows and top bar",
@@ -2448,6 +2470,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Windows theme",
         ["Windows-Design", "Tema de Windows", "Tema di Windows"],
     ),
+    ("Wolf", ["Wolf", "Lobo", "Lupo"]),
     ("X Profile", ["X-Profil", "Perfil de X", "Profilo X"]),
     (
         "Year Progress",

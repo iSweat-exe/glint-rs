@@ -6,7 +6,8 @@
 
 use gpui::{
     BoxShadow, Context, Div, InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Task, Window, div, point, prelude::FluentBuilder as _, px,
+    SharedString, StatefulInteractiveElement, Styled, Task, Window, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::kit;
@@ -119,13 +120,14 @@ fn capitalized(s: &str) -> String {
 
 fn progress(label: String, frac: f32, th: &Theme) -> Div {
     let text = |s: String| line(s, 12.0, 600.0, th.dim);
+    let id = SharedString::from(label.clone());
     div()
         .mt(px(6.0))
         .flex()
         .items_center()
         .gap(px(10.0))
         .child(text(label).w(px(44.0)).flex_none())
-        .child(kit::bar(frac, 6.0, th.accent, th).flex_1())
+        .child(kit::bar(id, frac, 6.0, th.accent, th).flex_1())
         .child(
             div()
                 .w(px(36.0))

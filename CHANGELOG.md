@@ -2,6 +2,32 @@
 
 One section per version, the newest first. Glint shows it after an update.
 
+## 0.4.1
+
+- Win+S now opens Glint's launcher instead of Windows search (Alt+Space still
+  works). Win+Shift+S still captures the screen. To give Win+S back to Windows,
+  turn it off in Settings > General. While an app run as administrator is in
+  front, Win+S opens Windows search.
+- The launcher has a new shape: its corners follow those of its rows, with the
+  same margin on all sides, and it is only as tall as its results. The last
+  result no longer touches the bottom edge.
+- A widget that opens a panel now sinks a little while you press it.
+- Small animations in the dock: an app jumps while it starts, icons dim under
+  the press, widgets light up under the pointer, and a folder's apps come one
+  after another.
+- In the launcher, the highlight slides from one result to the next and the
+  panel's height follows smoothly. The entry chosen in the right-click menu
+  blinks before it acts.
+- In the top bar, Glint's menu comes down as it fades in, the notification
+  icons slide out of the arrow, and scrolling on the speaker shows the volume.
+- Switches and choices slide, gauges move to their new value, and play turns
+  into pause with a fade.
+- All of these are off when Windows' animation effects are.
+- Seven new mascots in Settings > Mascot: bear, sheep, wolf, snake, rat,
+  pigeon and seagull (pixel art by Kacper Woźniak, CC BY 4.0).
+- The mascot cards show the animals themselves, at each size too. The chosen
+  one moves, and so does the one under the pointer.
+
 ## 0.4.0
 
 - Much smoother motion: the dock no longer draws at 30 frames a second. It now

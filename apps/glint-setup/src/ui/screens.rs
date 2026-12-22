@@ -456,7 +456,7 @@ impl Setup {
             .child(
                 div()
                     .mt(px(40.0))
-                    .child(ui::progress(fraction, th.accent, th)),
+                    .child(ui::progress("install", fraction, th.accent, th)),
             )
             .child(
                 div()

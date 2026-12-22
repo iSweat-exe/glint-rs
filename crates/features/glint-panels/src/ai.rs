@@ -7,8 +7,9 @@
 
 use gpui::{
     Bounds, Context, Div, Hsla, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement,
-    PathBuilder, Pixels, Point, Render, StatefulInteractiveElement, Styled, Window, canvas, div,
-    fill, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px, rgb, size,
+    PathBuilder, Pixels, Point, Render, SharedString, StatefulInteractiveElement, Styled, Window,
+    canvas, div, fill, linear_color_stop, linear_gradient, point, prelude::FluentBuilder as _, px,
+    rgb, size,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -80,13 +81,26 @@ fn tone(v: Option<f32>, th: &Theme) -> Hsla {
     }
 }
 
-fn limit(label: &str, v: Option<f32>, resets: Option<String>, th: &Theme, window: &Window) -> Div {
+fn limit(
+    id: String,
+    label: &str,
+    v: Option<f32>,
+    resets: Option<String>,
+    th: &Theme,
+    window: &Window,
+) -> Div {
     let color = tone(v, th);
     let text = v.map_or("—".into(), |v| percent((v * 100.0).round()));
     let resets = resets.map_or("—".into(), |r| fmt(t().ai.resets_in, &[&r]));
     kit::card(label, kit::value(&text, color, window), th)
         .max_w(px(CARD_W))
-        .child(kit::bar(v.unwrap_or(0.0), 4.0, color, th))
+        .child(kit::bar(
+            SharedString::from(id),
+            v.unwrap_or(0.0),
+            4.0,
+            color,
+            th,
+        ))
         .child(line(resets, 11.0, 600.0, th.dim))
 }
 
@@ -307,6 +321,7 @@ impl Panel {
             .child(
                 cards()
                     .child(limit(
+                        "claude-five".into(),
                         a.five_hour,
                         five.map(|w| w.used),
                         resets(five),
@@ -314,6 +329,7 @@ impl Panel {
                         window,
                     ))
                     .child(limit(
+                        "claude-week".into(),
                         a.weekly,
                         week.map(|w| w.used),
                         resets(week),
@@ -377,7 +393,16 @@ impl Panel {
                                     .flex_none()
                                     .truncate(),
                             )
-                            .child(kit::bar(usd_ / top, 5.0, th.orange, th).flex_1())
+                            .child(
+                                kit::bar(
+                                    SharedString::from(format!("model-{name}")),
+                                    usd_ / top,
+                                    5.0,
+                                    th.orange,
+                                    th,
+                                )
+                                .flex_1(),
+                            )
                             .child(
                                 div()
                                     .w(px(64.0))
@@ -398,12 +423,13 @@ impl Panel {
                 u.plan.clone().unwrap_or_default(),
                 th,
             ))
-            .child(cards().children(u.limits.iter().map(|l| {
+            .child(cards().children(u.limits.iter().enumerate().map(|(i, l)| {
                 let w = ai_usage::Window {
                     used: l.used,
                     resets_at: l.resets_at,
                 };
                 limit(
+                    format!("codex-{i}"),
                     &window_name(l.window_minutes),
                     Some(l.used),
                     w.resets_min().map(duration),

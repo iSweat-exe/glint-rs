@@ -5,11 +5,14 @@
 //! A folder's popover (DockPopover.tsx): its name, which can be changed, and
 //! its apps. In the edit mode, a badge takes an app out.
 
+use std::time::{Duration, Instant};
+
 use glint_apps::App;
+use glint_geometry::motion::RISE;
 use glint_host::Ctx;
 use glint_i18n::t;
 use glint_settings::Folder;
-use glint_ui::{self as ui, Changed, Field};
+use glint_ui::{self as ui, Changed, Field, frames};
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     ScrollHandle, StatefulInteractiveElement, Styled, Subscription, Window, div,
@@ -20,6 +23,17 @@ const COLUMNS: usize = 4;
 const CELL: (f32, f32) = (84.0, 84.0);
 const PAD: f32 = 14.0;
 const HEAD: f32 = 38.0;
+/// Each app starts this long after the one before, and takes this long.
+const STAGGER: Duration = Duration::from_millis(28);
+const RISE_IN: Duration = Duration::from_millis(180);
+/// Those after it come with it.
+const STAGGERED: usize = 15;
+
+/// How far the `i`th app of a folder is, 0..1, `since` it opened.
+fn cascade(i: usize, since: Duration) -> f32 {
+    let own = since.saturating_sub(STAGGER * i.min(STAGGERED) as u32);
+    RISE.ease(own.as_secs_f32() / RISE_IN.as_secs_f32())
+}
 
 /// The popover's size for a folder.
 pub fn size(folder: &Folder) -> (f32, f32) {
@@ -38,6 +52,8 @@ pub struct FolderView {
     /// The window in front when it opened.
     front: isize,
     scroll: ScrollHandle,
+    /// When it opened: its apps come one after another.
+    opened: Instant,
     _renamed: Subscription,
 }
 
@@ -69,13 +85,14 @@ impl FolderView {
             editing,
             front,
             scroll: ScrollHandle::new(),
+            opened: Instant::now(),
             _renamed: renamed,
         }
     }
 }
 
 impl Render for FolderView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = self.ctx.theme(cx);
         let folder = self
             .ctx
@@ -87,6 +104,15 @@ impl Render for FolderView {
             .unwrap_or_default();
         let hover = th.hover;
         let front = self.front;
+        let since = if glint_ui::access::motion() {
+            self.opened.elapsed()
+        } else {
+            Duration::MAX
+        };
+        let last = folder.apps.len().saturating_sub(1);
+        if cascade(last, since) < 1.0 {
+            frames::next_frame(window);
+        }
         let cells: Vec<_> = folder
             .apps
             .iter()
@@ -100,6 +126,8 @@ impl Render for FolderView {
                 div()
                     .id(("folder-app", i))
                     .relative()
+                    .opacity(cascade(i, since))
+                    .top(px(8.0 * (1.0 - cascade(i, since))))
                     .w(px(CELL.0))
                     .h(px(CELL.1))
                     .flex_none()
@@ -192,5 +220,20 @@ impl Render for FolderView {
                     .children(cells)
                     .into_any_element()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_apps_come_one_after_another_and_all_get_there() {
+        assert_eq!(cascade(0, Duration::ZERO), 0.0);
+        let soon = Duration::from_millis(60);
+        assert!(cascade(0, soon) > cascade(1, soon));
+        assert_eq!(cascade(40, soon), cascade(STAGGERED, soon));
+        assert_eq!(cascade(40, Duration::MAX), 1.0);
+        assert_eq!(cascade(40, Duration::from_secs(1)), 1.0);
     }
 }

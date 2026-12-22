@@ -25,8 +25,8 @@
 //! `MA_NOACTIVATE`, `WS_EX_NOACTIVATE`), and both windows share one window
 //! region (the dock's shapes): elsewhere, clicks reach the apps behind.
 //!
-//! It also receives the launcher's hotkey (Alt+Space), being a plain Win32
-//! window on the dock's thread.
+//! It also receives the launcher's hotkeys (Alt+Space, and Win+S through
+//! `search_key`), being a plain Win32 window on the dock's thread.
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -44,6 +44,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+use glint_platform::search_key::{STAND_IN, SearchKey};
+
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub struct GlassWindow {
@@ -51,28 +54,32 @@ pub struct GlassWindow {
     /// The window `own` made ours: given back before this one is destroyed,
     /// since destroying an owner destroys the windows it owns.
     owned: std::cell::Cell<HWND>,
+    /// Held while Win+S opens the launcher.
+    search: RefCell<Option<SearchKey>>,
 }
 
-/// Alt+Space was pressed (the launcher's hotkey).
+/// The launcher's hotkey (Alt+Space or Win+S) was pressed.
 static LAUNCHER_HOTKEY: AtomicBool = AtomicBool::new(false);
 const HOTKEY_LAUNCHER: i32 = 1;
 /// The keyboard goes to the dock.
 static FOCUS_HOTKEY: AtomicBool = AtomicBool::new(false);
 const HOTKEY_FOCUS: i32 = 2;
+/// The stand-in `search_key` presses for Win+S.
+const HOTKEY_SEARCH: i32 = 3;
 
 /// The dock's hotkey was pressed since the last call.
 pub fn take_focus_hotkey() -> bool {
     FOCUS_HOTKEY.swap(false, Ordering::SeqCst)
 }
 
-/// Alt+Space was pressed since the last call.
+/// Alt+Space or Win+S was pressed since the last call.
 pub fn take_launcher_hotkey() -> bool {
     LAUNCHER_HOTKEY.swap(false, Ordering::SeqCst)
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_HOTKEY if wp.0 as i32 == HOTKEY_LAUNCHER => {
+        WM_HOTKEY if matches!(wp.0 as i32, HOTKEY_LAUNCHER | HOTKEY_SEARCH) => {
             LAUNCHER_HOTKEY.store(true, Ordering::SeqCst);
             LRESULT(0)
         }
@@ -123,6 +130,7 @@ impl GlassWindow {
             Ok(Self {
                 hwnd,
                 owned: std::cell::Cell::new(HWND::default()),
+                search: RefCell::new(None),
             })
         }
     }
@@ -167,6 +175,42 @@ impl GlassWindow {
             )
         }
         .is_ok()
+    }
+
+    /// Win+S opens the launcher instead of Windows' search, or goes back to
+    /// Windows. False if it could not be taken.
+    pub fn take_search_key(&self, on: bool) -> bool {
+        let mut search = self.search.borrow_mut();
+        if on == search.is_some() {
+            return true;
+        }
+        if !on {
+            *search = None;
+            unsafe {
+                let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_SEARCH);
+            }
+            return true;
+        }
+        // Heard of first: a Win+S swallowed must open something.
+        let heard = unsafe {
+            RegisterHotKey(
+                Some(self.hwnd),
+                HOTKEY_SEARCH,
+                MOD_WIN | MOD_NOREPEAT,
+                u32::from(STAND_IN),
+            )
+        }
+        .is_ok();
+        if !heard {
+            return false;
+        }
+        *search = SearchKey::take();
+        if search.is_none() {
+            unsafe {
+                let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_SEARCH);
+            }
+        }
+        search.is_some()
     }
 
     /// Win+Shift+D, else Ctrl+Alt+Shift+D: the keyboard goes to the dock.
@@ -217,6 +261,7 @@ impl GlassWindow {
 
 impl Drop for GlassWindow {
     fn drop(&mut self) {
+        self.take_search_key(false);
         unsafe {
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_LAUNCHER);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_FOCUS);

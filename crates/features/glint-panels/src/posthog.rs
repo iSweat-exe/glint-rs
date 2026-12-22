@@ -400,11 +400,12 @@ fn breakdown(title: &str, rows: &Option<Vec<(String, f64)>>, named: bool, th: &T
                         .flex_none()
                         .truncate(),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .child(ui::progress((*v / max) as f32, th.blue, th)),
-                )
+                .child(div().flex_1().child(ui::progress(
+                    SharedString::from(format!("{title}-{k}")),
+                    (*v / max) as f32,
+                    th.blue,
+                    th,
+                )))
                 .child(
                     div()
                         .w(px(46.0))

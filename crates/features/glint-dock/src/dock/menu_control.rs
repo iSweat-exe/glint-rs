@@ -10,6 +10,8 @@ use crate::folder::{self, FolderView};
 use crate::preview::{self, Previews};
 use crate::widget_settings::{self, WidgetSettings};
 
+use super::launch::Launch;
+use super::sink::Sink;
 use super::*;
 
 impl Dock {
@@ -208,6 +210,18 @@ impl Dock {
         cx.notify();
     }
 
+    /// The launcher's panel follows what it lists; its top stays in place.
+    pub(super) fn resize_launcher(&mut self, height: f32, window: &Window, cx: &mut Context<Self>) {
+        let height = menus::launcher_height(height, Self::area(window).1);
+        let now = Instant::now();
+        for m in &mut self.menus {
+            if m.kind == MenuKind::Launcher && !m.closing() {
+                m.resize(height, now);
+            }
+        }
+        cx.notify();
+    }
+
     /// The notes of the update just installed stay until "Continue": neither
     /// a click elsewhere nor another app in front takes them away.
     pub(super) fn holds_menu(&self) -> bool {
@@ -335,6 +349,12 @@ impl Dock {
                 if self.editing {
                     return;
                 }
+                // It jumps while it starts.
+                if !a.app.running && a.app.path != glint_apps::START && self.animations {
+                    let launch = Launch::new(Instant::now());
+                    self.launching.insert(a.app.path.clone(), launch);
+                    cx.notify();
+                }
                 // The window in front before the dock had the keyboard.
                 let front = if self.has_keyboard {
                     self.keyboard_from
@@ -357,20 +377,69 @@ impl Dock {
                 }
             }
             Item::Widget(w) => {
-                let shown = match w.widget.id {
-                    // A stack opens the panel of the page it shows.
-                    "smart-stack" => {
-                        glint_widgets::stack_page(&w, &self.settings.read(cx).v).unwrap_or(w.widget)
-                    }
-                    _ => w.widget,
-                };
-                let anchor = self.anchor(item);
-                if shown.id == "tray" {
-                    self.toggle_menu(MenuKind::Tray, anchor, window, cx);
-                } else if let Some(panel) = shown.panel {
-                    self.toggle_menu(MenuKind::Panel(panel), anchor, window, cx);
+                if let Some(kind) = self.opened_by(w, cx) {
+                    let anchor = self.anchor(item);
+                    self.toggle_menu(kind, anchor, window, cx);
                 }
             }
+        }
+    }
+
+    /// Once per frame: the apps that are started jump no more.
+    pub(super) fn step_launches(&mut self, at: Instant) {
+        let apps = &self.apps;
+        self.launching.retain(|path, launch| {
+            let Some(a) = apps.iter().find(|a| &a.app.path == path) else {
+                return false;
+            };
+            if a.app.running {
+                launch.there(at);
+            }
+            !launch.over(at)
+        });
+    }
+
+    /// The row of the right-click menu that blinks.
+    pub(crate) fn blinking(&self) -> Option<(usize, Instant)> {
+        self.chosen
+    }
+
+    pub(crate) fn set_blinking(&mut self, row: Option<usize>, cx: &mut Context<Self>) {
+        self.chosen = row.map(|r| (r, Instant::now()));
+        cx.notify();
+    }
+
+    /// What a click on a widget opens, if anything.
+    fn opened_by(&self, w: Instance, cx: &App) -> Option<MenuKind> {
+        let shown = match w.widget.id {
+            // A stack opens the panel of the page it shows.
+            "smart-stack" => {
+                glint_widgets::stack_page(&w, &self.settings.read(cx).v).unwrap_or(w.widget)
+            }
+            _ => w.widget,
+        };
+        if shown.id == "tray" {
+            Some(MenuKind::Tray)
+        } else {
+            shown.panel.map(MenuKind::Panel)
+        }
+    }
+
+    /// The button went down on a widget: it sinks if the click opens
+    /// something, and no button of the widget's own took the press.
+    pub(super) fn press_widget(&mut self, w: Instance, cx: &mut Context<Self>) {
+        let taken = glint_widgets::take_claimed_press();
+        if !taken && self.animations && self.opened_by(w, cx).is_some() {
+            self.sink = Some(Sink::press(w.key, Instant::now()));
+            cx.notify();
+        }
+    }
+
+    /// The press is over: the widget comes back up.
+    pub(super) fn release_widget(&mut self, cx: &mut Context<Self>) {
+        if let Some(sink) = self.sink.as_mut().filter(|s| s.held()) {
+            sink.release();
+            cx.notify();
         }
     }
 

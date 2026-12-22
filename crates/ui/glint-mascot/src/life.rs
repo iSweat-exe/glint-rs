@@ -205,6 +205,10 @@ impl Life {
         life
     }
 
+    pub fn goes_left(&self) -> bool {
+        self.heading < 0.0
+    }
+
     /// A number at random under `to` (xorshift).
     fn roll(&mut self, to: u32) -> u32 {
         self.seed ^= self.seed << 13;

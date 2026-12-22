@@ -7,7 +7,7 @@
 
 use std::f32::consts::TAU;
 
-use glint_ui::{self as ui, Theme, zpx};
+use glint_ui::{self as ui, Theme, motion, zpx};
 use gpui::{
     AnyElement, App, Background, Bounds, Canvas, Div, ElementId, Hsla, InteractiveElement,
     IntoElement, ParentElement, PathBuilder, PathStyle, Pixels, Point, Stateful,
@@ -16,7 +16,7 @@ use gpui::{
     size,
 };
 
-use crate::face::Face;
+use crate::face::{Face, claim_press};
 use crate::faces::surface;
 use crate::metrics::ITEM_R;
 
@@ -178,6 +178,16 @@ pub fn draw_over(f: impl FnOnce(&mut Pen, f32, f32) + 'static) -> Canvas<()> {
     .size_full()
 }
 
+/// A gauge at `frac`, which glides to it in a widget of the dock.
+fn gliding<E: IntoElement>(frac: f32, draw: impl FnOnce(f32) -> E + 'static) -> AnyElement {
+    match motion::next_id() {
+        Some(id) => motion::glide(id, frac, motion::SOFT, draw)
+            .gauge()
+            .into_any_element(),
+        None => draw(frac).into_any_element(),
+    }
+}
+
 /// A progress ring (Ring.tsx), `frac` 0..1, round caps, its content inside.
 pub fn ring(frac: f32, side: f32, stroke: f32, track: Hsla, color: Hsla) -> Div {
     let frac = frac.clamp(0.0, 1.0);
@@ -188,7 +198,7 @@ pub fn ring(frac: f32, side: f32, stroke: f32, track: Hsla, color: Hsla) -> Div 
         .flex()
         .items_center()
         .justify_center()
-        .child(
+        .child(gliding(frac, move |frac| {
             draw(side, side, move |p| {
                 let c = (side / 2.0, side / 2.0);
                 let r = (side - stroke) / 2.0;
@@ -199,8 +209,8 @@ pub fn ring(frac: f32, side: f32, stroke: f32, track: Hsla, color: Hsla) -> Div 
             })
             .absolute()
             .top_0()
-            .left_0(),
-        )
+            .left_0()
+        }))
 }
 
 /// The line through values (Sparkline.tsx), and the area under it.
@@ -269,13 +279,16 @@ pub fn bar(frac: f32, height: f32, track: Hsla, color: impl Into<Background>) ->
         .rounded(zpx(height / 2.0))
         .bg(track)
         .overflow_hidden()
-        .child(
-            div()
-                .h_full()
-                .w(relative(frac.clamp(0.0, 1.0)))
-                .rounded(zpx(height / 2.0))
-                .bg(color.into()),
-        )
+        .child(gliding(frac.clamp(0.0, 1.0), {
+            let color = color.into();
+            move |v| {
+                div()
+                    .h_full()
+                    .w(relative(v))
+                    .rounded(zpx(height / 2.0))
+                    .bg(color)
+            }
+        }))
 }
 
 /// A gradient down (180deg).
@@ -317,6 +330,7 @@ pub fn press(
         return el;
     }
     el.active(|s| s.opacity(0.7))
+        .on_mouse_down(gpui::MouseButton::Left, |_, _, _| claim_press())
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             run(window, cx);
@@ -572,14 +586,14 @@ pub fn slider_card(
                 .rounded(zpx(9.0))
                 .bg(th.strong)
                 .overflow_hidden()
-                .child(
+                .child(gliding(v, move |v| {
                     div()
                         .h_full()
                         .w(relative(v))
                         .rounded_l(zpx(9.0))
                         .when(v > 0.95, |d| d.rounded(zpx(9.0)))
-                        .bg(color),
-                ),
+                        .bg(color)
+                })),
             set,
         ))
         .into_any_element()

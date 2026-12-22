@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use gpui::{
     Context, Div, Hsla, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, Pixels,
-    Point, Render, ScrollHandle, StatefulInteractiveElement, Styled, Window, div,
+    Point, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div,
     prelude::FluentBuilder as _, px, relative,
 };
 
@@ -652,7 +652,13 @@ impl Panel {
                     .flex_col()
                     .gap(px(5.0))
                     .child(line(info.name.clone(), 13.0, 600.0, th.fg).truncate())
-                    .child(kit::bar(seconds as f32 / biggest, 4.0, color, th)),
+                    .child(kit::bar(
+                        SharedString::from(format!("time-{}", info.exe)),
+                        seconds as f32 / biggest,
+                        4.0,
+                        color,
+                        th,
+                    )),
             )
             .child(
                 div()

@@ -248,6 +248,8 @@ impl Dock {
             pan.velocity += ((before - x) / dt - pan.velocity) * 0.35;
         } else {
             pan.active = true;
+            // The press drags the bar: it is no click.
+            self.release_widget(cx);
             self.close_menus(cx);
         }
         pan.last = (x, now);

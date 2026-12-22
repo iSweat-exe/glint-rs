@@ -15,6 +15,6 @@ pub mod metrics;
 mod model;
 mod probe;
 
-pub use face::next_redraw;
+pub use face::{next_redraw, take_claimed_press};
 pub use faces::{stack_page, surface, widget};
 pub use model::{Category, Field, Instance, Kind, Size, T, Widget, set_value, value};

@@ -12,7 +12,7 @@ use crate::PanelKind;
 pub enum MenuKind {
     /// Right-click on the dock.
     Context,
-    /// Alt+Space or the launcher button: search, centred near the top.
+    /// Win+S, Alt+Space or the launcher button: search, centred near the top.
     Launcher,
     /// The system tray grid, above its button.
     Tray,

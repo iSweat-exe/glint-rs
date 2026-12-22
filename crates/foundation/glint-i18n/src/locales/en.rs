@@ -151,7 +151,7 @@ pub(crate) const EN: Strings = Strings {
         reserve_off: "The dock slides away over maximized windows",
         follow: "Follow the active screen",
         follow_hint: "Push the cursor against a screen's edge",
-        hotkey_hint: "Press Alt+Space anywhere to find and open apps",
+        hotkey_hint: "Press Win+S or Alt+Space anywhere to find and open apps",
         claude: "Claude",
         claude_not_signed: "Not signed in",
         claude_sign_in_once: "Sign in once in Claude Code.",

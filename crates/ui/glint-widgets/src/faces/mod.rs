@@ -32,7 +32,7 @@ pub(crate) use timers::*;
 pub(crate) use weather::*;
 
 use glint_host::Ctx;
-use glint_ui::{Theme, paint, zoomed, zpx};
+use glint_ui::{Theme, motion, paint, zoomed, zpx};
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div};
 
 use crate::face::Face;
@@ -69,7 +69,12 @@ pub fn widget(
         window,
         cx,
     };
-    let el = (at.widget.face)(&mut face);
+    // Its gauges glide, but not an example's.
+    let el = if sample {
+        (at.widget.face)(&mut face)
+    } else {
+        motion::scope(at.key, || (at.widget.face)(&mut face))
+    };
     div()
         .relative()
         .w(zpx(at.width()))
