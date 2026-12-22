@@ -92,6 +92,8 @@ impl MenuBar {
 #[derive(Clone, PartialEq, Default)]
 struct Seen {
     app: String,
+    /// Its program, for its icon; empty on the desktop.
+    path: String,
     minute: (u16, u16),
     data: u64,
 }
@@ -122,22 +124,23 @@ struct View {
     _tick: Task<()>,
 }
 
-/// The name of the app in front; `None` for Glint's own windows.
-fn front_app() -> Option<String> {
+/// The app in front, its name and program; `None` for Glint's own windows.
+fn front_app() -> Option<(String, String)> {
     let front = win::foreground();
     if front == 0 {
-        return Some(String::new());
+        return Some(Default::default());
     }
     let pid = win::process::of_window(win::hwnd(front));
     if pid == std::process::id() {
         return None;
     }
     let path = win::process::exe(pid)?;
-    Some(if path.to_lowercase().ends_with("\\explorer.exe") {
+    let name = if path.to_lowercase().ends_with("\\explorer.exe") {
         pick("File Explorer", "Explorateur de fichiers").to_string()
     } else {
         win::process::display_name(&path)
-    })
+    };
+    Some((name, path))
 }
 
 fn minute() -> (u16, u16) {
@@ -375,8 +378,12 @@ impl View {
             glint_online::ai_usage::usage(),
             playback::media(),
         );
+        let (app, path) =
+            front_app().unwrap_or_else(|| (self.seen.app.clone(), self.seen.path.clone()));
+        ui::keep_icon(&path);
         let seen = Seen {
-            app: front_app().unwrap_or_else(|| self.seen.app.clone()),
+            app,
+            path,
             minute: minute(),
             data: glint_core::feed::version(),
         };
@@ -709,6 +716,11 @@ impl Render for View {
                         cx.notify();
                     })),
             )
+            .children((!self.seen.path.is_empty()).then(|| {
+                div()
+                    .pl(px(4.0))
+                    .child(ui::app_tile(&self.seen.path, &self.seen.app, 18.0))
+            }))
             .child(div().px(px(6.0)).child(label(self.seen.app.clone(), 13.0)));
 
         let glassy = ui::Theme::new(&self.settings.read(cx).v, self.glass.is_on());

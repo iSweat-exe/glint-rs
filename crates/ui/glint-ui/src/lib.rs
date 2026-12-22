@@ -20,7 +20,7 @@ mod theme;
 mod tracked;
 mod zoom;
 
-pub use app_tile::{app_tile, drop_unseen_icons, icons_frame};
+pub use app_tile::{app_tile, drop_unseen_icons, icons_frame, keep_icon};
 pub use controls::*;
 pub use layout::*;
 pub use photo::{Fit, Photo, drop_unseen_photos, photo};

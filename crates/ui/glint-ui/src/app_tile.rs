@@ -150,6 +150,16 @@ pub fn icons_frame() {
     FRAME.set(FRAME.get() + 1);
 }
 
+/// Says an icon is still on screen: one shown by a window that is not drawn
+/// with the dock's frames (the top bar).
+pub fn keep_icon(path: &str) {
+    ICONS.with_borrow_mut(|icons| {
+        if let Some(icon) = icons.get_mut(path) {
+            icon.drawn = (Instant::now(), FRAME.get());
+        }
+    });
+}
+
 /// Drops the icons that left the screen. Called now and then.
 pub fn drop_unseen_icons(window: &mut Window) {
     let (now, frame) = (Instant::now(), FRAME.get());
