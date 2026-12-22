@@ -41,12 +41,29 @@ pub struct Genie {
 
 /// The edges finish bending at this fraction of the animation.
 const BEND_END: f32 = 0.5;
-/// The image starts sliding at this fraction.
-const SLIDE_START: f32 = 0.15;
+/// The image starts sliding at this fraction: late enough that what reaches
+/// the icon finds the funnel closed.
+const SLIDE_START: f32 = 0.4;
 
 fn smoothstep(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
+}
+
+/// The part of an icon a window disappears into: half its width, down to its
+/// middle. The icon's whole square is wider than what is drawn in it.
+/// `top`: the dock is at the top of the screen.
+#[must_use]
+pub fn mouth(icon: Edges, top: bool) -> Edges {
+    let width = icon.right - icon.left;
+    let middle = (icon.top + icon.bottom) / 2.0;
+    let depth = (icon.bottom - icon.top) / 4.0;
+    Edges {
+        left: icon.left + width / 4.0,
+        right: icon.right - width / 4.0,
+        top: if top { middle } else { middle - depth },
+        bottom: if top { middle + depth } else { middle },
+    }
 }
 
 impl Genie {
@@ -86,15 +103,19 @@ impl Genie {
         let height = self.window.bottom - self.window.top;
         let bend = Self::bend(t);
         let shift = Self::slide(t) * (self.slot.bottom - self.window.top).max(0.0);
+        // Nothing is drawn under the slot. A window that starts lower is cut
+        // there only as it bends, not all at once.
+        let floor =
+            self.slot.bottom + (self.window.bottom - self.slot.bottom).max(0.0) * (1.0 - bend);
 
         for (index, strip) in strips.iter_mut().enumerate() {
             let source_top = index as f32 / count;
             let source_bottom = (index + 1) as f32 / count;
             let top = self.window.top + source_top * height + shift;
-            let bottom = (self.window.top + source_bottom * height + shift).min(self.slot.bottom);
+            let bottom = (self.window.top + source_bottom * height + shift).min(floor);
             strip.source_top = source_top;
             strip.source_bottom = source_bottom;
-            strip.target = (top < self.slot.bottom).then(|| {
+            strip.target = (top < floor).then(|| {
                 let (left, right) = self.sides((top + bottom) / 2.0, bend);
                 Edges {
                     left,
@@ -197,6 +218,59 @@ mod tests {
     #[test]
     fn top_edge_should_not_move_before_the_slide_starts() {
         assert_eq!(targets(SLIDE_START)[0].top, 100.0);
+    }
+
+    #[test]
+    fn a_tall_window_next_to_the_dock_should_reach_the_slot_narrowed() {
+        let tall = Genie {
+            window: Edges {
+                left: 0.0,
+                top: 30.0,
+                right: 1900.0,
+                bottom: 1070.0,
+            },
+            slot: mouth(
+                Edges {
+                    left: 400.0,
+                    top: 1000.0,
+                    right: 446.0,
+                    bottom: 1046.0,
+                },
+                false,
+            ),
+        };
+        let mut strips = vec![frame(0.0)[0]; 50];
+        // Once the funnel is closed, nothing at the slot is wider than it.
+        for step in 10..=20 {
+            tall.frame(step as f32 / 20.0, &mut strips);
+            for e in strips.iter().filter_map(|s| s.target) {
+                assert!(e.bottom <= tall.slot.bottom + 1e-3, "{e:?}");
+                if e.top >= tall.slot.top {
+                    assert!(e.right - e.left <= 23.0 + 1e-3, "{e:?}");
+                }
+            }
+        }
+        // At first nothing is cut off.
+        tall.frame(0.0, &mut strips);
+        assert!(strips.iter().all(|s| s.target.is_some()));
+    }
+
+    #[test]
+    fn the_mouth_should_stay_inside_the_icon() {
+        let icon = Edges {
+            left: 100.0,
+            top: 200.0,
+            right: 140.0,
+            bottom: 240.0,
+        };
+        let at = |left, top, right, bottom| Edges {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        assert_eq!(mouth(icon, false), at(110.0, 210.0, 130.0, 220.0));
+        assert_eq!(mouth(icon, true), at(110.0, 220.0, 130.0, 230.0));
     }
 
     #[test]

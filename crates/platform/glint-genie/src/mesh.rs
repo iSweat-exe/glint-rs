@@ -4,7 +4,7 @@
 
 //! The genie's triangles for one frame.
 
-use glint_geometry::genie::{Edges, Genie, Strip};
+use glint_geometry::genie::{Edges, Genie, Strip, mouth};
 
 /// Horizontal strips the window is cut into.
 pub(crate) const STRIPS: usize = 160;
@@ -42,13 +42,11 @@ fn mirror(e: Edges, area: Edges) -> Edges {
 
 /// The triangles at `t` (0: the window as it is, 1: all in the slot).
 pub(crate) fn build(scene: &Scene, t: f32, out: &mut Vec<Vertex>) {
+    let slot = mouth(scene.slot, scene.top);
     let (window, slot) = if scene.top {
-        (
-            mirror(scene.window, scene.area),
-            mirror(scene.slot, scene.area),
-        )
+        (mirror(scene.window, scene.area), mirror(slot, scene.area))
     } else {
-        (scene.window, scene.slot)
+        (scene.window, slot)
     };
     let mut strips = [Strip {
         source_top: 0.0,
