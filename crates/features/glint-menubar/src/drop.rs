@@ -3,17 +3,29 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! The drop in the middle of the bar: a tab hanging from the screen's top
-//! edge with AI usage, or what is playing, which opens into a panel under the
-//! pointer.
+//! edge with the first widgets chosen for it, which opens into a panel with
+//! their cards under the pointer. A click on it offers to add others
+//! (`drop/gallery.rs`).
+
+mod cards;
+pub(crate) mod gallery;
+mod layout;
+mod timer;
 
 use std::sync::Arc;
+use std::time::Instant;
 
+use glint_controls::radios::{self, Radios};
+use glint_controls::{self as controls, Controls, bluetooth};
 use glint_geometry::corner;
 use glint_i18n::pick;
-use glint_media::playback::{self, Control, NowPlaying};
+use glint_media::audio;
+use glint_media::playback::{self, NowPlaying};
 use glint_online::ai_usage::{self, Usage, Window as Limit};
+use glint_online::weather::{self, Forecast};
 use glint_platform::time::{local_of, unix_ms};
-use glint_settings::BarTheme;
+use glint_settings::{BarTheme, DropWidget};
+use glint_system::hardware;
 use glint_ui::{self as ui, Theme, motion, zpx};
 use gpui::{
     AnyElement, Context, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder,
@@ -22,28 +34,136 @@ use gpui::{
 
 use crate::{HEIGHT, View};
 
+pub(crate) use timer::Timer;
+
 /// The curve of the shoulders, where the drop leaves the edge.
 pub(crate) const SHOULDER: f32 = 14.0;
-const OPEN_WIDTH: f32 = 348.0;
+/// Cards shown in the closed drop, and the room between two.
+const CLOSED: usize = 3;
+const BETWEEN: f32 = 14.0;
+/// The row of "Add widget".
+const FOOT: f32 = 34.0;
+/// Under the cards.
+const UNDER: f32 = 12.0;
 
-/// What the drop shows.
-pub(crate) enum Shows {
-    Usage(Arc<Usage>),
-    Playing(Box<NowPlaying>),
+/// What the chosen widgets have to say, read once for a frame.
+pub(crate) struct Data {
+    pub usage: Option<Arc<Usage>>,
+    pub media: Option<Box<NowPlaying>>,
+    pub forecast: Option<Arc<Forecast>>,
+    /// A city is chosen for the weather.
+    pub weather_placed: bool,
+    pub machine: Option<Arc<hardware::Snapshot>>,
+    pub controls: Option<Arc<Controls>>,
+    pub radios: Option<Arc<Radios>>,
+    pub audio: Option<audio::Output>,
+    pub bluetooth: Option<Arc<bluetooth::Devices>>,
+    pub timer: Timer,
+    pub now: Instant,
 }
 
-/// Music while it plays; the AI limits otherwise, or as soon as one is nearly
-/// used up; what is paused when there is nothing else.
-pub(crate) fn shows() -> Option<Shows> {
-    let usage = ai_usage::usage().filter(|u| u.claude.is_some() || u.codex.is_some());
-    let media = playback::media().and_then(|m| m.playing.clone());
-    let urgent = usage
-        .as_ref()
-        .is_some_and(|u| claude(u).is_some_and(|l| l.used >= 0.9));
-    match (media, usage) {
-        (Some(m), Some(u)) if !m.playing || urgent => Some(Shows::Usage(u)),
-        (Some(m), _) => Some(Shows::Playing(Box::new(m))),
-        (None, usage) => usage.map(Shows::Usage),
+impl Data {
+    /// Asking for something keeps its service reading: only what is chosen.
+    fn gather(chosen: &[DropWidget], timer: Timer) -> Self {
+        let has = |w| chosen.contains(&w);
+        let switches = has(DropWidget::Switches);
+        let system = has(DropWidget::System);
+        let weather = has(DropWidget::Weather);
+        Self {
+            usage: has(DropWidget::Ai)
+                .then(ai_usage::usage)
+                .flatten()
+                .filter(|u| u.claude.is_some() || u.codex.is_some()),
+            media: has(DropWidget::Music)
+                .then(playback::media)
+                .flatten()
+                .and_then(|m| m.playing.clone())
+                .map(Box::new),
+            forecast: weather.then(weather::forecast).flatten(),
+            weather_placed: weather && weather::configured(),
+            machine: system.then(hardware::snapshot).flatten(),
+            controls: switches.then(controls::controls).flatten(),
+            radios: switches.then(radios::state).flatten(),
+            audio: switches.then(audio::output).flatten(),
+            bluetooth: system.then(bluetooth::devices).flatten(),
+            timer,
+            now: Instant::now(),
+        }
+    }
+}
+
+/// What the drop shows now.
+pub(crate) struct Shows {
+    data: Data,
+    /// The widgets chosen, in order.
+    chosen: Vec<DropWidget>,
+    /// It was clicked: "Add widget" shows.
+    editing: bool,
+    /// The list of widgets to choose from is out.
+    gallery: bool,
+    /// The most its panel may take, px; past that, it scrolls.
+    room: f32,
+}
+
+impl Shows {
+    pub fn new(
+        chosen: &[DropWidget],
+        timer: Timer,
+        editing: bool,
+        gallery: bool,
+        room: f32,
+    ) -> Self {
+        Self {
+            data: Data::gather(chosen, timer),
+            chosen: chosen.to_vec(),
+            editing,
+            gallery,
+            room,
+        }
+    }
+
+    /// The closed drop's lines and their widths.
+    fn lines(&self) -> Vec<(DropWidget, f32)> {
+        let said: Vec<_> = self
+            .chosen
+            .iter()
+            .filter(|w| cards::compact_width(**w, &self.data, false).is_some())
+            .take(CLOSED)
+            .copied()
+            .collect();
+        let alone = said.len() == 1;
+        // What does not fit across the drop waits for it to open.
+        let mut taken = 0.0;
+        said.into_iter()
+            .filter_map(|w| Some((w, cards::compact_width(w, &self.data, alone)?)))
+            .take_while(|(_, width)| {
+                taken += width + BETWEEN;
+                taken <= layout::BODY - BETWEEN
+            })
+            .collect()
+    }
+
+    /// The open drop's cards and their heights.
+    fn cards(&self) -> Vec<(DropWidget, f32)> {
+        self.chosen
+            .iter()
+            .filter_map(|&w| Some((w, cards::card_height(w, &self.data)?)))
+            .collect()
+    }
+
+    /// "Add widget" is there: asked for, or there is nothing else.
+    fn foot(&self, cards: &[(DropWidget, f32)]) -> bool {
+        self.editing || cards.is_empty()
+    }
+
+    /// The panel's height, before the room limits it.
+    fn panel(&self) -> f32 {
+        if self.gallery {
+            return gallery::HEIGHT;
+        }
+        let cards = self.cards();
+        let (_, height) = layout::arrange(&cards);
+        height + if self.foot(&cards) { FOOT } else { 0.0 }
     }
 }
 
@@ -364,7 +484,7 @@ fn usage_row(
                     motion::glide((name, 0usize), used, motion::SOFT, move |used| {
                         div()
                             .h_full()
-                            .w(zpx((OPEN_WIDTH - 2.0 * SHOULDER - 8.0) * used))
+                            .w(zpx((layout::INNER - 16.0) * used))
                             .rounded_full()
                             .bg(color)
                     })
@@ -489,36 +609,6 @@ fn cover(np: &NowPlaying, size: f32, look: &Look) -> impl IntoElement {
         )
 }
 
-fn button(
-    id: &'static str,
-    glyph: &'static str,
-    control: Control,
-    look: &Look,
-) -> impl IntoElement {
-    let hover = look.hover;
-    div()
-        .id(id)
-        .size(zpx(26.0))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .hover(move |s| s.bg(hover))
-        .child(match glyph {
-            "media-play" | "media-pause" => motion::swap(
-                "swap",
-                glyph == "media-pause",
-                ("media-play", "media-pause"),
-                13.0,
-                look.fg,
-            )
-            .into_any_element(),
-            _ => ui::glyph(glyph, 13.0, look.fg).into_any_element(),
-        })
-        .on_click(move |_, _, _| playback::control(control))
-}
-
 fn play_glyph(np: &NowPlaying) -> &'static str {
     if np.playing {
         "media-pause"
@@ -536,106 +626,16 @@ fn clipped(text: String, width: f32, size: f32, color: Hsla) -> impl IntoElement
         .text_ellipsis()
 }
 
-fn playing_head(np: &NowPlaying, look: &Look) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .child(cover(np, 20.0, look))
-        .child(clipped(np.title.clone(), 210.0, 12.5, look.fg))
-        .child(button(
-            "drop-play",
-            play_glyph(np),
-            Control::PlayPause,
-            look,
-        ))
-}
-
-fn playing_panel(np: &NowPlaying, look: &Look) -> impl IntoElement {
-    let inner = OPEN_WIDTH - 2.0 * SHOULDER - 8.0;
-    let done = if np.duration_s > 0 {
-        np.position_s() as f32 / np.duration_s as f32
-    } else {
-        0.0
-    };
-    let clock = |s: u32| format!("{}:{:02}", s / 60, s % 60);
-    div()
-        .flex()
-        .flex_col()
-        .gap(zpx(10.0))
-        .child(
-            div()
-                .flex()
-                .gap(zpx(12.0))
-                .child(cover(np, 56.0, look))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .justify_center()
-                        .gap(zpx(2.0))
-                        .child(clipped(np.title.clone(), inner - 68.0, 13.0, look.fg))
-                        .child(clipped(np.artist.clone(), inner - 68.0, 11.5, look.dim))
-                        .child(ui::text(np.app.clone(), 10.5, look.dim)),
-                ),
-        )
-        .child(
-            div()
-                .h(zpx(4.0))
-                .w_full()
-                .rounded_full()
-                .bg(look.track)
-                .child(
-                    div()
-                        .h_full()
-                        .w(zpx(inner * done.clamp(0.0, 1.0)))
-                        .rounded_full()
-                        .bg(look.fg),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(ui::text(clock(np.position_s()), 10.5, look.dim))
-                .child(
-                    div()
-                        .flex()
-                        .gap(zpx(10.0))
-                        .child(button(
-                            "panel-prev",
-                            "media-previous",
-                            Control::Previous,
-                            look,
-                        ))
-                        .child(button(
-                            "panel-play",
-                            play_glyph(np),
-                            Control::PlayPause,
-                            look,
-                        ))
-                        .child(button("panel-next", "media-next", Control::Next, look)),
-                )
-                .child(ui::text(clock(np.duration_s), 10.5, look.dim)),
-        )
-}
-
 /// The closed and open sizes of the body (without the shoulders).
 fn sizes(shows: &Shows) -> ((f32, f32), (f32, f32)) {
-    match shows {
-        Shows::Usage(u) => {
-            let apps = usize::from(u.claude.is_some()) + usize::from(u.codex.is_some());
-            let closed = 90.0 * apps as f32 + 50.0;
-            let unknown = u.claude.as_ref().is_some_and(|c| c.limits.is_none());
-            let open = HEIGHT + 40.0 + 64.0 * apps as f32 + if unknown { 30.0 } else { 0.0 };
-            ((closed, HEIGHT), (OPEN_WIDTH - 2.0 * SHOULDER, open))
-        }
-        Shows::Playing(_) => (
-            (300.0, HEIGHT),
-            (OPEN_WIDTH - 2.0 * SHOULDER, HEIGHT + 140.0),
-        ),
-    }
+    let lines = shows.lines();
+    let closed = if lines.is_empty() {
+        44.0
+    } else {
+        lines.iter().map(|l| l.1).sum::<f32>() + BETWEEN * (lines.len() - 1) as f32 + 28.0
+    };
+    let open = HEIGHT + 4.0 + shows.panel().min(shows.room) + UNDER;
+    ((closed.min(layout::BODY), HEIGHT), (layout::BODY, open))
 }
 
 /// The drop's size at `open` (0..1), shoulders included.
@@ -643,6 +643,66 @@ pub(crate) fn size(shows: &Shows, open: f32) -> (f32, f32) {
     let ((cw, ch), (ow, oh)) = sizes(shows);
     let at = |a: f32, b: f32| a + (b - a) * open;
     (at(cw, ow) + 2.0 * SHOULDER, at(ch, oh))
+}
+
+/// The cards where the layout puts them, then "Add widget".
+fn panel(shows: &Shows, look: &Look, accent: Hsla, cx: &mut Context<View>) -> AnyElement {
+    if shows.gallery {
+        return gallery::view(&shows.chosen, look, cx).into_any_element();
+    }
+    let wanted = shows.cards();
+    let (placed, height) = layout::arrange(&wanted);
+    let hover = look.hover;
+    let add = shows.foot(&wanted).then(|| {
+        div()
+            .absolute()
+            .top(zpx(height + FOOT - 26.0))
+            .left_0()
+            .w(zpx(layout::INNER))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .id("drop-add-widget")
+                    .h(zpx(26.0))
+                    .px(zpx(12.0))
+                    .flex()
+                    .items_center()
+                    .gap(zpx(6.0))
+                    .rounded_full()
+                    .border(px(1.0))
+                    .border_color(look.track)
+                    .child(ui::glyph("plus", 11.0, look.fg))
+                    .child(ui::strong(
+                        pick("Add widget", "Ajouter un widget"),
+                        11.5,
+                        look.fg,
+                    ))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(|bar, _, window, cx| {
+                        cx.stop_propagation();
+                        bar.open_gallery(window, cx);
+                    })),
+            )
+    });
+    let cards: Vec<_> = placed
+        .into_iter()
+        .map(|at| {
+            div()
+                .absolute()
+                .left(zpx(at.x))
+                .top(zpx(at.y))
+                .child(cards::card(at.widget, at.h, &shows.data, look, accent, cx))
+        })
+        .collect();
+    div()
+        .relative()
+        .w(zpx(layout::INNER))
+        .h(zpx(shows.panel()))
+        .children(cards)
+        .children(add)
+        .into_any_element()
 }
 
 impl View {
@@ -664,22 +724,30 @@ impl View {
         let content = (open * 4.0).clamp(0.0, 1.0);
         let ((closed, _), (full, _)) = sizes(shows);
         let k = ((closed + (full - closed) * open) / full).clamp(0.4, 1.0);
-        let head = match shows {
-            Shows::Usage(u) => usage_head(u, &look).into_any_element(),
-            Shows::Playing(np) => playing_head(np, &look).into_any_element(),
+        let lines = shows.lines();
+        let alone = lines.len() == 1;
+        let head: Vec<AnyElement> = if lines.is_empty() {
+            vec![ui::glyph("plus", 12.0, look.dim).into_any_element()]
+        } else {
+            lines
+                .into_iter()
+                .map(|(widget, _)| {
+                    cards::compact(widget, &shows.data, alone, &look, glass.accent, cx)
+                })
+                .collect()
         };
-        let panel = (content > 0.0).then(|| {
+        let body = (content > 0.0).then(|| {
             ui::zoom(k, || {
                 div()
+                    .id("drop-body")
                     .absolute()
                     .top(px(HEIGHT + 4.0 * k))
-                    .left(px(SHOULDER) + zpx(14.0))
-                    .w(zpx(OPEN_WIDTH - 2.0 * SHOULDER - 28.0))
+                    .left(px(SHOULDER) + zpx(layout::PAD))
+                    .w(zpx(layout::INNER))
+                    .h(zpx(shows.panel().min(shows.room)))
+                    .overflow_y_scroll()
                     .opacity(content)
-                    .child(match shows {
-                        Shows::Usage(u) => usage_panel(u, &look).into_any_element(),
-                        Shows::Playing(np) => playing_panel(np, &look).into_any_element(),
-                    })
+                    .child(panel(shows, &look, glass.accent, cx))
             })
         });
         div()
@@ -698,10 +766,12 @@ impl View {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(head),
+                    .gap(px(BETWEEN))
+                    .children(head),
             )
-            .children(panel)
+            .children(body)
             .on_mouse_move(cx.listener(|bar, _, window, cx| bar.hover_drop(window, cx)))
+            .on_click(cx.listener(|bar, _, window, cx| bar.edit_drop(window, cx)))
             .into_any_element()
     }
 }

@@ -24,9 +24,8 @@ use glint_desktop::tray;
 use glint_geometry::motion::{LINEAR, RISE, Slide};
 use glint_host::{MenuKind, Settings};
 use glint_i18n::pick;
-use glint_media::playback;
 use glint_platform::{self as win, HWND, RECT};
-use glint_settings::BarTheme;
+use glint_settings::{BarTheme, DropWidget};
 use glint_ui as ui;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Entity, Hsla, InteractiveElement, IntoElement,
@@ -41,8 +40,13 @@ pub const HEIGHT: f32 = 34.0;
 /// The drop stays open this long after the pointer left it.
 const LINGER: Duration = Duration::from_millis(250);
 const OPEN_TIME: Duration = Duration::from_millis(240);
-/// The window's: the bar and the room of its menu.
-const WINDOW_HEIGHT: f32 = 300.0;
+/// The window's: the bar and the room of its menu and of the open drop, no
+/// more than the screen.
+const WINDOW_HEIGHT: f32 = 640.0;
+/// Where the menu ends at most.
+const MENU_BOTTOM: f32 = 300.0;
+/// The drop stays open this long when the countdown ends.
+const RANG: Duration = Duration::from_secs(6);
 const MENU_WIDTH: f32 = 240.0;
 const MENU_ROW: f32 = 30.0;
 /// Notification icons shown.
@@ -107,6 +111,8 @@ struct Seen {
     path: String,
     minute: (u16, u16),
     data: u64,
+    /// Seconds left of the countdown.
+    countdown: u64,
 }
 
 struct View {
@@ -126,6 +132,17 @@ struct View {
     open: Slide,
     /// The pointer left the open drop.
     left: Option<Instant>,
+    /// The drop's widgets, as the settings have them.
+    widgets: Vec<DropWidget>,
+    /// The drop was clicked: it offers to add widgets.
+    editing: bool,
+    /// The list of widgets is out, in the drop.
+    gallery: bool,
+    timer: drop::Timer,
+    /// The drop stays open till then, wherever the pointer is.
+    held: Option<Instant>,
+    /// The most the drop's panel may take, px.
+    room: f32,
     /// The notification icons are out from under the chevron.
     tray_open: bool,
     /// The volume the wheel just set, written beside the speaker.
@@ -173,7 +190,12 @@ impl View {
             _ => HWND::default(),
         };
         win::prepare_overlay(hwnd);
-        cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        cx.observe(&settings, |bar, settings, cx| {
+            bar.widgets = drop::gallery::cleaned(&settings.read(cx).v.drop_widgets);
+            cx.notify();
+        })
+        .detach();
+        let widgets = drop::gallery::cleaned(&settings.read(cx).v.drop_widgets);
         let tick = cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
@@ -196,6 +218,12 @@ impl View {
             behind: false,
             open: Slide::new(0.0, 0.0, Instant::now(), Duration::ZERO, LINEAR),
             left: None,
+            widgets,
+            editing: false,
+            gallery: false,
+            timer: drop::Timer::Idle,
+            held: None,
+            room: WINDOW_HEIGHT - HEIGHT - 28.0,
             tray_open: false,
             volume: None,
             glass: glass::Pane::default(),
@@ -216,8 +244,12 @@ impl View {
         };
         let k = window.scale_factor();
         let screen = monitor.rect;
+        let tall = (WINDOW_HEIGHT * k)
+            .round()
+            .min((screen.bottom - screen.top) as f32);
+        self.room = tall / k - HEIGHT - 28.0;
         let wanted = RECT {
-            bottom: screen.top + (WINDOW_HEIGHT * k).round() as i32,
+            bottom: screen.top + tall as i32,
             ..screen
         };
         // The client area goes to the screen's edges: the window has an
@@ -255,7 +287,8 @@ impl View {
             },
             0,
         )];
-        if let Some(shows) = drop::shows() {
+        let shows = self.shows();
+        {
             // Where it is going, so that the region is not made each frame.
             let (w, h) = drop::size(&shows, self.open.target().max(self.open.at(Instant::now())));
             let logical = width as f32 / k;
@@ -275,7 +308,7 @@ impl View {
                     left: (6.0 * k) as i32,
                     top: (HEIGHT * k).round() as i32,
                     right: ((6.0 + MENU_WIDTH) * k) as i32,
-                    bottom: (WINDOW_HEIGHT * k) as i32,
+                    bottom: (MENU_BOTTOM * k) as i32,
                 },
                 (10.0 * k) as i32,
             ));
@@ -295,10 +328,10 @@ impl View {
             let v = &self.settings.read(cx).v;
             (v.menu_bar_theme, v.menu_bar_background)
         };
-        let drop = drop::shows().map(|shows| {
+        let drop = {
             let to = self.open.target().max(self.open.at(Instant::now()));
-            drop::size(&shows, to)
-        });
+            Some(drop::size(&shows, to))
+        };
         let opened = self
             .glass
             .follow(theme, bar_theme, self.hwnd, wanted, monitor.rect, k, drop);
@@ -315,21 +348,82 @@ impl View {
         let k = window.scale_factor();
         let (x, y) = ((p.x - w.left) as f32 / k, (p.y - w.top) as f32 / k);
         (x >= 0.0 && (0.0..HEIGHT).contains(&y))
-            || (self.menu && (6.0..6.0 + MENU_WIDTH).contains(&x) && y < WINDOW_HEIGHT)
+            || (self.menu && (6.0..6.0 + MENU_WIDTH).contains(&x) && y < MENU_BOTTOM)
     }
 
     /// The pointer is on the drop as it is now.
     fn on_drop_shape(&self, window: &Window) -> bool {
-        let (Some(p), Some(w), Some(shows)) =
-            (win::cursor(), win::client_rect(self.hwnd), drop::shows())
-        else {
+        let (Some(p), Some(w)) = (win::cursor(), win::client_rect(self.hwnd)) else {
             return false;
         };
+        let shows = self.shows();
         let k = window.scale_factor();
         let (x, y) = ((p.x - w.left) as f32 / k, (p.y - w.top) as f32 / k);
         let width = (w.right - w.left) as f32 / k;
         let (dw, dh) = drop::size(&shows, self.open.at(Instant::now()));
         y >= 0.0 && y <= dh && (x - width / 2.0).abs() <= dw / 2.0
+    }
+
+    /// What the drop shows now.
+    fn shows(&self) -> drop::Shows {
+        drop::Shows::new(
+            &self.widgets,
+            self.timer,
+            self.editing,
+            self.gallery,
+            self.room,
+        )
+    }
+
+    pub(crate) fn widgets(&self) -> &[DropWidget] {
+        &self.widgets
+    }
+
+    pub(crate) fn set_widgets(&mut self, list: Vec<DropWidget>, cx: &mut Context<Self>) {
+        self.widgets.clone_from(&list);
+        self.settings
+            .update(cx, |s, cx| s.set(cx, |v| v.drop_widgets = list));
+        cx.notify();
+    }
+
+    /// A click on the open drop.
+    pub(crate) fn edit_drop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editing {
+            self.editing = true;
+            // The window's region grows with the drop.
+            self.place(window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn open_gallery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.gallery = true;
+        // The press that opened it must not close it.
+        self.pressed = true;
+        self.place(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close_gallery(&mut self, cx: &mut Context<Self>) {
+        self.gallery = false;
+        self.editing = false;
+        cx.notify();
+    }
+
+    pub(crate) fn start_timer(&mut self, minutes: u64) {
+        self.timer = drop::Timer::plain(Instant::now(), minutes);
+    }
+
+    pub(crate) fn start_pomodoro(&mut self) {
+        self.timer = drop::Timer::pomodoro(Instant::now());
+    }
+
+    pub(crate) fn toggle_timer(&mut self) {
+        self.timer = self.timer.toggled(Instant::now());
+    }
+
+    pub(crate) fn stop_timer(&mut self) {
+        self.timer = drop::Timer::Idle;
     }
 
     fn slide_drop(&mut self, to: f32, cx: &mut Context<Self>) {
@@ -374,7 +468,8 @@ impl View {
         }
         // A press elsewhere closes the menu.
         let pressed = win::mouse_button_down();
-        if self.menu && pressed && !self.pressed && !self.under_cursor(window) {
+        let clicked = pressed && !self.pressed;
+        if self.menu && clicked && !self.under_cursor(window) {
             self.menu = false;
             cx.notify();
         }
@@ -386,14 +481,31 @@ impl View {
             self.volume = None;
             cx.notify();
         }
-        // Open under the pointer, closed a moment after it left.
+        // The countdown is over: the drop comes down to say it.
+        let now = Instant::now();
+        if self.timer.step(now).is_some() {
+            self.held = Some(now + RANG);
+            self.slide_drop(1.0, cx);
+        }
+        self.held = self.held.filter(|till| now < *till);
+        // Open under the pointer, closed a moment after it left; with the list
+        // of widgets out, only a press elsewhere closes it.
         if self.open.target() > 0.0 {
-            if self.on_drop_shape(window) {
+            let on = self.on_drop_shape(window);
+            let gone = if self.gallery {
+                clicked && !on
+            } else if on || self.held.is_some() {
                 self.left = None;
-            } else if self.left.get_or_insert_with(Instant::now).elapsed() >= LINGER {
+                false
+            } else {
+                self.left.get_or_insert(now).elapsed() >= LINGER
+            };
+            if gone {
                 self.left = None;
                 self.slide_drop(0.0, cx);
             }
+        } else if (self.editing || self.gallery) && self.open.done(now) {
+            self.close_gallery(cx);
         }
         self.place(window, cx);
         // Asked for, the services keep reading; a change is then seen below.
@@ -403,8 +515,6 @@ impl View {
             glint_controls::controls(),
             glint_controls::bluetooth::devices(),
             tray::items(),
-            glint_online::ai_usage::usage(),
-            playback::media(),
         );
         let (app, path) =
             front_app().unwrap_or_else(|| (self.seen.app.clone(), self.seen.path.clone()));
@@ -414,6 +524,7 @@ impl View {
             path,
             minute: minute(),
             data: glint_core::feed::version(),
+            countdown: self.timer.left(now).as_millis().div_ceil(1000) as u64,
         };
         // The open panel's playing time goes on.
         let playing = self.open.target() > 0.0 && win::time::unix_ms() % 1000 < 100;
@@ -836,14 +947,11 @@ impl Render for View {
                     .child(label(self.seen.app.clone(), 13.0, ink)),
             );
 
-        let shows = drop::shows();
+        let shows = self.shows();
         let under_drop = drop::worn(theme, bar_theme) == BarTheme::Glass;
         self.glass.draw(
             bar_theme == BarTheme::Glass,
-            shows
-                .as_ref()
-                .filter(|_| under_drop)
-                .map(|s| (drop::size(s, open), open)),
+            under_drop.then(|| (drop::size(&shows, open), open)),
             width,
             !self.open.done(at),
             window.scale_factor(),
@@ -851,8 +959,8 @@ impl Render for View {
         // The bar's ground, not tinting a see-through drop a second time.
         let ground = (bar_theme != BarTheme::Transparent).then(|| {
             let look = drop::look(bar_theme, 0.0, &glassy);
-            let hole = shows.as_ref().filter(|_| under_drop).map(|s| {
-                let (w, h) = drop::size(s, open);
+            let hole = under_drop.then(|| {
+                let (w, h) = drop::size(&shows, open);
                 ground::Hole {
                     x: (width - w) / 2.0,
                     w,
@@ -868,8 +976,7 @@ impl Render for View {
             };
             ground::ground(look.fill, line, hole)
         });
-        let drop =
-            shows.map(|shows| self.drop_view(&shows, theme, bar_theme, &glassy, open, width, cx));
+        let drop = self.drop_view(&shows, theme, bar_theme, &glassy, open, width, cx);
         // The menu keeps a ground of its own in every theme (no glass under
         // it): the bar's, else the drop's.
         let opaque = ui::Theme::new(&self.settings.read(cx).v, false);
@@ -896,7 +1003,7 @@ impl Render for View {
                     .child(left)
                     .child(right),
             )
-            .children(drop)
+            .child(drop)
             .children(self.menu.then(|| {
                 // It comes down as it fades in.
                 let menu = self.menu_list(&look, cx);

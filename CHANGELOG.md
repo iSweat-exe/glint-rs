@@ -2,6 +2,16 @@
 
 One section per version, the newest first. Glint shows it after an update.
 
+## 0.5.0
+
+- The drop in the top bar now holds widgets of your choice: music, AI usage,
+  time, weather, a timer with Pomodoro, the system, quick switches and the
+  month. Click the drop, then "Add widget", to pick and order them. The first
+  three show while it is closed.
+- Installing or updating no longer fails with "Access is denied" on a file
+  other programs keep open (`glint_genie_hook.dll`).
+- The installer no longer cuts off its buttons when an error message is long.
+
 ## 0.4.1
 
 - Win+S now opens Glint's launcher instead of Windows search (Alt+Space still

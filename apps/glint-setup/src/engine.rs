@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use glint_i18n::pick;
 use glint_platform::shortcut::{self, Folder};
 use glint_platform::{process, registry};
 
@@ -159,20 +160,21 @@ fn write_file(
     }
     out.flush()?;
     drop(out);
-    // A DLL other programs still have loaded cannot be replaced, but it can
-    // be moved aside.
-    if to
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("dll"))
-        && to.exists()
-    {
-        let old = to.with_extension("old");
-        let _ = fs::remove_file(&old);
-        let _ = fs::rename(to, &old);
+    // The same file already there is left alone: an update that does not
+    // change a DLL does not touch it.
+    if same_content(&part, to) {
+        let _ = fs::remove_file(&part);
+        return Ok(());
     }
+    let dll = to
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("dll"));
     // An antivirus may hold the new file for a moment.
     let mut last = None;
     for _ in 0..30 {
+        if dll && to.exists() {
+            move_aside(to);
+        }
         match fs::rename(&part, to) {
             Ok(()) => return Ok(()),
             Err(e) => {
@@ -183,6 +185,41 @@ fn write_file(
     }
     let _ = fs::remove_file(&part);
     Err(last.unwrap_or_else(|| io::Error::other("rename")))
+}
+
+fn same_content(a: &Path, b: &Path) -> bool {
+    let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
+    size(a).is_some()
+        && size(a) == size(b)
+        && matches!((fs::read(a), fs::read(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+/// A DLL other programs still have loaded cannot be replaced nor removed, but
+/// it can be renamed: out of the way, under a name no earlier one still holds
+/// (programs may keep the one of the update before).
+fn move_aside(file: &Path) {
+    sweep_aside(file);
+    for n in 0..100 {
+        let old = file.with_extension(format!("{n}.old"));
+        if !old.exists() && fs::rename(file, &old).is_ok() {
+            return;
+        }
+    }
+}
+
+/// Removes the copies of `file` moved aside before that are let go by now.
+fn sweep_aside(file: &Path) {
+    let (Some(dir), Some(stem)) = (file.parent(), file.file_stem()) else {
+        return;
+    };
+    let stem = format!("{}.", stem.to_string_lossy());
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&stem) && name.ends_with(".old") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Writes the payload's files into `dir`; the list of what was written goes
@@ -212,11 +249,24 @@ pub fn extract(
                 total,
             });
         })
-        .map_err(|e| format!("{}: {e}", target.display()))?;
+        .map_err(|e| held(&target, &e))?;
         done = at;
         written.push(entry.path.clone());
     }
     Ok(written)
+}
+
+/// Why `file` could not be written, and what to do when something holds it.
+fn held(file: &Path, e: &io::Error) -> String {
+    let mut text = format!("{}: {e}", file.display());
+    if e.kind() == io::ErrorKind::PermissionDenied {
+        text.push('\n');
+        text.push_str(pick(
+            "Another program is using this file. Restart your PC, then try again.",
+            "Un autre programme utilise ce fichier. Redémarrez votre PC, puis réessayez.",
+        ));
+    }
+    text
 }
 
 /// The installer's own file, without its payload, as the uninstaller.
@@ -387,7 +437,15 @@ pub fn remove_files(dir: &Path, keep: &str, report: &mut dyn FnMut(Progress)) ->
             kept.push(path);
             continue;
         }
-        let _ = fs::remove_file(&path);
+        let dll = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("dll"));
+        if dll {
+            sweep_aside(&path);
+        }
+        if fs::remove_file(&path).is_err() && dll {
+            move_aside(&path);
+        }
         // Its folder, if it is empty now (not the install folder itself).
         let mut parent = path.parent();
         while let Some(p) = parent {
@@ -579,5 +637,36 @@ mod tests {
         assert!(at(Stage::Copying, 10, 10) < at(Stage::Integrating, 0, 1));
         assert!(at(Stage::Integrating, 0, 1) < 1.0);
         assert_eq!(at(Stage::Copying, 5, 0), 0.05 + 0.85);
+    }
+
+    #[test]
+    fn a_dll_held_by_other_programs_does_not_stop_an_update() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp("aside");
+        let dll = dir.join("hook.dll");
+        let write = |bytes: &[u8]| {
+            write_file(&mut &bytes[..], &dll, &mut 0, &mut |_| {}).unwrap();
+        };
+        write(b"one");
+        write(b"two");
+        assert_eq!(fs::read(&dll).unwrap(), b"two");
+        assert_eq!(fs::read(dir.join("hook.0.old")).unwrap(), b"one");
+        // The same again: nothing moves.
+        write(b"two");
+        assert_eq!(fs::read(dir.join("hook.0.old")).unwrap(), b"one");
+        // A program still holds the one before: it may be read, not replaced.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(dir.join("hook.0.old"))
+            .unwrap();
+        write(b"three");
+        assert_eq!(fs::read(&dll).unwrap(), b"three");
+        assert_eq!(fs::read(dir.join("hook.1.old")).unwrap(), b"two");
+        drop(held);
+        write(b"four");
+        assert!(!dir.join("hook.1.old").exists());
+        assert!(!dir.join("hook.part").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
