@@ -1,0 +1,27 @@
+{
+  "name": "Bear",
+  "credit": "Pixel art: Kacper Wo\u017aniak, Tiny, Tiny Heroes - Animals, CC BY 4.0.",
+  "cell": [
+    16,
+    16
+  ],
+  "ground": 15,
+  "faces": "right",
+  "animations": {
+    "idle": {
+      "fps": 2.5
+    },
+    "walk": {
+      "fps": 6
+    },
+    "react": {
+      "fps": 10
+    },
+    "happy": {
+      "fps": 9
+    },
+    "held": {
+      "fps": 10
+    }
+  }
+}

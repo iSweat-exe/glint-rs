@@ -23,6 +23,8 @@ One section per version, the newest first. Glint shows it after an update.
 - Switches and choices slide, gauges move to their new value, and play turns
   into pause with a fade.
 - All of these are off when Windows' animation effects are.
+- Seven new mascots in Settings > Mascot: bear, sheep, wolf, snake, rat,
+  pigeon and seagull (pixel art by Kacper Woźniak, CC BY 4.0).
 
 ## 0.4.0
 

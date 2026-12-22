@@ -22,6 +22,8 @@ as chosen in Settings.
 
 - `cell`: width and height of one frame, up to 64.
 - `ground`: the row the feet stand on, from 0 at the top.
+- `faces`: `"right"` or `"left"` for a mascot drawn in profile: Glint mirrors
+  it when it walks the other way. Leave it out for one seen from the front.
 - `animations`: each needs `<name>.png`. Only `idle` is required; a missing
   one shows `idle`:
   - `walk` while it moves, `sleep` when the PC has been left for a minute;

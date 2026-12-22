@@ -30,6 +30,17 @@ struct Manifest {
     /// Animations of its own, played now and then between two walks.
     #[serde(default)]
     pauses: Vec<String>,
+    /// The side its pictures look to; drawn in profile, it is turned round
+    /// when it walks the other way.
+    #[serde(default)]
+    faces: Option<Side>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Side {
+    Left,
+    Right,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +65,9 @@ pub(crate) struct Strip {
 pub(crate) struct Pack {
     pub cell: (u32, u32),
     pub ground: u32,
+    /// How high it stands, from its feet: the first picture of `idle`.
+    pub tall: u32,
+    pub faces: Option<Side>,
     /// How many breaks it has: `Act::Pause(0..pauses)`.
     pub pauses: u8,
     /// Only what the folder has; `idle` always.
@@ -68,6 +82,18 @@ impl Pack {
 
     pub fn has(&self, act: Act) -> bool {
         self.strips.contains_key(&act)
+    }
+
+    /// Whether its pictures are to be turned round, going `left` or not.
+    pub fn turned(&self, left: bool) -> bool {
+        self.faces.is_some_and(|side| left != (side == Side::Left))
+    }
+}
+
+/// A frame `width` px wide, seen in a mirror.
+pub(crate) fn mirror(runs: &mut [Run], width: u32) {
+    for run in runs {
+        run.x = width - run.x - run.len;
     }
 }
 
@@ -206,9 +232,12 @@ pub(crate) fn load(id: &str) -> Result<Pack, String> {
     if !strips.contains_key(&Act::Idle) {
         return Err("no idle animation".into());
     }
+    let head = strips[&Act::Idle].frames[0].iter().map(|r| r.y).min();
     Ok(Pack {
         cell: (w, h),
         ground: manifest.ground,
+        tall: (manifest.ground + 1).saturating_sub(head.unwrap_or(0)),
+        faces: manifest.faces,
         pauses,
         strips,
     })
@@ -231,6 +260,34 @@ mod tests {
                 .iter()
                 .any(|(id, name)| id == "clawd" && name == "Clawd")
         );
+    }
+
+    #[test]
+    fn every_built_in_mascot_loads() {
+        let all = packs();
+        assert!(all.len() >= 8);
+        for (id, _) in all {
+            let pack = load(&id).expect(&id);
+            assert!((1..=pack.cell.1).contains(&pack.tall), "{id}");
+            assert!(pack.has(Act::Idle), "{id}");
+        }
+        assert_eq!(load("clawd").expect("clawd").tall, 10);
+    }
+
+    #[test]
+    fn a_profile_is_turned_round_to_walk_the_other_way() {
+        let wolf = load("wolf").expect("wolf");
+        assert!(wolf.turned(true) && !wolf.turned(false));
+        assert!(!load("clawd").expect("clawd").turned(true));
+        let color = Rgba::default();
+        let mut runs = [Run {
+            x: 1,
+            y: 0,
+            len: 3,
+            color,
+        }];
+        mirror(&mut runs, 16);
+        assert_eq!(runs[0].x, 12);
     }
 
     #[test]

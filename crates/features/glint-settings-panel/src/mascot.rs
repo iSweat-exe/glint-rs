@@ -31,7 +31,7 @@ impl SettingsPanel {
         mascots.extend(
             packs
                 .into_iter()
-                .map(|(_, name)| Choice::drawn(name, pictures::mascot(14.0))),
+                .map(|(_, name)| Choice::drawn(translated(name), pictures::mascot(14.0))),
         );
         let none = s.mascot.is_empty().then(|| {
             pick(
@@ -61,4 +61,20 @@ impl SettingsPanel {
             ),
         ]
     }
+}
+
+/// The name of a mascot, in the user's language when it is one of Glint's
+/// plain words.
+fn translated(name: String) -> String {
+    let word = match name.as_str() {
+        "Bear" => pick("Bear", "Ours"),
+        "Pigeon" => pick("Pigeon", "Pigeon"),
+        "Rat" => pick("Rat", "Rat"),
+        "Seagull" => pick("Seagull", "Mouette"),
+        "Sheep" => pick("Sheep", "Mouton"),
+        "Snake" => pick("Snake", "Serpent"),
+        "Wolf" => pick("Wolf", "Loup"),
+        _ => return name,
+    };
+    word.to_owned()
 }

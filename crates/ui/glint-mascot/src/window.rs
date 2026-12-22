@@ -268,7 +268,8 @@ impl View {
         // The ground's row on the edge; under it, the body hangs below.
         let ground = (self.pack.ground as i32 + 1) * cell;
         let floor = if perch.under {
-            perch.y - ground + 11 * cell
+            // Just under the edge, whatever its height.
+            perch.y - ground + (self.pack.tall as i32 + 1) * cell
         } else {
             perch.y - ground
         };
@@ -369,6 +370,9 @@ impl Render for View {
         let frame = self.frame(now);
         self.drawn = (self.life.act, frame);
         let mut runs = self.pack.strip(self.life.act).frames[frame].clone();
+        if self.pack.turned(self.life.goes_left()) {
+            pack::mirror(&mut runs, self.pack.cell.0);
+        }
         self.faded = self.life.opacity(now);
         for run in &mut runs {
             run.color.a *= self.faded;

@@ -330,6 +330,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Batteria di cuffie, mouse, tastiera e controller connessi.",
         ],
     ),
+    ("Bear", ["Bär", "Oso", "Orso"]),
     ("Bedroom", ["Schlafzimmer", "Dormitorio", "Camera da letto"]),
     (
         "Bing's picture of the day on your desktop; click to pick from the last eight days. Compatible with Wallpaper Engine: shows its wallpaper while it runs.",
@@ -1641,6 +1642,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("Picture", ["Bild", "Imagen", "Immagine"]),
+    ("Pigeon", ["Taube", "Paloma", "Piccione"]),
     ("Plan", ["Tarif", "Plan", "Piano"]),
     (
         "Play count",
@@ -1722,6 +1724,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Punteggio classificato",
         ],
     ),
+    ("Rat", ["Ratte", "Rata", "Ratto"]),
     ("Reading…", ["Lese…", "Leyendo…", "Lettura…"]),
     ("Recent", ["Zuletzt", "Reciente", "Recenti"]),
     (
@@ -1799,6 +1802,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Screenshot Capture",
         ["Bildschirmfoto", "Captura de pantalla", "Screenshot"],
     ),
+    ("Seagull", ["Möwe", "Gaviota", "Gabbiano"]),
     ("Search", ["Suche", "Búsqueda", "Ricerca"]),
     (
         "Search or open",
@@ -1839,6 +1843,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Settings",
         ["Einstellungen", "Configuración", "Impostazioni"],
     ),
+    ("Sheep", ["Schaf", "Oveja", "Pecora"]),
     (
         "Ship the 0.1.11 update",
         [
@@ -1894,6 +1899,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Smart Home",
         ["Smart Home", "Casa inteligente", "Casa intelligente"],
     ),
+    ("Snake", ["Schlange", "Serpiente", "Serpente"]),
     ("Snooze", ["Schlummermodus", "En pausa", "Sospeso"]),
     ("Snow", ["Schnee", "Nieve", "Neve"]),
     (
@@ -2464,6 +2470,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Windows theme",
         ["Windows-Design", "Tema de Windows", "Tema di Windows"],
     ),
+    ("Wolf", ["Wolf", "Lobo", "Lupo"]),
     ("X Profile", ["X-Profil", "Perfil de X", "Profilo X"]),
     (
         "Year Progress",

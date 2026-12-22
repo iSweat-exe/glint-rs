@@ -1,0 +1,27 @@
+{
+  "name": "Rat",
+  "credit": "Pixel art: Kacper Wo\u017aniak, Tiny, Tiny Heroes - Animals, CC BY 4.0.",
+  "cell": [
+    16,
+    16
+  ],
+  "ground": 15,
+  "faces": "right",
+  "animations": {
+    "idle": {
+      "fps": 1
+    },
+    "walk": {
+      "fps": 8
+    },
+    "react": {
+      "fps": 10
+    },
+    "happy": {
+      "fps": 10
+    },
+    "held": {
+      "fps": 12
+    }
+  }
+}
