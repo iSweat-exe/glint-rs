@@ -30,10 +30,12 @@ jobs:
               Threaded(()=>{ spyProc=SpyProc; spy=Make("Shell_TrayWnd",spyProc,0x88); SetWindowPos(spy,(IntPtr)(-1),0,0,0,0,0x13); });
               Console.WriteLine("real "+real+" spy "+spy+" first found "+FindWindow("Shell_TrayWnd",null));
               AppBar("THROUGH SPY, hidden window",false,max);
-              Console.WriteLine("spy saw "+seen+log);
+              SetWindowPos(spy,(IntPtr)(-2),0,0,0,0,0x13); SetWindowPos(spy,(IntPtr)1,0,0,0,0,0x13);
+              Console.WriteLine("demoted: first found "+FindWindow("Shell_TrayWnd",null));
               Threaded(()=>{ barProc=BarProc; bar=Make("GlintAppBar",barProc,0x80); });
-              Send(bar,0x8048,IntPtr.Zero,IntPtr.Zero); Watch("THROUGH SPY, inside sent message",max);
-              Console.WriteLine("spy saw "+seen+log);
+              Send(bar,0x8048,IntPtr.Zero,IntPtr.Zero); Watch("spy demoted",max);
+              SetWindowPos(spy,(IntPtr)(-1),0,0,0,0,0x13); Console.WriteLine("raised again: first found "+FindWindow("Shell_TrayWnd",null)); Watch("after raise",max);
+              AppBar("second bar through spy, first kept",false,max); Watch("kept?",max);
               ABD d=Data(bar); Console.WriteLine("autohide bar at bottom seen by apps: "+Auto(d)); SHAppBarMessage(1,ref d);
             }
             static IntPtr Auto(ABD d){ d.edge=3; return SHAppBarMessage(7,ref d); }
