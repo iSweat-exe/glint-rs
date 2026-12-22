@@ -36,6 +36,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | **platform** | |
 | `glint-platform` | monitors, windows, regions, input, time, the vblank clock, HTTP, secrets, registry, processes, pictures, dialogs |
 | `glint-glass` | the Clear Glass: capture, renderer, shaders, the glass window |
+| `glint-genie` | the genie animation of minimized windows |
 | **services** | |
 | `glint-apps` | pinned, running and installed apps, icons, launching, previews, attention |
 | `glint-clipboard` | clipboard history, encrypted pins |
@@ -56,6 +57,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | `glint-launcher` | the launcher |
 | `glint-settings-panel` | Settings, one file per page |
 | `glint-dock` | the dock's window, bar, menus and motion |
+| `glint-menubar` | the bar at the top of the screen |
 
 ## Rules
 

@@ -2,6 +2,14 @@
 
 One section per version, the newest first. Glint shows it after an update.
 
+## 0.3.0
+
+- Genie effect: minimized windows are drawn into their icon in the dock, and come back out of it (Settings > Dock: off, fast, normal or slow).
+- A bar at the top of the screen, as macOS has one (off by default).
+- Icon spacing in the dock: compact, normal or large.
+- Choose how fast the dock comes out and goes away, and how long it waits before hiding.
+- Animations and the glass now follow your screen's refresh rate.
+
 ## 0.2.0
 
 - Glint now updates itself from GitHub releases.

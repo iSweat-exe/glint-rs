@@ -37,15 +37,21 @@ pub struct Metrics {
 }
 
 impl Metrics {
-    pub fn new(small: bool, full: bool) -> Self {
+    /// `room`: the space between icons, -1 compact, 0 normal, 1 large.
+    pub fn new(small: bool, full: bool, room: i8) -> Self {
         let k = if small { 0.75 } else { 1.0 };
+        let (gap, slot) = match room.signum() {
+            -1 => (4.0, 48.0),
+            1 => (14.0, 62.0),
+            _ => (GAP, 52.0),
+        };
         Self {
             k,
             full,
             unit: UNIT * k,
-            gap: GAP * k,
+            gap: gap * k,
             pad: 8.0 * k,
-            app_slot: 52.0 * k,
+            app_slot: slot * k,
             app_icon: APP_ICON * k,
             height: 80.0 * k,
             radius: if full { 0.0 } else { 26.0 * k },

@@ -63,6 +63,10 @@ fn activate_now(app: &App, front: Option<isize>) {
                 return;
             }
             if IsIconic(hwnd).as_bool() {
+                // Out of the dock with the genie, which restores it itself.
+                if glint_genie::restore(hwnd.0 as isize) {
+                    return;
+                }
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
             let _ = SetForegroundWindow(hwnd);

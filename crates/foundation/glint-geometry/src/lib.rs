@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod corner;
+pub mod genie;
 pub mod magnify;
 pub mod motion;
 pub mod scroll;

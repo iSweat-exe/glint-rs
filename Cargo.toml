@@ -8,7 +8,7 @@ members = ["apps/*", "crates/*/*", "tools/*"]
 default-members = ["apps/glint"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100.1"
 authors = ["Glint"]
@@ -25,6 +25,7 @@ glint-core = { path = "crates/foundation/glint-core" }
 glint-desktop = { path = "crates/services/glint-desktop" }
 glint-dock = { path = "crates/features/glint-dock" }
 glint-gallery = { path = "crates/features/glint-gallery" }
+glint-genie = { path = "crates/platform/glint-genie" }
 glint-geometry = { path = "crates/foundation/glint-geometry" }
 glint-glass = { path = "crates/platform/glint-glass" }
 glint-home = { path = "crates/services/glint-home" }
@@ -32,6 +33,7 @@ glint-host = { path = "crates/ui/glint-host" }
 glint-i18n = { path = "crates/foundation/glint-i18n" }
 glint-launcher = { path = "crates/features/glint-launcher" }
 glint-media = { path = "crates/services/glint-media" }
+glint-menubar = { path = "crates/features/glint-menubar" }
 glint-online = { path = "crates/services/glint-online" }
 glint-panels = { path = "crates/features/glint-panels" }
 glint-platform = { path = "crates/platform/glint-platform" }

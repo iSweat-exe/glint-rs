@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 /// Captures per second at most (0 = one per refresh, `VSYNC`).
-static FPS: AtomicU32 = AtomicU32::new(60);
+static FPS: AtomicU32 = AtomicU32::new(VSYNC);
 const VSYNC: u32 = 0;
 
 /// Bumped to cut the wait between two grabs short.
@@ -44,9 +44,9 @@ pub(crate) fn wait_for_poke(woke: u64, longest: Duration) {
 pub(crate) fn pace(start: Instant, woke: u64) {
     let fps = FPS.load(Ordering::Relaxed);
     let frame = if fps == VSYNC {
-        Duration::from_micros(16_667)
+        glint_platform::frame_clock::refresh_period()
     } else {
-        Duration::from_secs_f64(1.0 / fps.clamp(1, 240) as f64)
+        Duration::from_secs_f64(1.0 / fps.clamp(1, 1000) as f64)
     };
     if let Some(rest) = frame.checked_sub(start.elapsed()) {
         std::thread::sleep(rest);
@@ -59,7 +59,7 @@ pub fn set_fps(fps: u32) {
         if fps == VSYNC {
             VSYNC
         } else {
-            fps.clamp(1, 240)
+            fps.clamp(1, 1000)
         },
         Ordering::Relaxed,
     );

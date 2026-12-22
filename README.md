@@ -82,7 +82,8 @@ the public one to `crates/services/glint-update/release-key.pub`.
 Real: the layout (saved), pins, folders, window previews, attention badges,
 bar size and position, scrolling when the bar is full, hiding under windows, following the screen, reserving
 space, the launcher, the gallery, the widgets (81, in every size, with
-their settings, several of each), the 13 panels, Settings, export and import.
+their settings, several of each), the 13 panels, Settings, export and import, the genie effect of
+minimized windows and the bar at the top of the screen.
 Only the gallery's cards are examples: what is not set up says how to set it up.
 
 Also real: Philips Hue (pinned certificate), signed updates from GitHub releases (minisign), the

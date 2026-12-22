@@ -1,0 +1,112 @@
+// Copyright (c) 2026 Glint. All rights reserved.
+// Glint proprietary and confidential source code. Copying, modification,
+// distribution or use without Glint's prior written permission is prohibited.
+
+//! What goes with the dock: the bar at the top of the screen, and where the
+//! genie sends minimized windows.
+
+use glint_settings::Spacing;
+
+use super::*;
+
+/// The bar's metrics for the settings' size and spacing.
+pub(super) fn metrics(s: &DockSettings) -> Metrics {
+    let room = match s.spacing {
+        Spacing::Compact => -1,
+        Spacing::Normal => 0,
+        Spacing::Large => 1,
+    };
+    Metrics::new(
+        s.bar_size == BarSize::Small,
+        s.bar_size == BarSize::Full,
+        room,
+    )
+}
+
+impl Dock {
+    pub(super) fn apply_menu_bar(&mut self, on: bool, cx: &mut Context<Self>) {
+        if !on {
+            if let Some(bar) = self.menu_bar.take() {
+                cx.defer(move |cx| bar.close(cx));
+            }
+            return;
+        }
+        if self.menu_bar.is_some() {
+            return;
+        }
+        let settings = self.settings.clone();
+        let dock = cx.entity().downgrade();
+        // A window cannot open while the dock is being updated.
+        cx.defer(move |cx| {
+            let Some(me) = dock.upgrade() else {
+                return;
+            };
+            if me.read(cx).menu_bar.is_some() || !settings.read(cx).v.menu_bar {
+                return;
+            }
+            let ui = me.read(cx).ui.0 as isize;
+            let menus = Box::new(move |kind: MenuKind, cx: &mut App| {
+                open_in_dock(ui, kind, cx);
+            });
+            let bar = glint_menubar::open(settings, menus, cx);
+            me.update(cx, |dock, _| dock.menu_bar = bar);
+        });
+    }
+
+    /// The icons' places on screen, for the genie.
+    pub(super) fn publish_genie_targets(&self, window: &Window) {
+        if self.settings_genie_off() || self.placed.is_none() {
+            return;
+        }
+        let pill = self.pill(window);
+        let anchors = self.anchors.borrow();
+        let side = self.m.app_icon;
+        let place = |center: f32| {
+            self.on_screen(
+                Shape {
+                    x: center - side / 2.0,
+                    y: pill.y + (pill.h - side) / 2.0,
+                    w: side,
+                    h: side,
+                    r: 0.0,
+                    opacity: 1.0,
+                },
+                window,
+            )
+        };
+        let mut targets = glint_genie::Targets {
+            top: self.top,
+            fallback: place(pill.x + pill.w / 2.0).unwrap_or_default(),
+            ..Default::default()
+        };
+        for (i, app) in self.apps.iter().enumerate() {
+            let Some(rect) = anchors.get(&Item::App(i)).and_then(|x| place(*x)) else {
+                continue;
+            };
+            for exe in &app.app.matches {
+                targets.apps.insert(exe.clone(), rect);
+            }
+        }
+        glint_genie::set_targets(targets);
+    }
+
+    fn settings_genie_off(&self) -> bool {
+        self.applied
+            .as_ref()
+            .is_none_or(|s| s.genie.duration_ms().is_none())
+    }
+}
+
+/// Opens one of the dock's menus from another window.
+fn open_in_dock(ui: isize, kind: MenuKind, cx: &mut App) {
+    let window = cx.windows().into_iter().find_map(|w| {
+        let handle = w.downcast::<Dock>()?;
+        let is_it = handle.read(cx).is_ok_and(|d| d.ui.0 as isize == ui);
+        is_it.then_some(handle)
+    });
+    if let Some(window) = window {
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |dock, window, cx| dock.open(kind, window, cx));
+        });
+    }
+}

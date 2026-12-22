@@ -42,6 +42,31 @@ pub fn next_vblank() -> Instant {
     }
 }
 
+/// How long the screen shows a frame (the composition's refresh period), 60 Hz
+/// when Windows does not say.
+pub fn refresh_period() -> std::time::Duration {
+    use std::time::Duration;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DWM_TIMING_INFO, DwmGetCompositionTimingInfo};
+
+    let fallback = Duration::from_micros(16_667);
+    let mut info = DWM_TIMING_INFO {
+        cbSize: size_of::<DWM_TIMING_INFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut info) }.is_err() {
+        return fallback;
+    }
+    let rate = info.rateRefresh;
+    let (num, den) = (rate.uiNumerator, rate.uiDenominator);
+    if num == 0 || den == 0 {
+        return fallback;
+    }
+    let period = Duration::from_secs_f64(f64::from(den) / f64::from(num));
+    // Anything else is not a screen's.
+    period.clamp(Duration::from_millis(2), Duration::from_millis(50))
+}
+
 /// The first vblank strictly after `now`, given one vblank and the period
 /// (QPC ticks).
 fn vblank_after(vblank: i64, period: i64, now: i64) -> Option<i64> {

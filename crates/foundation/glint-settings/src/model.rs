@@ -101,10 +101,77 @@ impl GlassFps {
     /// What `glass::set_fps` takes (0 = every refresh).
     pub fn cap(self) -> u32 {
         match self {
-            GlassFps::Auto | GlassFps::Fps60 => 60,
+            // The screen's own rate.
+            GlassFps::Auto | GlassFps::Display => 0,
             GlassFps::Fps10 => 10,
             GlassFps::Fps30 => 30,
-            GlassFps::Display => 0,
+            GlassFps::Fps60 => 60,
+        }
+    }
+}
+
+/// The room between the icons of the dock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Spacing {
+    Compact,
+    #[default]
+    Normal,
+    Large,
+}
+
+impl Spacing {
+    pub const ALL: [Spacing; 3] = [Spacing::Compact, Spacing::Normal, Spacing::Large];
+}
+
+/// The genie animation of minimized windows, and its speed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Genie {
+    #[default]
+    Off,
+    Fast,
+    Normal,
+    Slow,
+}
+
+impl Genie {
+    pub const ALL: [Genie; 4] = [Genie::Off, Genie::Fast, Genie::Normal, Genie::Slow];
+
+    /// How long the animation lasts; none when off.
+    pub fn duration_ms(self) -> Option<u64> {
+        match self {
+            Genie::Off => None,
+            Genie::Fast => Some(280),
+            Genie::Normal => Some(450),
+            Genie::Slow => Some(800),
+        }
+    }
+}
+
+/// How fast the dock comes and goes, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DockTiming {
+    /// Coming into view.
+    pub rise_ms: u32,
+    /// Going away.
+    pub sink_ms: u32,
+    /// Waited after the cursor left, before going away.
+    pub hide_delay_ms: u32,
+}
+
+impl DockTiming {
+    pub const MAX_SLIDE_MS: u32 = 800;
+    pub const MAX_DELAY_MS: u32 = 2000;
+}
+
+impl Default for DockTiming {
+    fn default() -> Self {
+        Self {
+            rise_ms: 280,
+            sink_ms: 170,
+            hide_delay_ms: 450,
         }
     }
 }
@@ -332,6 +399,11 @@ pub struct DockSettings {
     pub bar_size: BarSize,
     pub position: Position,
     pub magnification: Magnification,
+    pub spacing: Spacing,
+    pub timing: DockTiming,
+    pub genie: Genie,
+    /// The bar at the top of the screen, as macOS has one.
+    pub menu_bar: bool,
     pub wiggle: bool,
     pub language: Language,
     pub hide_native_taskbar: bool,
@@ -374,6 +446,10 @@ impl Default for DockSettings {
             bar_size: BarSize::Normal,
             position: Position::Bottom,
             magnification: Magnification::default(),
+            spacing: Spacing::Normal,
+            timing: DockTiming::default(),
+            genie: Genie::Off,
+            menu_bar: false,
             wiggle: true,
             language: Language::System,
             hide_native_taskbar: true,
@@ -640,6 +716,10 @@ impl DockSettings {
         within(&mut self.glass.fringe, 0.0, 0.2, d.fringe);
         within(&mut self.glass.rim, 0.0, 1.0, d.rim);
         within(&mut self.magnification.size, 1.2, 2.0, 1.6);
+        let t = &mut self.timing;
+        t.rise_ms = t.rise_ms.min(DockTiming::MAX_SLIDE_MS);
+        t.sink_ms = t.sink_ms.min(DockTiming::MAX_SLIDE_MS);
+        t.hide_delay_ms = t.hide_delay_ms.min(DockTiming::MAX_DELAY_MS);
         if !self.claude_consented() {
             self.claude_live = false;
         }
@@ -752,5 +832,21 @@ mod tests {
         s.add_folder("F");
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<DockSettings>(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn timings_are_kept_within_bounds() {
+        let mut s = DockSettings {
+            timing: DockTiming {
+                rise_ms: 100_000,
+                sink_ms: 0,
+                hide_delay_ms: 100_000,
+            },
+            ..DockSettings::default()
+        };
+        s.sanitize();
+        assert_eq!(s.timing.rise_ms, DockTiming::MAX_SLIDE_MS);
+        assert_eq!(s.timing.sink_ms, 0);
+        assert_eq!(s.timing.hide_delay_ms, DockTiming::MAX_DELAY_MS);
     }
 }

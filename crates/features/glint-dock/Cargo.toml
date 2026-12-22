@@ -19,6 +19,8 @@ doctest = false
 workspace = true
 
 [dependencies]
+glint-genie.workspace = true
+glint-menubar.workspace = true
 glint-apps.workspace = true
 glint-core.workspace = true
 glint-desktop.workspace = true

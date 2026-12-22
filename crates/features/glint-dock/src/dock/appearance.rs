@@ -24,6 +24,9 @@ impl Dock {
                 .and_then(|v| v.parse().ok());
             glass::set_fps(env.unwrap_or(s.glass_fps.cap()));
         }
+        if changed_genie(before.as_ref(), &s) {
+            glint_genie::set_duration(s.genie.duration_ms().map(Duration::from_millis));
+        }
         // At launch too.
         if changed(|d| d.hide_native_taskbar) {
             shell::set_hide_taskbar(s.hide_native_taskbar);
@@ -38,7 +41,7 @@ impl Dock {
         glint_online::accounts::configure(&s.osu_user, &s.posthog_project, s.posthog_eu);
         glint_online::ai_usage::set_live(s.claude_consented(), s.claude_live);
         glint_media::playback::set_sources(&s.media_sources);
-        let m = Metrics::new(s.bar_size == BarSize::Small, s.bar_size == BarSize::Full);
+        let m = extras::metrics(&s);
         let top = s.position == Position::Top;
         if m != self.m || top != self.top {
             self.m = m;
@@ -70,7 +73,9 @@ impl Dock {
             let apps = bar::bar_apps(s.pins.as_deref().unwrap_or_default());
             self.set_apps(apps);
         }
+        let menu_bar = s.menu_bar;
         self.applied = Some(s);
+        self.apply_menu_bar(menu_bar, cx);
         cx.notify();
     }
 
@@ -97,4 +102,8 @@ fn glass_look(g: &Glass) -> glass::Look {
         light_angle: d.light_angle,
         profile: d.profile,
     }
+}
+
+fn changed_genie(before: Option<&DockSettings>, now: &DockSettings) -> bool {
+    before.is_none_or(|b| b.genie != now.genie)
 }

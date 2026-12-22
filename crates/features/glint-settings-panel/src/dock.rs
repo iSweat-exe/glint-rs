@@ -9,8 +9,8 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
 };
 
-use glint_i18n::t;
-use glint_settings::{BarSize, DockSettings, Position, Preset};
+use glint_i18n::{pick, t};
+use glint_settings::{BarSize, DockSettings, DockTiming, Genie, Position, Preset, Spacing};
 use glint_ui::{self as ui, Btn, Theme};
 
 use super::{SettingsPanel, on};
@@ -145,6 +145,23 @@ impl SettingsPanel {
                     )
                     .into_any_element(),
                     ui::row(
+                        pick("Icon spacing", "Espacement des icônes"),
+                        None,
+                        th,
+                        ui::segmented(
+                            "spacing",
+                            vec![
+                                pick("Compact", "Compact").into(),
+                                tt.normal.into(),
+                                pick("Large", "Large").into(),
+                            ],
+                            Spacing::ALL.iter().position(|v| *v == s.spacing),
+                            th,
+                            on(st, move |d, i: usize| d.spacing = Spacing::ALL[i]),
+                        ),
+                    )
+                    .into_any_element(),
+                    ui::row(
                         tt.position,
                         None,
                         th,
@@ -193,6 +210,121 @@ impl SettingsPanel {
                             m.enabled,
                             th,
                             on(st, |d, v: f32| d.magnification.size = v),
+                        ),
+                    )
+                    .into_any_element(),
+                ],
+            )
+            .into_any_element(),
+        );
+
+        let timing = s.timing;
+        let normal = DockTiming::default();
+        let time = |label: &'static str,
+                    id: &'static str,
+                    value: u32,
+                    range_of: (u32, u32),
+                    set: fn(&mut DockTiming, u32)| {
+            let (max, default) = range_of;
+            ui::slider_row(
+                label,
+                format!("{value} ms"),
+                None,
+                th,
+                ui::slider(
+                    id,
+                    value as f32,
+                    range(0.0, max as f32, 10.0, default as f32),
+                    true,
+                    th,
+                    on(st, move |d, v: f32| set(&mut d.timing, v.round() as u32)),
+                ),
+            )
+            .into_any_element()
+        };
+        out.push(
+            ui::section(
+                pick("Dock speed", "Vitesse du dock"),
+                Some(
+                    pick(
+                        "How fast the dock comes and goes, and how long it waits before leaving.",
+                        "La vitesse à laquelle le dock sort et se range, et son attente avant de partir.",
+                    )
+                    .into(),
+                ),
+                th,
+                vec![
+                    time(
+                        pick("Coming out", "Sortie"),
+                        "dock-rise",
+                        timing.rise_ms,
+                        (DockTiming::MAX_SLIDE_MS, normal.rise_ms),
+                        |t, v| t.rise_ms = v,
+                    ),
+                    time(
+                        pick("Going away", "Rangement"),
+                        "dock-sink",
+                        timing.sink_ms,
+                        (DockTiming::MAX_SLIDE_MS, normal.sink_ms),
+                        |t, v| t.sink_ms = v,
+                    ),
+                    time(
+                        pick("Delay before hiding", "Attente avant de se ranger"),
+                        "dock-delay",
+                        timing.hide_delay_ms,
+                        (DockTiming::MAX_DELAY_MS, normal.hide_delay_ms),
+                        |t, v| t.hide_delay_ms = v,
+                    ),
+                ],
+            )
+            .into_any_element(),
+        );
+
+        out.push(
+            ui::section(
+                pick("Windows and top bar", "Fenêtres et barre du haut"),
+                None,
+                th,
+                vec![
+                    ui::row(
+                        pick("Genie effect", "Effet génie"),
+                        Some(
+                            pick(
+                                "Minimized windows are drawn into their icon in the dock.",
+                                "Les fenêtres réduites sont aspirées dans leur icône du dock.",
+                            )
+                            .into(),
+                        ),
+                        th,
+                        ui::segmented(
+                            "genie",
+                            vec![
+                                pick("Off", "Non").into(),
+                                pick("Fast", "Rapide").into(),
+                                tt.normal.into(),
+                                pick("Slow", "Lent").into(),
+                            ],
+                            Genie::ALL.iter().position(|v| *v == s.genie),
+                            th,
+                            on(st, move |d, i: usize| d.genie = Genie::ALL[i]),
+                        ),
+                    )
+                    .into_any_element(),
+                    ui::row(
+                        pick("Top bar", "Barre du haut"),
+                        Some(
+                            pick(
+                                "A bar at the top of the screen, as macOS has one.",
+                                "Une barre en haut de l'écran, comme sur macOS.",
+                            )
+                            .into(),
+                        ),
+                        th,
+                        ui::toggle(
+                            "menu-bar",
+                            s.menu_bar,
+                            th,
+                            on(st, |d, v: bool| d.menu_bar = v),
                         ),
                     )
                     .into_any_element(),

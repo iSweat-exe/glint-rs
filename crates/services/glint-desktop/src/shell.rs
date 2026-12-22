@@ -31,6 +31,7 @@ pub fn set_hide_taskbar(on: bool) {
 /// Puts the desktop back as it was: Glint is ending.
 pub fn restore() {
     reserve(None);
+    reserve_top(None);
     taskbar::restore();
 }
 
@@ -51,33 +52,63 @@ pub enum Edge {
 /// A strip along an edge of a monitor (screen px).
 pub type Strip = (Edge, RECT);
 
-/// What is wanted, and what was last given to the shell: every change makes
-/// Windows compute the work area again and tell every window.
-static WANTED: Mutex<Option<Strip>> = Mutex::new(None);
-static GIVEN: Mutex<Option<Strip>> = Mutex::new(None);
-/// The hidden window that is the app bar, for the shell.
-static BAR: AtomicIsize = AtomicIsize::new(0);
+/// One app bar of Glint: what is wanted, what was last given to the shell
+/// (every change makes Windows compute the work area again and tell every
+/// window), and the hidden window that is the bar for the shell.
+struct AppBar {
+    wanted: Mutex<Option<Strip>>,
+    given: Mutex<Option<Strip>>,
+    window: AtomicIsize,
+    started: Once,
+}
+
+impl AppBar {
+    const fn new() -> Self {
+        Self {
+            wanted: Mutex::new(None),
+            given: Mutex::new(None),
+            window: AtomicIsize::new(0),
+            started: Once::new(),
+        }
+    }
+}
+
+/// The dock's, and the top bar's.
+static BARS: [AppBar; 2] = [AppBar::new(), AppBar::new()];
+const DOCK: usize = 0;
+const TOP: usize = 1;
 
 const NOTICE: u32 = WM_APP + 0x47;
 const APPLY: u32 = WM_APP + 0x48;
 
-/// Reserves a strip of the screen (maximized windows stop there), or none.
+/// Reserves a strip of the screen for the dock (maximized windows stop
+/// there), or none.
 pub fn reserve(strip: Option<Strip>) {
+    set(DOCK, strip);
+}
+
+/// The same for the bar at the top of the screen.
+pub fn reserve_top(strip: Option<Strip>) {
+    set(TOP, strip);
+}
+
+fn set(index: usize, strip: Option<Strip>) {
+    let bar = &BARS[index];
     {
-        let mut wanted = WANTED.lock();
+        let mut wanted = bar.wanted.lock();
         if *wanted == strip {
             return;
         }
         *wanted = strip;
     }
     if strip.is_some() {
-        start();
+        start(index);
     }
-    let bar = BAR.load(Ordering::SeqCst);
-    if bar != 0 {
+    let window = bar.window.load(Ordering::SeqCst);
+    if window != 0 {
         unsafe {
             // Waited for: Glint may be ending.
-            windows::Win32::UI::WindowsAndMessaging::SendMessageW(hwnd(bar), APPLY, None, None);
+            windows::Win32::UI::WindowsAndMessaging::SendMessageW(hwnd(window), APPLY, None, None);
         }
     }
 }
@@ -98,26 +129,26 @@ pub fn strip(edge: Edge, monitor: RECT, dock: RECT) -> Strip {
     (edge, rect)
 }
 
-fn start() {
-    static STARTED: Once = Once::new();
-    STARTED.call_once(|| {
+fn start(index: usize) {
+    BARS[index].started.call_once(|| {
         let (ready, started) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("app-bar".into())
-            .spawn(move || run(&ready));
+            .spawn(move || run(index, &ready));
         if thread.is_ok() {
             let _ = started.recv();
         }
     });
 }
 
-fn run(ready: &mpsc::Sender<()>) {
+fn run(index: usize, ready: &mpsc::Sender<()>) {
     unsafe {
         let class = WNDCLASSW {
             lpszClassName: w!("GlintAppBar"),
             lpfnWndProc: Some(proc),
             ..Default::default()
         };
+        // The second bar finds it registered.
         RegisterClassW(&class);
         let window = CreateWindowExW(
             WS_EX_TOOLWINDOW,
@@ -134,7 +165,7 @@ fn run(ready: &mpsc::Sender<()>) {
             None,
         );
         match window {
-            Ok(h) => BAR.store(h.0 as isize, Ordering::SeqCst),
+            Ok(h) => BARS[index].window.store(h.0 as isize, Ordering::SeqCst),
             Err(e) => {
                 log::warn!("app bar: {e}");
                 let _ = ready.send(());
@@ -148,6 +179,12 @@ fn run(ready: &mpsc::Sender<()>) {
             DispatchMessageW(&msg);
         }
     }
+}
+
+/// The bar a hidden window stands for.
+fn bar_of(h: HWND) -> Option<&'static AppBar> {
+    BARS.iter()
+        .find(|b| b.window.load(Ordering::SeqCst) == h.0 as isize)
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -167,7 +204,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
             }
             // Explorer forgets the app bars when it restarts.
             m if m == taskbar_created() => {
-                *GIVEN.lock() = None;
+                if let Some(bar) = bar_of(h) {
+                    *bar.given.lock() = None;
+                }
                 apply(h);
                 LRESULT(0)
             }
@@ -183,8 +222,11 @@ fn taskbar_created() -> u32 {
 }
 
 fn apply(h: HWND) {
-    let wanted = *WANTED.lock();
-    let mut given = GIVEN.lock();
+    let Some(bar) = bar_of(h) else {
+        return;
+    };
+    let wanted = *bar.wanted.lock();
+    let mut given = bar.given.lock();
     if *given == wanted {
         return;
     }
