@@ -110,6 +110,43 @@ impl GlassFps {
     }
 }
 
+/// Frames a second at most for what Glint animates, the glass included:
+/// the screen's (VSync), or a limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FrameRate {
+    #[default]
+    Vsync,
+    Fps60,
+    Fps120,
+    Fps144,
+    Fps200,
+    Fps240,
+}
+
+impl FrameRate {
+    pub const ALL: [FrameRate; 6] = [
+        FrameRate::Vsync,
+        FrameRate::Fps60,
+        FrameRate::Fps120,
+        FrameRate::Fps144,
+        FrameRate::Fps200,
+        FrameRate::Fps240,
+    ];
+
+    /// Frames a second at most; 0: the screen's.
+    pub fn cap(self) -> u32 {
+        match self {
+            FrameRate::Vsync => 0,
+            FrameRate::Fps60 => 60,
+            FrameRate::Fps120 => 120,
+            FrameRate::Fps144 => 144,
+            FrameRate::Fps200 => 200,
+            FrameRate::Fps240 => 240,
+        }
+    }
+}
+
 /// The room between the icons of the dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -122,6 +159,39 @@ pub enum Spacing {
 
 impl Spacing {
     pub const ALL: [Spacing; 3] = [Spacing::Compact, Spacing::Normal, Spacing::Large];
+}
+
+/// The dock's usual distance from the screen's edge, and the farthest.
+pub const EDGE_GAP: u32 = 8;
+pub const EDGE_GAP_MAX: u32 = 100;
+
+/// The margin between the dock's content and its edge (Settings › Dock).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DockPadding {
+    Small,
+    #[default]
+    Normal,
+    Spacious,
+}
+
+impl DockPadding {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Normal, Self::Spacious];
+}
+
+/// Where the content of a full-width dock is gathered; with the widgets
+/// apart, where the apps are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FullAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+impl FullAlign {
+    pub const ALL: [Self; 3] = [Self::Left, Self::Center, Self::Right];
 }
 
 /// The look of the top bar's drop.
@@ -440,6 +510,7 @@ pub struct DockSettings {
     pub dock_style: DockStyle,
     pub glass: Glass,
     pub glass_fps: GlassFps,
+    pub frame_rate: FrameRate,
     pub accent_from_wallpaper: bool,
     pub accent: Accent,
     /// The last layout applied (Settings › Dock), for its Undo.
@@ -456,12 +527,23 @@ pub struct DockSettings {
     pub position: Position,
     pub magnification: Magnification,
     pub spacing: Spacing,
+    pub padding: DockPadding,
+    /// Between the dock and the screen's edge, px, up to `EDGE_GAP_MAX`. A
+    /// bar of the full width stays against it.
+    pub edge_gap: u32,
+    pub full_align: FullAlign,
+    /// A full-width dock puts its widgets away from its apps.
+    pub full_split: bool,
+    /// The widgets of the dock are drawn on tiles.
+    pub widget_backgrounds: bool,
     pub timing: DockTiming,
     pub genie: Genie,
     pub genie_method: GenieMethod,
     /// The bar at the top of the screen, as macOS has one.
     pub menu_bar: bool,
     pub menu_bar_theme: BarTheme,
+    /// The top bar's own ground, across the screen.
+    pub menu_bar_background: BarTheme,
     /// The mascot on the dock, by folder name; empty: none.
     pub mascot: String,
     pub mascot_size: MascotSize,
@@ -488,12 +570,25 @@ pub struct DockSettings {
     pub onboarded: bool,
 }
 
+impl DockSettings {
+    /// How often the glass captures what is behind it (0 = every refresh):
+    /// its own setting, within the frame rate's limit.
+    pub fn capture_fps(&self) -> u32 {
+        match (self.glass_fps.cap(), self.frame_rate.cap()) {
+            (0, limit) => limit,
+            (glass, 0) => glass,
+            (glass, limit) => glass.min(limit),
+        }
+    }
+}
+
 impl Default for DockSettings {
     fn default() -> Self {
         Self {
             dock_style: DockStyle::Clear,
             glass: Glass::default(),
             glass_fps: GlassFps::Auto,
+            frame_rate: FrameRate::Vsync,
             accent_from_wallpaper: false,
             accent: Accent::Blue,
             preset: None,
@@ -512,11 +607,18 @@ impl Default for DockSettings {
             position: Position::Bottom,
             magnification: Magnification::default(),
             spacing: Spacing::Normal,
+            padding: DockPadding::Normal,
+            edge_gap: EDGE_GAP,
+            full_align: FullAlign::Center,
+            full_split: true,
+            widget_backgrounds: true,
             timing: DockTiming::default(),
             genie: Genie::Off,
             genie_method: GenieMethod::default(),
             menu_bar: false,
             menu_bar_theme: BarTheme::default(),
+            // As the bar always was: floating on the wallpaper.
+            menu_bar_background: BarTheme::Transparent,
             mascot: String::new(),
             mascot_size: MascotSize::default(),
             wiggle: true,
@@ -803,6 +905,13 @@ pub const CLAUDE_CONSENT_VERSION: u32 = 1;
 mod tests {
     use super::*;
 
+    #[test]
+    fn settings_saved_before_keep_a_see_through_top_bar() {
+        let s: DockSettings = serde_json::from_str(r#"{"menuBarTheme":"white"}"#).unwrap();
+        assert_eq!(s.menu_bar_theme, BarTheme::White);
+        assert_eq!(s.menu_bar_background, BarTheme::Transparent);
+    }
+
     fn app(path: &str) -> PinnedApp {
         PinnedApp {
             name: path.into(),
@@ -919,5 +1028,17 @@ mod tests {
         assert_eq!(s.timing.rise_ms, DockTiming::MAX_SLIDE_MS);
         assert_eq!(s.timing.sink_ms, 0);
         assert_eq!(s.timing.hide_delay_ms, DockTiming::MAX_DELAY_MS);
+    }
+
+    #[test]
+    fn the_glass_captures_within_both_limits() {
+        let mut s = DockSettings::default();
+        assert_eq!(s.capture_fps(), 0);
+        s.frame_rate = FrameRate::Fps120;
+        assert_eq!(s.capture_fps(), 120);
+        s.glass_fps = GlassFps::Fps30;
+        assert_eq!(s.capture_fps(), 30);
+        s.frame_rate = FrameRate::Vsync;
+        assert_eq!(s.capture_fps(), 30);
     }
 }

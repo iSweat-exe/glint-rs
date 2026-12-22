@@ -4,6 +4,8 @@
 
 //! Where things are: the pill, the glass, the window regions.
 
+use glint_geometry::spread;
+
 use super::*;
 
 impl Dock {
@@ -55,7 +57,7 @@ impl Dock {
             h - self.m.margin - self.m.height
         };
         Shape {
-            x: ((w - bar_w) / 2.0).round(),
+            x: self.snapped((w - bar_w) / 2.0),
             y,
             w: bar_w,
             h: self.m.height,
@@ -69,10 +71,49 @@ impl Dock {
         if self.overflow(window) > 0.0 {
             return self.pill(window).x - self.scrolled(window);
         }
+        self.spread(window, self.magnifier.widening()).left
+    }
+
+    /// Where the room the content leaves goes, the apps `grown` wider. A bar
+    /// that fits its content has it on both sides.
+    pub(super) fn spread(&self, window: &Window, grown: f32) -> Spread {
         let (w, _) = Self::area(window);
-        ((w - self.base_width() - self.magnifier.widening()) / 2.0)
-            .round()
-            .max(0.0)
+        let apps = self.layout.iter().position(|s| *s == Slot::Apps).map(|at| {
+            let before: f32 = self.layout[..at]
+                .iter()
+                .map(|s| self.slot_width(*s) + self.m.gap)
+                .sum();
+            (self.m.pad + before, self.slot_width(Slot::Apps))
+        });
+        let (align, split) = self.arrange;
+        let s = spread::spread(w, self.base_width(), grown, apps, align, split);
+        Spread {
+            left: self.snapped(s.left),
+            before: self.snapped(s.before),
+            after: self.snapped(s.after),
+        }
+    }
+
+    /// The room put before slot `at` (the count of slots: the "+").
+    pub(super) fn lead(&self, spread: &Spread, at: usize) -> f32 {
+        let apps = self.layout.iter().position(|s| *s == Slot::Apps);
+        match apps {
+            Some(apps) if at == apps => spread.before,
+            Some(apps) if at == apps + 1 => spread.after,
+            _ => 0.0,
+        }
+    }
+
+    /// Where the apps start, window px.
+    pub(super) fn apps_x(&self, window: &Window) -> Option<f32> {
+        let spread = self.spread(window, self.magnifier.widening());
+        Some(self.content_left(window) + spread.before + self.apps_left()?)
+    }
+
+    /// On a whole px at rest, for sharpness; not while the icons are
+    /// magnified, or they would step.
+    fn snapped(&self, x: f32) -> f32 {
+        if self.magnifier.zone() { x } else { x.round() }
     }
 
     /// Offset that takes the pill (and its shadow) out of the window.
@@ -146,7 +187,7 @@ impl Dock {
         }
         self.work = Some(work);
         // Their places were those of the previous area.
-        self.close_menus(cx);
+        self.close_menus_of_old_bar(cx);
         // The client area on the work area: the frame goes around it.
         let to = RECT {
             left: work.left - (now.left - whole.left),
@@ -203,13 +244,16 @@ impl Dock {
     }
 
     /// Both windows take clicks (and show) only on the pill and the menus,
-    /// with room for shadows. The pill's part reaches down to the window's
-    /// bottom: it slides through there.
+    /// with room for shadows. While the pill slides, its part reaches to the
+    /// screen's edge, which it goes through; at rest, what is between them
+    /// stays the windows' underneath.
     pub(super) fn update_region(&mut self, window: &Window, now: Instant) {
         let k = window.scale_factor();
         let px = |v: f32| (v * k).round() as i32;
         let mut parts: Vec<(RECT, i32)> = Vec::new();
-        let away = self.slide.target() != 0.0 && self.slide.done(now);
+        // Kept while changing screen: Windows does not paint a window clipped
+        // to nothing, and the dock is drawn there before it rises.
+        let away = self.slide.target() != 0.0 && self.slide.done(now) && self.moving.is_none();
         if !away {
             let p = self.pill(window);
             let (_, h) = Self::area(window);
@@ -232,10 +276,13 @@ impl Dock {
             } else {
                 m
             };
+            let resting = self.slide.target() == 0.0 && self.slide.done(now);
             let (top, bottom) = if self.top {
-                (0.0, p.y + p.h + lift + m_menu)
+                let top = if resting { p.y - m } else { 0.0 };
+                (top, p.y + p.h + lift + m_menu)
             } else {
-                (p.y - lift - m_menu, h)
+                let bottom = if resting { p.y + p.h + m } else { h };
+                (p.y - lift - m_menu, bottom)
             };
             parts.push((
                 RECT {

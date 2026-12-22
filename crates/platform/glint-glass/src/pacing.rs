@@ -14,6 +14,9 @@ use parking_lot::Mutex;
 static FPS: AtomicU32 = AtomicU32::new(VSYNC);
 const VSYNC: u32 = 0;
 
+/// Frames a second at most while something moves (0 = one per refresh).
+static MOTION_FPS: AtomicU32 = AtomicU32::new(VSYNC);
+
 /// Bumped to cut the wait between two grabs short.
 pub(crate) static WAKE: AtomicU64 = AtomicU64::new(0);
 static WAKE_LOCK: Mutex<()> = Mutex::new(());
@@ -52,6 +55,34 @@ pub(crate) fn pace(start: Instant, woke: u64) {
         std::thread::sleep(rest);
     }
     wait_for_poke(woke, IDLE_CHECK);
+}
+
+pub fn set_motion_fps(fps: u32) {
+    MOTION_FPS.store(fps, Ordering::Relaxed);
+    poke();
+}
+
+/// Holds a moving scene to its limit: `due`, the beat of its frames, carried
+/// from one to the next. Returns at once without a limit, `Present` already
+/// waiting for the screen.
+pub(crate) fn pace_motion(due: &mut Instant) {
+    let fps = MOTION_FPS.load(Ordering::Relaxed);
+    if fps == VSYNC {
+        return;
+    }
+    let frame = Duration::from_secs_f64(1.0 / f64::from(fps.clamp(1, 1000)));
+    let now = Instant::now();
+    // After a pause, the beat starts anew.
+    *due = if now.saturating_duration_since(*due) > frame {
+        now + frame
+    } else {
+        *due + frame
+    };
+    // Half a refresh early: `Present` then waits for the screen's frame.
+    let early = glint_platform::frame_clock::refresh_period() / 2;
+    if let Some(rest) = due.checked_duration_since(now + early) {
+        std::thread::sleep(rest);
+    }
 }
 
 pub fn set_fps(fps: u32) {

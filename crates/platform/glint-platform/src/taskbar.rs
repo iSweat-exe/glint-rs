@@ -4,6 +4,10 @@
 
 //! Hiding Windows' taskbar, and putting it back whatever happens.
 //!
+//! Hiding it takes auto-hide, which frees its space; but apps that ask whether
+//! the taskbar hides itself then leave 2 px free at the edge of a maximized
+//! window. The tray listener answers them that it does not.
+//!
 //! A marker file holds the original state before anything is touched. Quit,
 //! Ctrl+C, panics and the end of the session restore it; if the process is
 //! killed, the next start finds the marker and restores first.
@@ -143,7 +147,8 @@ impl Tray for Explorer {
     }
 
     fn state(&self, main: HWND) -> u32 {
-        unsafe { SHAppBarMessage(ABM_GETSTATE, &mut appbar(main, 0)) as u32 }
+        // Explorer itself: the tray listener would answer as to another app.
+        explorer_first(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut appbar(main, 0)) as u32 })
     }
 
     fn set_state(&self, main: HWND, state: u32) {

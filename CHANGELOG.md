@@ -2,6 +2,45 @@
 
 One section per version, the newest first. Glint shows it after an update.
 
+## 0.4.0
+
+- Much smoother motion: the dock no longer draws at 30 frames a second. It now
+  follows your screen (VSync), or a limit of 60, 120, 144, 200 or 240 frames a
+  second (Settings > Animations).
+- New magnification: icons follow the pointer with no lag, and grow and shrink
+  without bouncing.
+- The dock comes out and goes away on a spring: turn it around halfway and it
+  keeps its momentum. It also answers sooner when the pointer reaches the
+  screen's edge.
+- When the dock moves to another screen, it is drawn there before it slides in.
+- Settings are now in eight pages: Appearance, Dock, Animations, Top bar,
+  Mascot, Claude, General and About.
+- What's new can be read again at any time, for every version and offline, in
+  Settings > About. Its popup now stays until you press "Continue".
+- The Claude logo replaces the orange dot in the top bar's drop.
+- The top bar can have a background of its own: dark, white, glass or
+  transparent (the default, as before), chosen apart from the drop's theme
+  (Settings > Top bar).
+- Window previews are larger, framed to each window's proportions, and no
+  longer shifted to the left of their frame.
+- New setting for the dock's padding, the margin around its content: small,
+  normal (as before) or spacious (Settings > Dock).
+- A slider sets the dock's height above the screen's edge, up to 100 px
+  (Settings > Dock). The settings stay open while the dock's size changes.
+- Settings are easier to use: a search box finds any setting, choices are large
+  cards with a drawing of the result, every setting says what it does, a
+  setting that has no effect is greyed out and says why, a changed slider shows
+  a Reset button, and the window is larger. It reopens on the page you left.
+  Their corners now follow the panel's, with the same margin all round.
+- Full width dock: put the icons on the left, in the middle or on the right,
+  with the widgets on the opposite side. The bar is lower, and no longer loses
+  its ends when the pointer is on it.
+- Widgets can be shown without their background (Settings > Dock).
+- "Always visible" (was "Reserve space") is now in Settings > Dock.
+- Fixed: with the Windows taskbar hidden, maximized windows of Chrome and of
+  apps built like it (Electron) left a thin line of wallpaper at the bottom of
+  the screen. Maximize an already maximized window again to see it go.
+
 ## 0.3.0
 
 - Genie effect: minimized windows are drawn into their icon in the dock, and come back out of it (Settings > Dock: off, fast, normal or slow). Its DLL method is the smoothest, but anti-cheat and antivirus software may object to it: the Standard one loads nothing into other programs.

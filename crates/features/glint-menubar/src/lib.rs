@@ -4,8 +4,8 @@
 
 //! The bar at the top of the screen: Glint's menu and the app in front on the
 //! left; the notification icons, the network, the sound, the battery, the
-//! keyboard's language and the clock on the right, floating over the
-//! wallpaper; in the middle, a drop (`drop.rs`).
+//! keyboard's language and the clock on the right; in the middle, a drop
+//! (`drop.rs`). Behind them, its ground (`ground.rs`), or the wallpaper.
 //!
 //! Its window is taller than the bar, clipped to what it shows: the bar, and
 //! the menu while it is open. Its strip of the screen is reserved, so that
@@ -15,6 +15,7 @@
 
 mod drop;
 mod glass;
+mod ground;
 
 use std::time::{Duration, Instant};
 
@@ -25,9 +26,10 @@ use glint_host::{MenuKind, Settings};
 use glint_i18n::pick;
 use glint_media::playback;
 use glint_platform::{self as win, HWND, RECT};
+use glint_settings::BarTheme;
 use glint_ui as ui;
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement,
+    AnyElement, App, AppContext, Bounds, Context, Entity, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Render, ScrollDelta, ScrollEvent, SharedString,
     StatefulInteractiveElement, Styled, Task, Window, WindowBackgroundAppearance, WindowBounds,
     WindowHandle, WindowKind, WindowOptions, div, px,
@@ -72,6 +74,10 @@ pub fn open(settings: Entity<Settings>, menus: OpenMenu, cx: &mut App) -> Option
             is_movable: false,
             is_resizable: false,
             is_minimizable: false,
+            // Never active: the chosen frame rate limits it (ui::frames), not
+            // GPUI's 30 a second.
+            inactive_frame_interval: None,
+            low_power_frame_interval: None,
             ..Default::default()
         },
         |window, cx| cx.new(|cx| View::new(settings, menus, window, cx)),
@@ -193,7 +199,7 @@ impl View {
     }
 
     /// At the top of its screen, its strip reserved and its window clipped.
-    fn place(&mut self, window: &mut Window, cx: &App) {
+    fn place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(now) = win::window_rect(self.hwnd) else {
             return;
         };
@@ -277,13 +283,20 @@ impl View {
             win::set_region(self.hwnd, win::region(&region));
             self.region = region;
         }
-        let theme = self.settings.read(cx).v.menu_bar_theme;
+        let (theme, bar_theme) = {
+            let v = &self.settings.read(cx).v;
+            (v.menu_bar_theme, v.menu_bar_background)
+        };
         let drop = drop::shows().map(|shows| {
             let to = self.open.target().max(self.open.at(Instant::now()));
             drop::size(&shows, to)
         });
-        self.glass
-            .follow(theme, self.hwnd, wanted, monitor.rect, k, drop);
+        let opened = self
+            .glass
+            .follow(theme, bar_theme, self.hwnd, wanted, monitor.rect, k, drop);
+        if opened {
+            cx.notify();
+        }
     }
 
     /// The cursor is on the bar or on its open menu.
@@ -468,9 +481,36 @@ impl View {
     }
 }
 
+/// What the bar's text and icons are drawn with, on its ground.
+#[derive(Clone, Copy)]
+struct Ink {
+    fg: Hsla,
+    hover: Hsla,
+    /// On the wallpaper: white, with a shadow for the light ones.
+    floating: bool,
+}
+
+impl Ink {
+    fn on(bar: BarTheme, glass: &ui::Theme) -> Self {
+        if bar == BarTheme::Transparent {
+            return Self {
+                fg: gpui::white(),
+                hover: gpui::white().opacity(0.16),
+                floating: true,
+            };
+        }
+        let look = drop::look(bar, 0.0, glass);
+        Self {
+            fg: look.fg,
+            hover: look.hover,
+            floating: false,
+        }
+    }
+}
+
 /// A clickable part of the bar.
-fn item(id: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
-    let hover = gpui::white().opacity(0.16);
+fn item(id: impl Into<SharedString>, ink: Ink) -> gpui::Stateful<gpui::Div> {
+    let hover = ink.hover;
     div()
         .id(id.into())
         .h(px(HEIGHT - 10.0))
@@ -483,14 +523,24 @@ fn item(id: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
         .hover(move |s| s.bg(hover))
 }
 
-/// Text floating on the wallpaper.
-fn label(text: impl Into<SharedString>, size: f32) -> AnyElement {
+/// The bar's text.
+fn label(text: impl Into<SharedString>, size: f32, ink: Ink) -> AnyElement {
     let text = text.into();
-    drop::floating(move |color| ui::strong(text.clone(), size, color).into_any_element())
+    let draw = move |color| ui::strong(text.clone(), size, color).into_any_element();
+    if ink.floating {
+        drop::floating(draw)
+    } else {
+        draw(ink.fg)
+    }
 }
 
-fn icon(name: &'static str, size: f32) -> AnyElement {
-    drop::floating(move |color| ui::glyph(name, size, color).into_any_element())
+fn icon(name: &'static str, size: f32, ink: Ink) -> AnyElement {
+    let draw = move |color| ui::glyph(name, size, color).into_any_element();
+    if ink.floating {
+        drop::floating(draw)
+    } else {
+        draw(ink.fg)
+    }
 }
 
 fn device_icon(kind: glint_controls::bluetooth::Kind) -> &'static str {
@@ -508,13 +558,13 @@ fn device_icon(kind: glint_controls::bluetooth::Kind) -> &'static str {
 }
 
 /// The PC's battery: filled to its level, green and with a bolt on the mains.
-fn battery_icon(level: f32, plugged: bool) -> impl IntoElement {
-    let fill = if plugged {
-        gpui::rgb(0x34c759)
+fn battery_icon(level: f32, plugged: bool, ink: Ink) -> impl IntoElement {
+    let fill: Hsla = if plugged {
+        gpui::rgb(0x34c759).into()
     } else if level <= 0.2 {
-        gpui::rgb(0xff453a)
+        gpui::rgb(0xff453a).into()
     } else {
-        gpui::rgb(0xffffff)
+        ink.fg
     };
     div()
         .flex()
@@ -527,7 +577,7 @@ fn battery_icon(level: f32, plugged: bool) -> impl IntoElement {
                 .h(px(11.0))
                 .rounded(px(3.0))
                 .border_1()
-                .border_color(gpui::white().opacity(0.85))
+                .border_color(ink.fg.opacity(0.85))
                 .child(
                     div()
                         .absolute()
@@ -539,11 +589,11 @@ fn battery_icon(level: f32, plugged: bool) -> impl IntoElement {
                         .bg(fill),
                 )
                 .children(plugged.then(|| {
-                    div().absolute().left(px(6.0)).top(px(0.0)).child(ui::glyph(
-                        "bolt",
-                        9.0,
-                        gpui::white(),
-                    ))
+                    div()
+                        .absolute()
+                        .left(px(6.0))
+                        .top(px(0.0))
+                        .child(ui::glyph("bolt", 9.0, ink.fg))
                 })),
         )
         .child(
@@ -551,17 +601,22 @@ fn battery_icon(level: f32, plugged: bool) -> impl IntoElement {
                 .w(px(2.0))
                 .h(px(4.0))
                 .rounded(px(1.0))
-                .bg(gpui::white().opacity(0.85)),
+                .bg(ink.fg.opacity(0.85)),
         )
 }
 
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.settings.read(cx).v.menu_bar_theme;
+        let (theme, bar_theme) = {
+            let v = &self.settings.read(cx).v;
+            (v.menu_bar_theme, v.menu_bar_background)
+        };
+        let glassy = ui::Theme::new(&self.settings.read(cx).v, self.glass.is_on());
+        let ink = Ink::on(bar_theme, &glassy);
         let at = glint_platform::frame_clock::next_vblank();
         let open = self.open.at(at);
         if !self.open.done(at) {
-            window.request_animation_frame();
+            ui::frames::next_frame(window);
         }
         let width = win::client_rect(self.hwnd)
             .map_or(0.0, |w| (w.right - w.left) as f32 / window.scale_factor());
@@ -579,7 +634,7 @@ impl Render for View {
         let shown = if self.tray_open { TRAY } else { 0 };
         let icons = tray.iter().take(shown).enumerate().map(|(i, icon)| {
             let (left, right) = (icon.path.clone(), icon.path.clone());
-            item(format!("menu-bar-tray-{i}"))
+            item(format!("menu-bar-tray-{i}"), ink)
                 .aria_label(SharedString::from(icon.name.clone()))
                 .child(match &icon.icon {
                     Some(png) => div()
@@ -608,8 +663,8 @@ impl Render for View {
                 "speaker"
             };
             // A click mutes, the wheel changes the volume.
-            item("menu-bar-sound")
-                .child(icon(glyph, 14.0))
+            item("menu-bar-sound", ink)
+                .child(icon(glyph, 14.0, ink))
                 .aria_label(SharedString::from(format!("{:.0}%", volume * 100.0)))
                 .on_click(move |_, _, _| glint_media::audio::mute_master(!muted))
                 .on_scroll(move |e: &ScrollEvent, _, _| {
@@ -625,7 +680,7 @@ impl Render for View {
         });
 
         let chevron = (!tray.is_empty()).then(|| {
-            item("menu-bar-chevron")
+            item("menu-bar-chevron", ink)
                 .child(icon(
                     if self.tray_open {
                         "chevron-right"
@@ -633,6 +688,7 @@ impl Render for View {
                         "tray-chevron"
                     },
                     13.0,
+                    ink,
                 ))
                 .on_click(cx.listener(|bar, _, _, cx| {
                     bar.tray_open = !bar.tray_open;
@@ -648,10 +704,10 @@ impl Render for View {
             .take(DEVICES)
             .enumerate()
             .map(|(i, (device, level))| {
-                item(format!("menu-bar-device-{i}"))
+                item(format!("menu-bar-device-{i}"), ink)
                     .aria_label(SharedString::from(device.name.clone()))
-                    .child(icon(device_icon(device.kind), 14.0))
-                    .child(label(format!("{level}%"), 12.0))
+                    .child(icon(device_icon(device.kind), 14.0, ink))
+                    .child(label(format!("{level}%"), 12.0, ink))
                     .on_click(|_, _, _| glint_controls::bluetooth::open_settings())
             });
 
@@ -663,41 +719,41 @@ impl Render for View {
             .children(chevron)
             .children(devices)
             .children(battery.map(|b| {
-                item("menu-bar-battery")
+                item("menu-bar-battery", ink)
                     .aria_label(SharedString::from(format!("{:.0}%", b.level * 100.0)))
-                    .child(battery_icon(b.level, b.plugged))
+                    .child(battery_icon(b.level, b.plugged, ink))
                     .on_click(|_, _, _| win::process::open("ms-settings:batterysaver"))
             }))
             .children(sound)
             .child(
-                item("menu-bar-network")
-                    .child(icon("wifi", 14.0))
+                item("menu-bar-network", ink)
+                    .child(icon("wifi", 14.0, ink))
                     .on_click(|_, _, _| win::process::open("ms-availablenetworks:")),
             )
             .children(bluetooth.as_ref().and_then(|d| d.radio).map(|on| {
-                item("menu-bar-bluetooth")
+                item("menu-bar-bluetooth", ink)
                     .opacity(if on { 1.0 } else { 0.45 })
-                    .child(icon("bluetooth", 14.0))
+                    .child(icon("bluetooth", 14.0, ink))
                     .on_click(|_, _, _| glint_controls::bluetooth::open_settings())
             }))
             .children(language.map(|(code, _)| {
-                item("menu-bar-language")
-                    .child(label(code, 12.0))
+                item("menu-bar-language", ink)
+                    .child(label(code, 12.0, ink))
                     .on_click(|_, _, _| glint_controls::next_language())
             }))
             .child(
-                item("menu-bar-quick-settings")
-                    .child(icon("quick-settings", 14.0))
+                item("menu-bar-quick-settings", ink)
+                    .child(icon("quick-settings", 14.0, ink))
                     .on_click(|_, _, _| glint_controls::quick_settings()),
             )
             .child(
-                item("menu-bar-clock")
-                    .child(label(win::time::local_time_text(), 12.5))
+                item("menu-bar-clock", ink)
+                    .child(label(win::time::local_time_text(), 12.5, ink))
                     .on_click(|_, _, _| glint_controls::notifications()),
             )
             .child(
-                item("menu-bar-bell")
-                    .child(icon(if quiet { "bell-off" } else { "bell" }, 14.0))
+                item("menu-bar-bell", ink)
+                    .child(icon(if quiet { "bell-off" } else { "bell" }, 14.0, ink))
                     .on_click(|_, _, _| glint_controls::notifications()),
             );
 
@@ -706,8 +762,8 @@ impl Render for View {
             .items_center()
             .gap(px(4.0))
             .child(
-                item("menu-bar-glint")
-                    .child(icon("command", 15.0))
+                item("menu-bar-glint", ink)
+                    .child(icon("command", 15.0, ink))
                     .on_click(cx.listener(|bar, _, window, cx| {
                         bar.menu = !bar.menu;
                         // This press must not close what it opens.
@@ -721,25 +777,61 @@ impl Render for View {
                     .pl(px(4.0))
                     .child(ui::app_tile(&self.seen.path, &self.seen.app, 18.0))
             }))
-            .child(div().px(px(6.0)).child(label(self.seen.app.clone(), 13.0)));
+            .child(
+                div()
+                    .px(px(6.0))
+                    .child(label(self.seen.app.clone(), 13.0, ink)),
+            );
 
-        let glassy = ui::Theme::new(&self.settings.read(cx).v, self.glass.is_on());
         let shows = drop::shows();
+        let under_drop = drop::worn(theme, bar_theme) == BarTheme::Glass;
         self.glass.draw(
-            shows.as_ref().map(|s| (drop::size(s, open), open)),
+            bar_theme == BarTheme::Glass,
+            shows
+                .as_ref()
+                .filter(|_| under_drop)
+                .map(|s| (drop::size(s, open), open)),
             width,
             !self.open.done(at),
             window.scale_factor(),
         );
-        let drop = shows.map(|shows| self.drop_view(&shows, theme, &glassy, open, width, cx));
-        // The menu keeps a ground of its own in every theme (no glass under it).
-        let ground = ui::Theme::new(&self.settings.read(cx).v, false);
-        let look = drop::look(theme, 1.0, &ground);
+        // The bar's ground, not tinting a see-through drop a second time.
+        let ground = (bar_theme != BarTheme::Transparent).then(|| {
+            let look = drop::look(bar_theme, 0.0, &glassy);
+            let hole = shows.as_ref().filter(|_| under_drop).map(|s| {
+                let (w, h) = drop::size(s, open);
+                ground::Hole {
+                    x: (width - w) / 2.0,
+                    w,
+                    h,
+                    r: drop::radius(open, w, h),
+                }
+            });
+            // The glass has a highlight of its own along the bottom.
+            let line = if bar_theme == BarTheme::Glass {
+                gpui::transparent_black()
+            } else {
+                look.stroke
+            };
+            ground::ground(look.fill, line, hole)
+        });
+        let drop =
+            shows.map(|shows| self.drop_view(&shows, theme, bar_theme, &glassy, open, width, cx));
+        // The menu keeps a ground of its own in every theme (no glass under
+        // it): the bar's, else the drop's.
+        let opaque = ui::Theme::new(&self.settings.read(cx).v, false);
+        let menu_theme = if bar_theme == BarTheme::Transparent {
+            theme
+        } else {
+            bar_theme
+        };
+        let look = drop::look(menu_theme, 1.0, &opaque);
 
         div()
             .size_full()
             .relative()
             .font_family(ui::FONT)
+            .children(ground)
             .child(
                 div()
                     .w_full()

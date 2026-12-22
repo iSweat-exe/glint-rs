@@ -87,6 +87,9 @@ pub fn open(id: &str, pixel: f32, cx: &mut App) -> Option<Mascot> {
             is_movable: false,
             is_resizable: false,
             is_minimizable: false,
+            // Never active: its own clock paces it, not GPUI's 30 a second.
+            inactive_frame_interval: None,
+            low_power_frame_interval: None,
             ..Default::default()
         },
         |window, cx| cx.new(|cx| View::new(pack, pixel, window, cx)),

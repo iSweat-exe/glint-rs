@@ -69,6 +69,9 @@ impl Shifts {
 struct Row {
     widths: Vec<f32>,
     gap: f32,
+    /// An item with room before and after it (the apps of a full-width bar
+    /// with the widgets apart): its place in the list, and the room.
+    around: Option<(usize, f32, f32)>,
 }
 
 impl Row {
@@ -76,8 +79,13 @@ impl Row {
         let mut lefts = vec![0.0; self.widths.len()];
         let mut x = 0.0;
         for i in order {
+            let (before, after) = match self.around {
+                Some((at, before, after)) if at == i => (before, after),
+                _ => (0.0, 0.0),
+            };
+            x += before;
             lefts[i] = x;
-            x += self.widths[i] + self.gap;
+            x += self.widths[i] + self.gap + after;
         }
         lefts
     }
@@ -97,10 +105,14 @@ impl Row {
     /// `dx` kept within the row.
     fn clamp(&self, from: usize, dx: f32) -> f32 {
         let rest = self.rest();
+        let room_after = self
+            .around
+            .filter(|(at, ..)| at + 1 == self.widths.len())
+            .map_or(0.0, |(.., after)| after);
         let end = rest
             .last()
             .zip(self.widths.last())
-            .map_or(0.0, |(x, w)| x + w);
+            .map_or(0.0, |(x, w)| x + w + room_after);
         dx.clamp(-rest[from], end - self.widths[from] - rest[from])
     }
 
@@ -126,10 +138,16 @@ impl Dock {
             List::Slots => Row {
                 widths: self.layout.iter().map(|s| self.slot_width(*s)).collect(),
                 gap: self.m.gap,
+                around: self
+                    .layout
+                    .iter()
+                    .position(|s| *s == Slot::Apps)
+                    .map(|at| (at, self.spread_drawn.before, self.spread_drawn.after)),
             },
             List::Apps => Row {
                 widths: vec![self.m.app_slot; self.pinned_count()],
                 gap: 0.0,
+                around: None,
             },
         }
     }
@@ -312,6 +330,7 @@ mod tests {
         Row {
             widths: vec![64.0, 8.0, 208.0, 64.0],
             gap: 8.0,
+            around: None,
         }
     }
 

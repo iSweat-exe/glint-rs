@@ -119,7 +119,7 @@ impl Dock {
         if moving {
             // What the cursor is on changes under it: not a rest on an app.
             self.hover_since = self.hover_since.map(|_| Instant::now());
-            window.request_animation_frame();
+            glint_ui::frames::next_frame(window);
         }
         self.scroll_last = moving.then_some(at);
         self.view = Some(View {

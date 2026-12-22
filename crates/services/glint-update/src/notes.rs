@@ -2,8 +2,9 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! "What's new": the notes of the version that was just installed, shown
-//! once, the first time it runs.
+//! "What's new": the notes of the version that was just installed, shown the
+//! first time it runs until "Continue", and every version's notes, to be
+//! read again in Settings.
 
 use std::path::PathBuf;
 
@@ -64,19 +65,48 @@ pub enum Block {
     Paragraph(String),
 }
 
-/// Lines starting with "-", "*" or "•" are a list; "#" lines are headings.
+/// Lines starting with "-", "*" or "•" are a list; "#" lines are headings;
+/// an indented line goes on with the one before.
 pub fn blocks(text: &str) -> Vec<Block> {
-    text.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .map(|l| {
-            if let Some(item) = l.strip_prefix(['-', '*', '•']) {
-                Block::Item(item.trim().to_string())
-            } else if l.starts_with('#') {
-                Block::Heading(l.trim_start_matches('#').trim().to_string())
-            } else {
-                Block::Paragraph(l.to_string())
-            }
+    let mut out: Vec<Block> = Vec::new();
+    for line in text.lines() {
+        let l = line.trim();
+        if l.is_empty() {
+            continue;
+        }
+        if let Some(item) = l.strip_prefix(['-', '*', '•']) {
+            out.push(Block::Item(item.trim().to_string()));
+        } else if l.starts_with('#') {
+            out.push(Block::Heading(l.trim_start_matches('#').trim().to_string()));
+        } else if let Some(Block::Item(s) | Block::Paragraph(s)) = out.last_mut()
+            && line.starts_with([' ', '\t'])
+        {
+            s.push(' ');
+            s.push_str(l);
+        } else {
+            out.push(Block::Paragraph(l.to_string()));
+        }
+    }
+    out
+}
+
+/// Every version's notes, the newest first: those of the changelog this Glint
+/// was built with.
+pub fn history() -> Vec<(&'static str, Vec<Block>)> {
+    versions(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../CHANGELOG.md"
+    )))
+}
+
+/// The "## <version>" sections of a changelog.
+fn versions(changelog: &str) -> Vec<(&str, Vec<Block>)> {
+    changelog
+        .split("\n## ")
+        .skip(1)
+        .filter_map(|section| {
+            let (version, notes) = section.split_once('\n')?;
+            Some((version.trim(), blocks(notes)))
         })
         .collect()
 }
@@ -84,6 +114,28 @@ pub fn blocks(text: &str) -> Vec<Block> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wrapped_line_goes_on_with_its_item() {
+        assert_eq!(
+            blocks("- One\n  two.\n- Three"),
+            [Block::Item("One two.".into()), Block::Item("Three".into())]
+        );
+    }
+
+    #[test]
+    fn the_changelog_is_read_version_by_version() {
+        let all = versions("# Changelog\n\nIntro.\n\n## 2.0.0\n\n- New\n\n## 1.0.0\n\n- Old\n");
+        assert_eq!(
+            all,
+            [
+                ("2.0.0", vec![Block::Item("New".into())]),
+                ("1.0.0", vec![Block::Item("Old".into())]),
+            ]
+        );
+        // This build's own version is in the one it was built with.
+        assert!(history().iter().any(|(v, _)| *v == VERSION));
+    }
 
     #[test]
     fn notes_become_blocks() {

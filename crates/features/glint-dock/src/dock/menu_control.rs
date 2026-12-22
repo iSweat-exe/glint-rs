@@ -95,14 +95,15 @@ impl Dock {
                     .into()
             }
             MenuKind::Preview => {
-                let (windows, ui, thumbs, app) = (
+                let (windows, height, ui, thumbs, app) = (
                     self.previewed.clone(),
+                    self.previewed_height,
                     self.ui.0 as isize,
                     self.thumbs.clone(),
                     self.previewed_app.clone(),
                 );
                 glint_host::view(&ctx, cx, move |ctx, _| {
-                    Previews::new(ctx, windows, ui, thumbs, app)
+                    Previews::new(ctx, windows, height, ui, thumbs, app)
                 })
                 .into()
             }
@@ -118,7 +119,7 @@ impl Dock {
                 .v
                 .folder(&self.folder)
                 .map_or((0.0, 0.0), folder::size),
-            MenuKind::Preview => preview::size(&self.previewed),
+            MenuKind::Preview => preview::size(&self.previewed, self.previewed_height),
             MenuKind::Widget => widget_settings::size(&self.widget, &self.settings.read(cx).v),
             MenuKind::Tray => {
                 let icons = glint_desktop::tray::items().map_or(8, |i| i.len().max(1));
@@ -207,9 +208,47 @@ impl Dock {
         cx.notify();
     }
 
+    /// The notes of the update just installed stay until "Continue": neither
+    /// a click elsewhere nor another app in front takes them away.
+    pub(super) fn holds_menu(&self) -> bool {
+        self.open_menu() == Some(MenuKind::WhatsNew) && glint_update::pending_whats_new().is_some()
+    }
+
+    /// The settings stay over the bar (under it, at the top) as it changes:
+    /// its size and place are set in them.
+    pub(super) fn seat_settings(&mut self, window: &Window) {
+        let pill = self.pill(window);
+        let top = self.top;
+        for m in &mut self.menus {
+            if m.kind != MenuKind::Settings || m.closing() {
+                continue;
+            }
+            let y = if top {
+                pill.y + pill.h + menus::POPOVER_GAP
+            } else {
+                (pill.y - menus::POPOVER_GAP - m.shape.h).max(menus::POPOVER_EDGE)
+            };
+            m.shape.y = y;
+            // It closes towards the bar, on whichever side that is now.
+            (m.grow.origin.1, m.grow.nudge) = if top {
+                (y, -menus::NUDGE)
+            } else {
+                (y + m.shape.h, menus::NUDGE)
+            };
+        }
+    }
+
+    /// Closes what was placed by the bar as it was; the settings, which change
+    /// it, stay.
+    pub(super) fn close_menus_of_old_bar(&mut self, cx: &mut Context<Self>) {
+        if self.open_menu() != Some(MenuKind::Settings) {
+            self.close_menus(cx);
+        }
+    }
+
     pub fn close_menus(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
-        if self.menus.iter().all(Menu::closing) {
+        if self.holds_menu() || self.menus.iter().all(Menu::closing) {
             return;
         }
         for m in &mut self.menus {
@@ -343,9 +382,11 @@ impl Dock {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
+        let spread = self.spread(window, 0.0);
         let mut at = self.content_left(window) + self.m.pad;
         let mut slot = 0;
-        for s in &self.layout {
+        for (i, s) in self.layout.iter().enumerate() {
+            at += self.lead(&spread, i);
             let w = self.slot_width(*s);
             if x < at + w / 2.0 {
                 break;
@@ -358,8 +399,8 @@ impl Dock {
             Dragged::Slot(id) => self.change(cx, |d| d.add_slot(&id, Some(slot))),
             Dragged::App(app) => {
                 let place = self
-                    .apps_left()
-                    .map(|left| ((x - self.content_left(window) - left) / self.m.app_slot).round())
+                    .apps_x(window)
+                    .map(|from| ((x - from) / self.m.app_slot).round())
                     .map(|i| i.max(0.0) as usize);
                 self.change(cx, |d| d.pin(app, place));
             }

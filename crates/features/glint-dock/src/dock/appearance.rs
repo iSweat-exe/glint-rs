@@ -19,12 +19,17 @@ impl Dock {
         if before.as_ref().is_none_or(|b| b.glass != s.glass) {
             glass::set_look(glass_look(&s.glass));
         }
-        if before.as_ref().is_none_or(|b| b.glass_fps != s.glass_fps) {
+        if before
+            .as_ref()
+            .is_none_or(|b| b.capture_fps() != s.capture_fps() || b.frame_rate != s.frame_rate)
+        {
             // GLINT_GLASS_FPS (0 = every refresh) wins over the setting.
             let env = std::env::var("GLINT_GLASS_FPS")
                 .ok()
                 .and_then(|v| v.parse().ok());
-            glass::set_fps(env.unwrap_or(s.glass_fps.cap()));
+            glass::set_fps(env.unwrap_or(s.capture_fps()));
+            glass::set_motion_fps(s.frame_rate.cap());
+            glint_ui::frames::set_cap(s.frame_rate.cap());
         }
         if changed_genie(before.as_ref(), &s) {
             glint_genie::set_dll(s.genie_method == GenieMethod::Dll);
@@ -51,7 +56,7 @@ impl Dock {
         if m != self.m || top != self.top {
             self.m = m;
             // Their places were those of the bar before.
-            self.close_menus(cx);
+            self.close_menus_of_old_bar(cx);
             if top != self.top {
                 self.top = top;
                 // From the other edge.
@@ -62,6 +67,7 @@ impl Dock {
                 }
             }
         }
+        self.arrange = layout::arrangement(&s);
         let layout = layout::slots(&s);
         if layout != self.layout {
             // A widget just added, or resized, comes in view.

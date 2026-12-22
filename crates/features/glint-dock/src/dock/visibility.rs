@@ -14,23 +14,34 @@ impl Dock {
     }
 
     pub(super) fn show_windows(&mut self, window: &mut Window) {
+        self.set_mapped(true);
         if !self.hidden {
             return;
         }
         // The last frames of both windows were drawn with nothing on screen.
         self.hidden = false;
-        self.show_glass(true);
-        win::set_visible(self.ui, true);
         self.placed = None; // the target was cleared on hide
         self.place_glass(window);
         window.refresh();
     }
 
+    /// The dock is away: its region is empty, so nothing of it shows or takes
+    /// clicks, and the glass rests. The windows stay, ready to show a frame
+    /// at once.
     pub(super) fn hide_windows(&mut self) {
         self.hidden = true;
         glass::set_target(None);
-        win::set_visible(self.ui, false);
-        self.show_glass(false);
+    }
+
+    /// Takes both windows off the screen, or back: only under a full screen
+    /// app, which a window over it, even an empty one, could slow down.
+    fn set_mapped(&mut self, on: bool) {
+        if self.mapped == on {
+            return;
+        }
+        self.mapped = on;
+        self.show_glass(on);
+        win::set_visible(self.ui, on);
     }
 
     pub(super) fn slide_to(&mut self, to: f32, cx: &mut Context<Self>) {
@@ -38,10 +49,10 @@ impl Dock {
             return;
         }
         let timing = self.settings.read(cx).v.timing;
-        let (ms, curve) = if to != 0.0 {
-            (timing.sink_ms, SINK)
+        let ms = if to != 0.0 {
+            timing.sink_ms
         } else {
-            (timing.rise_ms, RISE)
+            timing.rise_ms
         };
         // Windows' animation effects off: the bar goes and comes at once.
         let time = if self.animations {
@@ -49,7 +60,7 @@ impl Dock {
         } else {
             Duration::ZERO
         };
-        self.slide = self.slide.retarget(Instant::now(), to, time, curve);
+        self.slide = self.slide.spring_to(Instant::now(), to, time);
         glass::set_slide(self.slide);
         cx.notify();
     }
@@ -136,7 +147,7 @@ impl Dock {
             };
             // A drag from the gallery goes out of it.
             let outside = win::mouse_button_down() && !on_shapes && !cx.has_active_drag();
-            if outside || away {
+            if (outside || away) && !self.holds_menu() {
                 log::debug!("dock: menu closed (outside {outside}, away {away})");
                 self.close_menus(cx);
             }
@@ -239,6 +250,9 @@ impl Dock {
             }
             return;
         }
+        if self.hidden {
+            self.set_mapped(!full_screen);
+        }
         // Away, or going away.
         let pushed = !full_screen && self.at_edge(cursor, dock, &monitor);
         if !covered || pushed {
@@ -325,16 +339,30 @@ impl Dock {
                 return;
             }
             // There once the window is.
-            let arrived = win::client_rect(self.ui).is_some_and(|c| {
+            let there = win::client_rect(self.ui).is_some_and(|c| {
                 let x = (c.left + c.right) / 2;
                 x >= there.rect.left && x < there.rect.right
             });
-            if arrived {
-                self.moving = None;
-                self.last_over = now;
-                self.show_windows(window);
-                self.place_glass(window);
-                self.slide_to(0.0, cx);
+            if !there {
+                return;
+            }
+            match self.landed {
+                // The dock is drawn at this screen's scale, still out of
+                // sight, before it rises: its first frame there is the slow one.
+                None => {
+                    self.landed = Some(now);
+                    self.show_windows(window);
+                    self.place_glass(window);
+                    window.refresh();
+                }
+                Some(since) if self.drawn > since || now - since >= DRAWN_LIMIT => {
+                    self.landed = None;
+                    self.moving = None;
+                    self.last_over = now;
+                    self.slide_to(0.0, cx);
+                    self.update_region(window, now);
+                }
+                Some(_) => {}
             }
             return;
         }
@@ -364,9 +392,31 @@ impl Dock {
                 if now - since >= SUMMON {
                     self.summon = None;
                     self.moving = Some(to);
+                    self.landed = None;
                     self.slide_to(self.away(), cx);
                 }
             }
+        }
+    }
+
+    /// When to look again: at the screen's pace while the dock changes
+    /// screen, or with the cursor near the edge that calls it.
+    pub(super) fn next_poll(&self) -> Duration {
+        let near_edge = || {
+            win::cursor().is_some_and(|p| {
+                win::monitor_at(p.x, p.y).is_some_and(|m| {
+                    if self.top {
+                        p.y < m.rect.top + NEAR_EDGE
+                    } else {
+                        p.y >= m.rect.bottom - NEAR_EDGE
+                    }
+                })
+            })
+        };
+        if self.moving.is_some() || ((self.hidden || self.summon.is_some()) && near_edge()) {
+            POLL_NEAR
+        } else {
+            POLL
         }
     }
 
@@ -428,6 +478,8 @@ impl Dock {
             return;
         }
         self.previewed_app = (a.app.path.clone(), a.app.name.clone());
+        let room = Self::area(window).0 - 2.0 * crate::menus::POPOVER_EDGE;
+        self.previewed_height = crate::preview::thumb_height(&windows, room);
         self.previewed = windows;
         self.preview_left = now;
         let anchor = self.anchor(Item::App(i));

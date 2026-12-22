@@ -28,7 +28,7 @@ use glint_platform::http;
 use parking_lot::Mutex;
 
 pub use glint_core::product::VERSION;
-pub use notes::{Block, WhatsNew, blocks, mark_whats_new_shown, pending_whats_new};
+pub use notes::{Block, WhatsNew, blocks, history, mark_whats_new_shown, pending_whats_new};
 
 /// The feed, a release asset of the repository.
 const ENDPOINT: &str =

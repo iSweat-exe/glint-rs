@@ -19,7 +19,7 @@
 //! it for an Explorer restart.
 
 use std::ffi::c_void;
-use std::sync::OnceLock;
+use std::sync::{Once, OnceLock};
 
 use parking_lot::Mutex;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -254,22 +254,41 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
+// App bar messages and the state's bit (shellapi.h).
+const ABM_GETSTATE: u32 = 4;
+const ABM_GETAUTOHIDEBAR: u32 = 7;
+const ABM_GETAUTOHIDEBAREX: u32 = 11;
+const ABS_AUTOHIDE: isize = 1;
+
+/// What an app asks about an auto-hidden taskbar, to leave it two free pixels
+/// at the edge of a maximized window. Chromium, so Chrome and Electron, asks
+/// for the bar of each edge, and finding none, whether the taskbar hides
+/// itself: both are answered no.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Question {
+    /// Is there an auto-hidden bar on this edge?
+    BarOnEdge,
+    /// The taskbar's state.
+    State,
+}
+
 /// An app bar message (`dwData` 0) is the `APPBARDATA`, 40 bytes on every
 /// Windows of today, then which `ABM_` it is.
-unsafe fn asks_for_auto_hide_bar(cd: &CopyData) -> bool {
+fn question(message: &[u8]) -> Option<Question> {
     const AT: usize = 40;
-    const ABM_GETAUTOHIDEBAR: u32 = 7;
-    const ABM_GETAUTOHIDEBAREX: u32 = 11;
-    if (cd.len as usize) < AT + 4 {
-        return false;
+    let id = message.get(AT..AT + 4)?.try_into().ok()?;
+    match u32::from_le_bytes(id) {
+        ABM_GETAUTOHIDEBAR | ABM_GETAUTOHIDEBAREX => Some(Question::BarOnEdge),
+        ABM_GETSTATE => Some(Question::State),
+        _ => None,
     }
-    let message = unsafe {
-        (cd.data as *const u8)
-            .add(AT)
-            .cast::<u32>()
-            .read_unaligned()
-    };
-    message == ABM_GETAUTOHIDEBAR || message == ABM_GETAUTOHIDEBAREX
+}
+
+/// Says once that an app was answered: a log without it, with the line under
+/// the windows still there, means the questions do not come here.
+fn answered() {
+    static SAID: Once = Once::new();
+    SAID.call_once(|| log::info!("tray: told an app the taskbar does not hide itself"));
 }
 
 unsafe fn on_copy_data(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -279,10 +298,21 @@ unsafe fn on_copy_data(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         };
         if !cd.data.is_null() {
             match cd.kind {
-                // An app asks whether an auto-hidden bar borders its screen,
-                // to leave it two free pixels. Glint's is not to come out.
-                0 if glint_platform::taskbar::is_hidden() && asks_for_auto_hide_bar(cd) => {
-                    return LRESULT(0);
+                // Glint's hidden taskbar is not to come out: no room for it.
+                0 if glint_platform::taskbar::is_hidden() => {
+                    let data = std::slice::from_raw_parts(cd.data as *const u8, cd.len as usize);
+                    match question(data) {
+                        Some(Question::BarOnEdge) => {
+                            answered();
+                            return LRESULT(0);
+                        }
+                        Some(Question::State) => {
+                            answered();
+                            let state = forward(hwnd, wparam, lparam);
+                            return LRESULT(state.0 & !ABS_AUTOHIDE);
+                        }
+                        None => {}
+                    }
                 }
                 1 => {
                     // Older apps send a shorter NOTIFYICONDATA: copy what is there.
@@ -316,6 +346,13 @@ unsafe fn on_copy_data(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
                 _ => {}
             }
         }
+        forward(hwnd, wparam, lparam)
+    }
+}
+
+/// The message, to Explorer's taskbar, and its answer.
+unsafe fn forward(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe {
         match real_tray() {
             Some(real) => SendMessageW(real, WM_COPYDATA, Some(wparam), Some(lparam)),
             None => DefWindowProcW(hwnd, WM_COPYDATA, wparam, lparam),
@@ -468,6 +505,21 @@ mod tests {
 
         note(&mut icons, NIM_DELETE, &data(0x1234, 7, 0), true);
         assert!(icons.is_empty());
+    }
+
+    #[test]
+    fn the_questions_about_auto_hide_are_told_apart() {
+        let message = |id: u32| {
+            let mut m = vec![0u8; 40];
+            m.extend(id.to_le_bytes());
+            m
+        };
+        assert_eq!(question(&message(4)), Some(Question::State));
+        assert_eq!(question(&message(7)), Some(Question::BarOnEdge));
+        assert_eq!(question(&message(11)), Some(Question::BarOnEdge));
+        // ABM_SETPOS, and a message too short to say.
+        assert_eq!(question(&message(3)), None);
+        assert_eq!(question(&[0; 40]), None);
     }
 
     #[test]

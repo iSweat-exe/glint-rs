@@ -11,6 +11,8 @@
 
 use std::time::Duration;
 
+use crate::motion;
+
 /// The sizes the setting allows.
 pub const MIN: f32 = 1.2;
 pub const MAX: f32 = 2.0;
@@ -45,8 +47,38 @@ pub fn extra(max: f32, slot: f32) -> f32 {
     (REACH * slot * (max - 1.0)).ceil()
 }
 
-/// An icon's scale, following its target closely and settling without bounce
-/// (stiffness 520, damping 40, mass 0.6: over-damped).
+/// Where the cursor is on a row of `n` icons at rest, when it is `at` px from
+/// the end of the row that stays put and the row grows towards it. The icons
+/// before the cursor push it on: what is magnified must be what it is on.
+pub fn unstretch(at: f32, n: usize, max: f32, slot: f32) -> f32 {
+    // Where a point of the row at rest is once the icons have grown.
+    let grown = |x: f32| {
+        x + (0..n)
+            .map(|i| {
+                let under = ((x - slot * i as f32) / slot).clamp(0.0, 1.0);
+                slot * (scale(x - slot * (i as f32 + 0.5), max, slot) - 1.0) * under
+            })
+            .sum::<f32>()
+    };
+    // Never further than `at` itself: growing only pushes on.
+    let (mut lo, mut hi) = (at - extra(max, slot), at);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.0;
+        if grown(mid) < at {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + hi) / 2.0
+}
+
+/// How fast the magnification comes and goes: about 0.2 s.
+const OMEGA: f32 = 28.0;
+
+/// How much of the magnification is on, 0 (at rest) to 1, following its
+/// target on a spring. The icons themselves follow the cursor at once: only
+/// its coming and going are animated.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     value: f32,
@@ -54,11 +86,6 @@ pub struct Spring {
 }
 
 impl Spring {
-    const STIFFNESS: f32 = 520.0;
-    const DAMPING: f32 = 40.0;
-    const MASS: f32 = 0.6;
-    const STEP: f32 = 0.002;
-
     pub const fn still(value: f32) -> Self {
         Self {
             value,
@@ -73,15 +100,11 @@ impl Spring {
     /// `dt` later.
     pub fn step(&mut self, target: f32, dt: Duration) {
         // A long pause (hidden, suspended) is not simulated through.
-        let mut left = dt.as_secs_f32().min(0.1);
-        while left > 0.0 {
-            let h = left.min(Self::STEP);
-            let force = Self::STIFFNESS * (target - self.value) - Self::DAMPING * self.velocity;
-            self.velocity += force / Self::MASS * h;
-            self.value += self.velocity * h;
-            left -= h;
-        }
-        if (self.value - target).abs() < 0.0005 && self.velocity.abs() < 0.01 {
+        let dt = dt.as_secs_f32().min(0.1);
+        let (offset, velocity) = motion::spring(self.value - target, self.velocity, OMEGA, dt);
+        self.value = target + offset;
+        self.velocity = velocity;
+        if offset.abs() < 0.001 && velocity.abs() < 0.02 {
             *self = Self::still(target);
         }
     }
@@ -124,6 +147,24 @@ mod tests {
     }
 
     #[test]
+    fn the_icon_under_the_cursor_is_the_magnified_one() {
+        for at in [5.0, 60.0, 130.0, 250.0, 400.0] {
+            let x = unstretch(at, 8, 1.6, SLOT);
+            // Grown again, it is where the cursor was.
+            let back: f32 = x
+                + (0..8)
+                    .map(|i| {
+                        let under = ((x - SLOT * i as f32) / SLOT).clamp(0.0, 1.0);
+                        let center = SLOT * (i as f32 + 0.5);
+                        SLOT * (scale(x - center, 1.6, SLOT) - 1.0) * under
+                    })
+                    .sum::<f32>();
+            assert!((back - at).abs() < 0.1, "{at}: {x} -> {back}");
+        }
+        assert_eq!(unstretch(100.0, 8, 1.0, SLOT), 100.0);
+    }
+
+    #[test]
     fn the_row_never_widens_past_extra() {
         // Wherever the cursor is over a long row.
         for x in 0..520 {
@@ -139,11 +180,11 @@ mod tests {
 
     #[test]
     fn the_spring_settles_without_overshoot() {
-        let mut s = Spring::still(1.0);
-        for _ in 0..120 {
-            s.step(2.0, Duration::from_millis(16));
-            assert!(s.value() <= 2.0005);
+        let mut s = Spring::still(0.0);
+        for _ in 0..60 {
+            s.step(1.0, Duration::from_millis(16));
+            assert!(s.value() <= 1.0);
         }
-        assert!(s.settled(2.0));
+        assert!(s.settled(1.0));
     }
 }

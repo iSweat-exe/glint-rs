@@ -3,54 +3,83 @@
 // distribution or use without Glint's prior written permission is prohibited.
 
 //! Magnification: the apps' icons grow as the cursor passes over them;
-//! widgets keep their size and move aside. The curve and the springs are
-//! glint-geometry's; here is what they apply to.
+//! widgets keep their size and move aside. The sizes follow the cursor at
+//! once; only the effect's coming and going are on a spring. The curve and
+//! the spring are glint-geometry's; here is what they apply to.
 
 use glint_geometry::magnify::{self, Spring};
 
 use super::*;
 
-#[derive(Default)]
 pub(super) struct Magnifier {
-    springs: Vec<Spring>,
+    /// How much of the effect is on, and where it goes.
+    amount: Spring,
+    target: f32,
+    /// Where the bell is centred (base px): where the cursor was last, kept
+    /// while the icons shrink back.
+    x: f32,
+    /// Each app's scale, at the last frame.
+    scales: Vec<f32>,
     /// An app's slot at rest.
     slot: f32,
-    /// Where the springs go.
-    targets: Vec<f32>,
-    /// When the springs were last moved.
+    /// When the effect was last moved.
     last: Option<Instant>,
     /// The largest scale, as far as the screen has room (kept while shrinking back).
     max: f32,
     /// The cursor while over the dock (window px), as last seen.
     pointer: Option<(f32, f32)>,
+    /// When the bell last moved along the bar.
+    moved: Option<Instant>,
+}
+
+impl Default for Magnifier {
+    fn default() -> Self {
+        Self {
+            amount: Spring::still(0.0),
+            target: 0.0,
+            x: f32::INFINITY,
+            scales: Vec::new(),
+            slot: 0.0,
+            last: None,
+            max: 1.0,
+            pointer: None,
+            moved: None,
+        }
+    }
 }
 
 impl Magnifier {
     /// An app's scale now.
     pub(super) fn scale(&self, app: usize) -> f32 {
-        self.springs.get(app).map_or(1.0, Spring::value)
+        self.scales.get(app).copied().unwrap_or(1.0)
     }
 
     pub(super) fn settled(&self) -> bool {
-        self.springs
-            .iter()
-            .zip(&self.targets)
-            .all(|(s, t)| s.settled(*t))
+        self.amount.settled(self.target)
+    }
+
+    /// The icons are changing size: coming, going, or following the cursor.
+    pub(super) fn moving(&self, at: Instant) -> bool {
+        !self.settled()
+            || self
+                .moved
+                .is_some_and(|t| at.saturating_duration_since(t) < STILL)
     }
 
     /// Icons are, or may become, larger: the windows keep room for them.
     pub(super) fn zone(&self) -> bool {
-        self.pointer.is_some() || self.springs.iter().any(|s| !s.settled(1.0))
+        self.pointer.is_some() || !self.amount.settled(0.0)
     }
 
-    /// How much wider the bar is now. Even px, so that its centred edges stay
-    /// on whole ones.
+    /// How much wider the bar is now. Not rounded: whole px would make its
+    /// edges, and every icon, step as the cursor moves.
     pub(super) fn widening(&self) -> f32 {
-        let slot = self.slot;
-        let grown: f32 = self.springs.iter().map(|s| slot * (s.value() - 1.0)).sum();
-        (grown / 2.0).round() * 2.0
+        self.scales.iter().map(|s| self.slot * (s - 1.0)).sum()
     }
 }
+
+/// The cursor still for this long: the icons are at rest.
+const STILL: Duration = Duration::from_millis(100);
 
 /// How far an icon rises above its place.
 pub(super) fn lift(scale: f32, m: &Metrics) -> f32 {
@@ -123,10 +152,9 @@ impl Dock {
         } else {
             pill.y - y
         };
-        let Some(left) = self.apps_left().filter(|_| out > 0.0) else {
+        let Some(mut from) = self.apps_x(window).filter(|_| out > 0.0) else {
             return false;
         };
-        let mut from = self.content_left(window) + left;
         (0..self.apps.len()).any(|i| {
             let scale = self.magnifier.scale(i);
             let to = from + self.m.app_slot * scale;
@@ -149,39 +177,67 @@ impl Dock {
         self.magnify_pointer(window, cx) != self.magnifier.pointer
     }
 
-    /// Moves the icons' scales to what they are at `at`.
+    /// The mouse moved.
+    pub(super) fn follow_pointer(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // The effect is on the cursor itself: any move over it is a new frame.
+        if self.magnify_stale(window, cx) {
+            glint_ui::frames::next_frame_of(window, cx.entity_id());
+        }
+    }
+
+    /// The cursor's x in the row at rest, from the bar's content's start.
+    fn in_row(&self, x: f32, window: &Window) -> f32 {
+        let rest = self.spread(window, 0.0);
+        let origin = rest.left + rest.before;
+        let (align, _) = self.arrange;
+        let Some(apps) = self.apps_left().filter(|_| align != Align::Middle) else {
+            // Grown about their middle: both ends move as much.
+            return x - origin;
+        };
+        // Grown to one side: from the end that stays.
+        let (n, slot, max) = (self.apps.len(), self.m.app_slot, self.magnifier.max);
+        let (start, width) = (origin + apps, n as f32 * slot);
+        if align == Align::Start {
+            apps + magnify::unstretch(x - start, n, max, slot)
+        } else {
+            apps + width - magnify::unstretch(start + width - x, n, max, slot)
+        }
+    }
+
+    /// Gives the icons their scales at `at`.
     pub(super) fn magnify(&mut self, at: Instant, window: &Window, cx: &App) {
         let pointer = self.magnify_pointer(window, cx);
         let max = self.magnify_max(window, cx);
         if max > 1.0 {
             self.magnifier.max = max;
         }
-        // The bar widens on both sides of its centre: the cursor, in base px.
-        let x = pointer.map_or(f32::INFINITY, |(x, _)| {
-            x - Self::area(window).0 / 2.0 + self.base_width() / 2.0
-        });
+        let x = pointer.map(|(x, _)| self.in_row(x, window));
         let left = self.apps_left();
-        let targets: Vec<f32> = (0..self.apps.len())
-            .map(|i| {
-                left.map_or(1.0, |left| {
-                    let center = left + self.m.app_slot * (i as f32 + 0.5);
-                    magnify::scale(x - center, max, self.m.app_slot)
-                })
-            })
-            .collect();
+        let apps = self.apps.len();
+        let slot = self.m.app_slot;
         let m = &mut self.magnifier;
-        m.slot = self.m.app_slot;
-        m.springs.resize(targets.len(), Spring::still(1.0));
         m.pointer = pointer;
+        m.target = if x.is_some() { 1.0 } else { 0.0 };
+        if x.is_some_and(|x| x != m.x) {
+            m.moved = Some(at);
+        }
+        m.x = x.unwrap_or(m.x);
+        m.slot = slot;
         // At rest, the time since the last frame is not part of the motion.
         let dt = m
             .last
             .map_or(Duration::ZERO, |last| at.saturating_duration_since(last));
-        for (spring, target) in m.springs.iter_mut().zip(&targets) {
-            spring.step(*target, dt);
-        }
-        m.targets = targets;
+        m.amount.step(m.target, dt);
         m.last = (!m.settled()).then_some(at);
+        let peak = 1.0 + (m.max - 1.0) * m.amount.value();
+        m.scales = (0..apps)
+            .map(|i| {
+                left.map_or(1.0, |left| {
+                    let center = left + slot * (i as f32 + 0.5);
+                    magnify::scale(m.x - center, peak, slot)
+                })
+            })
+            .collect();
     }
 
     /// The part of the window the bar and its icons can reach while it
@@ -191,8 +247,14 @@ impl Dock {
             return None;
         }
         let max = self.magnifier.max;
-        let half = (self.base_width() + magnify::extra(max, self.m.app_slot)) / 2.0 + 1.0;
         let pill = self.pill(window);
+        // A bar of the full width is whole whatever its content does: cut to
+        // its content, its ends would be missing.
+        let half = if self.m.full {
+            pill.w / 2.0
+        } else {
+            (self.base_width() + magnify::extra(max, self.m.app_slot)) / 2.0 + 1.0
+        };
         let center = pill.x + pill.w / 2.0;
         // Whole px: the same zone on every frame.
         Some((
