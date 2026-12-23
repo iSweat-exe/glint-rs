@@ -10,9 +10,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LWIN,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
-};
+use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SW_SHOWNORMAL};
 use windows::core::PCWSTR;
 
 use crate::running::window_of;
@@ -58,20 +56,18 @@ fn activate_now(app: &App, front: Option<isize>) {
             return;
         }
         if let Some(hwnd) = window_of(app) {
-            if front == Some(hwnd.0 as isize) && !IsIconic(hwnd).as_bool() {
-                if !glint_genie::minimize(hwnd.0 as isize) {
-                    let _ = ShowWindow(hwnd, SW_MINIMIZE);
+            let window = hwnd.0 as isize;
+            if front == Some(window) && !IsIconic(hwnd).as_bool() {
+                if !glint_genie::minimize(window) {
+                    glint_platform::minimize_window(window);
                 }
                 return;
             }
-            if IsIconic(hwnd).as_bool() {
-                // Out of the dock with the genie, which restores it itself.
-                if glint_genie::restore(hwnd.0 as isize) {
-                    return;
-                }
-                let _ = ShowWindow(hwnd, SW_RESTORE);
+            // Out of the dock with the genie, which restores it itself.
+            if IsIconic(hwnd).as_bool() && glint_genie::restore(window) {
+                return;
             }
-            let _ = SetForegroundWindow(hwnd);
+            glint_platform::show_window(window);
             return;
         }
         let path = wide(&app.path);

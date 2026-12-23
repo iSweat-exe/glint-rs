@@ -17,6 +17,8 @@ One section per version, the newest first. Glint shows it after an update.
 - Glint uses less memory. Its windows are only as tall as what they show, it
   keeps less of what is behind the glass, lets go of it while the dock is
   hidden, and gives idle memory back to Windows.
+- The dock now opens, minimizes and closes the windows of programs run as
+  administrator (without the genie effect).
 
 ## 0.4.1
 

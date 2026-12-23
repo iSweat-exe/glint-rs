@@ -2,9 +2,9 @@
 // Glint proprietary and confidential source code. Copying, modification,
 // distribution or use without Glint's prior written permission is prohibited.
 
-//! Gives idle memory back to Windows: once nothing has moved for a while, the
-//! process's pages leave its working set. What is used again comes back from
-//! Windows' standby list.
+//! Gives idle memory back to Windows: once nothing has moved for a while, and
+//! again as long as nothing does, the process's pages leave its working set.
+//! What is used again comes back from Windows' standby list.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -14,33 +14,38 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 
 /// Nothing moved for this long: idle.
 const AFTER: Duration = Duration::from_secs(3);
+/// While idle, given back again this often: redrawing a clock or a reading
+/// brings pages back.
+const AGAIN: Duration = Duration::from_secs(10);
 
-/// When something last moved, and whether the memory was given back since.
+/// When something last moved, and when the memory was last given back since.
 struct Idle {
     since: Option<Instant>,
-    given: bool,
+    given: Option<Instant>,
 }
 
 impl Idle {
     fn busy(&mut self, now: Instant) {
         self.since = Some(now);
-        self.given = false;
+        self.given = None;
     }
 
-    /// True once per rest, `AFTER` the last movement.
+    /// True `AFTER` the last movement, then every `AGAIN` of the same rest.
     fn due(&mut self, now: Instant) -> bool {
         let since = *self.since.get_or_insert(now);
-        if self.given || now.duration_since(since) < AFTER {
+        if now.duration_since(since) < AFTER
+            || self.given.is_some_and(|at| now.duration_since(at) < AGAIN)
+        {
             return false;
         }
-        self.given = true;
+        self.given = Some(now);
         true
     }
 }
 
 static IDLE: Mutex<Idle> = Mutex::new(Idle {
     since: None,
-    given: false,
+    given: None,
 });
 
 /// Something is moving or under the pointer.
@@ -50,7 +55,7 @@ pub fn busy() {
         .busy(Instant::now());
 }
 
-/// To call on a timer: empties the working set once per rest.
+/// To call on a timer: empties the working set when it is due.
 pub fn trim_when_idle() {
     let due = IDLE
         .lock()
@@ -67,18 +72,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn memory_is_given_back_once_per_rest() {
+    fn memory_is_given_back_again_while_at_rest() {
         let t = Instant::now();
         let mut idle = Idle {
             since: None,
-            given: false,
+            given: None,
         };
         assert!(!idle.due(t));
         assert!(!idle.due(t + AFTER / 2));
         assert!(idle.due(t + AFTER));
-        assert!(!idle.due(t + AFTER * 2), "once");
-        idle.busy(t + AFTER * 3);
-        assert!(!idle.due(t + AFTER * 3 + AFTER / 2));
-        assert!(idle.due(t + AFTER * 4));
+        assert!(!idle.due(t + AFTER + AGAIN / 2), "not at every call");
+        assert!(idle.due(t + AFTER + AGAIN));
+        let moved = t + AFTER + AGAIN * 2;
+        idle.busy(moved);
+        assert!(!idle.due(moved + AFTER / 2));
+        assert!(idle.due(moved + AFTER));
     }
 }

@@ -5,7 +5,7 @@
 //! An app's windows, and their live previews drawn by DWM in a window of
 //! Glint's.
 
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Dwm::{
     DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
     DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE, DWMWA_EXTENDED_FRAME_BOUNDS,
@@ -14,8 +14,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowPlacement, GetWindowRect, GetWindowTextW, IsIconic, PostMessageW, SW_RESTORE,
-    SetForegroundWindow, ShowWindow, WINDOWPLACEMENT, WM_CLOSE,
+    GetWindowPlacement, GetWindowRect, GetWindowTextW, IsIconic, WINDOWPLACEMENT,
 };
 
 use crate::App;
@@ -83,21 +82,18 @@ fn hwnd(id: isize) -> HWND {
 
 /// Brings a window to the front.
 pub fn focus_window(id: isize) {
-    std::thread::spawn(move || unsafe {
-        let h = hwnd(id);
-        if IsIconic(h).as_bool() {
-            if glint_genie::restore(id) {
-                return;
-            }
-            let _ = ShowWindow(h, SW_RESTORE);
+    std::thread::spawn(move || {
+        // SAFETY: a read of another window's state.
+        if unsafe { IsIconic(hwnd(id)) }.as_bool() && glint_genie::restore(id) {
+            return;
         }
-        let _ = SetForegroundWindow(h);
+        glint_platform::show_window(id);
     });
 }
 
 /// Asks a window to close (it may ask to save).
 pub fn close_window(id: isize) {
-    let _ = unsafe { PostMessageW(Some(hwnd(id)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+    glint_platform::close_window(id);
 }
 
 /// A window drawn live in another one, until dropped.

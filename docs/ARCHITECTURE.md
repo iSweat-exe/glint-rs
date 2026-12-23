@@ -137,6 +137,12 @@ platform may use each other (`glint-i18n` reads Windows' language,
 - **No glass** (no Direct3D 11, capture refused): the pill turns into an
   opaque pane, the dock keeps working.
 
+## Other programs' windows
+
+The dock minimizes, restores and closes them through `glint_platform::window`.
+Windows refuses most calls on a program run as administrator: those go as its
+system menu's commands, which pass. Such a window has no genie.
+
 ## Memory
 
 - **One Direct3D device** for the glass panes and the genie
@@ -149,5 +155,5 @@ platform may use each other (`glint-i18n` reads Windows' language,
   a maximized window).
 - **Away 5 s**, the glass closes its captures and frees its textures; the genie
   frees its swap chain after each flight.
-- **Idle 3 s**, the process gives its working set back to Windows
-  (`glint_platform::memory`).
+- **Idle 3 s**, then every 10 s, the process gives its working set back to
+  Windows (`glint_platform::memory`).
