@@ -88,7 +88,7 @@ impl Dock {
                 cx.notify();
             }
         }
-        self.redraw_for_data(window);
+        self.redraw_for_data(window, cx);
         // Something dragged to an edge scrolls the bar.
         if self.edge_waits(window, cx) {
             cx.notify();
@@ -201,7 +201,7 @@ impl Dock {
 
     /// Draws again when what the views show changed, and drops what left the
     /// screen.
-    fn redraw_for_data(&mut self, window: &mut Window) {
+    fn redraw_for_data(&mut self, window: &mut Window, cx: &mut App) {
         let icons = glint_apps::icons_version();
         let data = glint_core::feed::version();
         if (icons, data) != (self.icons, self.data) {
@@ -211,8 +211,8 @@ impl Dock {
                 window.refresh();
             }
         }
-        glint_ui::drop_unseen_icons(window);
-        glint_ui::drop_unseen_photos(self.drawn, window);
+        glint_ui::drop_unseen_icons(window, cx);
+        glint_ui::drop_unseen_photos(window, cx);
     }
 
     /// Slides away while the window in front covers the dock, and comes back

@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::screen::Shown;
 use glint_platform::picture;
 use gpui::{
     App, Bounds, Corners, IntoElement, Pixels, RenderImage, Styled, Window, canvas, point, px, size,
@@ -59,6 +60,7 @@ struct Entry {
     /// Its longest side was made for this many px.
     side: u32,
     drawn: Instant,
+    shown: Shown,
     /// Keeps the bytes where they are: their place is the key.
     _photo: Photo,
 }
@@ -112,7 +114,7 @@ fn paint(
     // A cover may be much wider than its place: room for 16/9 in a square.
     let room = if fit == Fit::Cover { 1.8 } else { 1.0 };
     let side = ((bw.max(bh) * window.scale_factor() * room) as u32).clamp(16, 1600);
-    let Some(image) = ready(photo, side) else {
+    let Some(image) = ready(photo, side, window) else {
         return;
     };
     let pixels = image.size(0);
@@ -137,12 +139,13 @@ fn paint(
     }
 }
 
-fn ready(photo: &Photo, side: u32) -> Option<Arc<RenderImage>> {
+fn ready(photo: &Photo, side: u32, window: &Window) -> Option<Arc<RenderImage>> {
     take_done();
     let key = photo.key();
     PHOTOS.with_borrow_mut(|all| {
         if let Some(e) = all.get_mut(&key) {
             e.drawn = Instant::now();
+            e.shown.mark(window);
             // Asked larger by much: made again, the old one shown meanwhile.
             if e.side * 5 < side * 4 && !matches!(e.state, State::Failed) {
                 e.side = side;
@@ -153,12 +156,15 @@ fn ready(photo: &Photo, side: u32) -> Option<Arc<RenderImage>> {
                 _ => None,
             };
         }
+        let mut shown = Shown::default();
+        shown.mark(window);
         all.insert(
             key.clone(),
             Entry {
                 state: State::Loading,
                 side,
                 drawn: Instant::now(),
+                shown,
                 _photo: photo.clone(),
             },
         );
@@ -201,9 +207,8 @@ fn image(p: picture::Picture) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
 }
 
-/// Drops the pictures that left the screen (called now and then). `shown`: a
-/// frame was just drawn; without one, what was on screen still is.
-pub fn drop_unseen_photos(shown: Instant, window: &mut Window) {
+/// Drops the pictures that left the screen (called now and then).
+pub fn drop_unseen_photos(window: &mut Window, cx: &mut App) {
     take_done();
     let now = Instant::now();
     if SWEPT.get().is_some_and(|at| now - at < KEPT) {
@@ -213,7 +218,7 @@ pub fn drop_unseen_photos(shown: Instant, window: &mut Window) {
     let mut gone = GONE.take();
     PHOTOS.with_borrow_mut(|all| {
         all.retain(|_, e| {
-            if e.drawn + KEPT > shown {
+            if e.shown.on_screen() || now - e.drawn < KEPT {
                 return true;
             }
             if let State::Ready(i) = &e.state {
@@ -222,9 +227,7 @@ pub fn drop_unseen_photos(shown: Instant, window: &mut Window) {
             false
         });
     });
-    for i in gone {
-        if let Err(e) = window.drop_image(i) {
-            log::debug!("photo: atlas: {e:#}");
-        }
+    for image in gone {
+        cx.drop_image(image, Some(window));
     }
 }

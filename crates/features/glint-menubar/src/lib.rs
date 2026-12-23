@@ -679,7 +679,6 @@ impl View {
         );
         let (app, path) =
             front_app().unwrap_or_else(|| (self.seen.app.clone(), self.seen.path.clone()));
-        ui::keep_icon(&path);
         let seen = Seen {
             app,
             path,
@@ -894,6 +893,7 @@ fn battery_icon(level: f32, plugged: bool, ink: Ink) -> impl IntoElement {
 
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::frame_starts(window);
         let (theme, bar_theme) = {
             let v = &self.settings.read(cx).v;
             (v.menu_bar_theme, v.menu_bar_background)

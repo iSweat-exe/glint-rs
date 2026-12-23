@@ -22,7 +22,7 @@ impl Dock {
 
 impl Render for Dock {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        glint_ui::icons_frame();
+        glint_ui::frame_starts(window);
         self.drawn = Instant::now();
         // Everything is evaluated for the vblank this frame will be shown at,
         // as the glass does.
