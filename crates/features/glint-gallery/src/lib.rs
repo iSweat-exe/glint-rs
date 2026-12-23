@@ -14,9 +14,9 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Task, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use glint_apps as apps;
@@ -25,10 +25,14 @@ use glint_i18n::{pick, t};
 use glint_settings::{DropWidget, PinnedApp};
 use glint_ui::{self as ui, Btn, Changed, Field, Theme};
 use glint_widgets::catalog::WIDGETS;
+use glint_widgets::metrics::UNIT;
 use glint_widgets::{Category, Instance, Widget};
 
 /// tokens.ts `galleryZoom`.
 const ZOOM: f32 = 1.34;
+/// The widgets this close to the screen are made already (a row), so that they
+/// are there, pictures and all, when scrolled to.
+const AHEAD: Pixels = px(140.0);
 /// How long a card says that its widget was added.
 const ADDED: Duration = Duration::from_millis(1200);
 
@@ -136,7 +140,7 @@ fn category_icon(c: Option<Category>, size: f32) -> AnyElement {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = self.ctx.theme(cx);
         let g = &t().gallery;
         let query = self.query(cx);
@@ -157,7 +161,7 @@ impl Render for Gallery {
         let content = match self.page {
             Page::AppsDock => self.apps_dock(&query, &th, cx),
             Page::Drop => self.drop_cards(&query, &th, cx),
-            page => self.widgets(page, &query, &th, window, cx),
+            page => self.widgets(page, &query, &th, cx),
         };
         let in_bar = self
             .ctx
@@ -345,7 +349,6 @@ impl Gallery {
         page: Page,
         query: &str,
         th: &Theme,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let g = &t().gallery;
@@ -382,7 +385,7 @@ impl Gallery {
                 group = group.child(
                     div().flex().flex_wrap().items_end().gap(px(22.0)).children(
                         list.into_iter()
-                            .map(|w| self.card(w, th, window, cx))
+                            .map(|w| self.card(w, th, cx))
                             .collect::<Vec<_>>(),
                     ),
                 );
@@ -396,22 +399,12 @@ impl Gallery {
     }
 
     /// A widget's card: an example of it, its name under it (13/500, 9 px gap).
-    fn card(
-        &self,
-        w: &'static Widget,
-        th: &Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let face = ui::zoom(ZOOM, || {
-            glint_widgets::widget(
-                Instance::sample(w),
-                (false, true),
-                th,
-                &self.ctx,
-                window,
-                cx,
-            )
+    fn card(&self, w: &'static Widget, th: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (at, th_of_face, ctx) = (Instance::sample(w), *th, self.ctx.clone());
+        let face = near_screen(px(at.width() * ZOOM), px(UNIT * ZOOM), move |window, cx| {
+            ui::zoom(ZOOM, || {
+                glint_widgets::widget(at, (false, true), &th_of_face, &ctx, window, cx)
+            })
         });
         let added = self.added == Some(w.id);
         div()
@@ -652,6 +645,35 @@ impl Gallery {
                 .into_any_element(),
         ]
     }
+}
+
+/// A `width` by `height` place, its content made only while it is on the screen
+/// or less than `AHEAD` from it: what is not there takes no memory.
+fn near_screen(
+    width: Pixels,
+    height: Pixels,
+    content: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static,
+) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            let mut near = window.content_mask().bounds;
+            near.origin.y -= AHEAD;
+            near.size.height += AHEAD * 2.0;
+            near.intersects(&bounds).then(|| {
+                let mut made = content(window, cx);
+                made.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                made
+            })
+        },
+        |_, made, window, cx| {
+            if let Some(mut made) = made {
+                made.paint(window, cx);
+            }
+        },
+    )
+    .w(width)
+    .h(height)
+    .flex_none()
 }
 
 /// A control that changes the settings.

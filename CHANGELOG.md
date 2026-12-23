@@ -22,6 +22,7 @@ One section per version, the newest first. Glint shows it after an update.
 - The clock, countdowns and other numbers no longer shift what is beside them
   as they change.
 - The mascot walks more smoothly: it now steps with the screen.
+- The widget gallery uses less memory: it only draws the widgets on screen.
 - With the dark and white themes, the glass effect no longer runs behind the
   dock: less work for the graphics card. These themes lose the dock's shadow.
 - The graphics card and temperature readings are only taken while something
