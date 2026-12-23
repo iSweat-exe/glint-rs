@@ -20,9 +20,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT,
     GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetForegroundWindow, GetMessageW, GetWindowLongPtrW,
     IsIconic, IsWindowVisible, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    RegisterClassW, RegisterWindowMessageW, SW_RESTORE, SetForegroundWindow, ShowWindow,
-    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_USER, WNDCLASSW,
-    WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_POPUP,
+    RegisterClassW, RegisterWindowMessageW, TranslateMessage, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_USER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_POPUP,
 };
 
 use glint_platform::process;
@@ -326,13 +325,7 @@ impl Engine {
     }
 
     fn restore(&mut self, window: isize) {
-        let show = || unsafe {
-            let h = hwnd(window);
-            if IsIconic(h).as_bool() {
-                let _ = ShowWindow(h, SW_RESTORE);
-            }
-            let _ = SetForegroundWindow(h);
-        };
+        let show = || glint_platform::show_window(window);
         let at = self.kept.iter().position(|k| k.0 == window);
         let picture = at.map(|i| self.kept.remove(i).1);
         self.publish();

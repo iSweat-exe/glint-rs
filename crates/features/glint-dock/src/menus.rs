@@ -244,7 +244,7 @@ pub fn size(kind: MenuKind, state: &State, content: (f32, f32)) -> (f32, f32) {
         MenuKind::Tray => (232.0, content.1),
         MenuKind::Panel(k) => k.size(),
         MenuKind::Settings => SETTINGS_SIZE,
-        MenuKind::Gallery => GALLERY_SIZE,
+        MenuKind::Gallery | MenuKind::DropGallery => GALLERY_SIZE,
         MenuKind::Launcher => (LAUNCHER_W, glint_launcher::Launcher::height()),
         MenuKind::Welcome => glint_panels::WELCOME_SIZE,
         MenuKind::WhatsNew => glint_panels::whats_new_size(),

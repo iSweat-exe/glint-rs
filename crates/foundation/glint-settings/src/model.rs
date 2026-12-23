@@ -209,6 +209,33 @@ impl BarTheme {
     pub const ALL: [Self; 4] = [Self::Dark, Self::White, Self::Glass, Self::Transparent];
 }
 
+/// What can hang in the top bar's drop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DropWidget {
+    Music,
+    Ai,
+    Clock,
+    Weather,
+    Timer,
+    System,
+    Switches,
+    Calendar,
+}
+
+impl DropWidget {
+    pub const ALL: [Self; 8] = [
+        Self::Music,
+        Self::Ai,
+        Self::Clock,
+        Self::Weather,
+        Self::Timer,
+        Self::System,
+        Self::Switches,
+        Self::Calendar,
+    ];
+}
+
 /// How big the mascot is on the dock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -544,6 +571,10 @@ pub struct DockSettings {
     pub menu_bar_theme: BarTheme,
     /// The top bar's own ground, across the screen.
     pub menu_bar_background: BarTheme,
+    /// The cards of the open drop, in order.
+    pub drop_widgets: Vec<DropWidget>,
+    /// What the closed drop shows, in order: chosen apart from the cards.
+    pub drop_quick: Vec<DropWidget>,
     /// The mascot on the dock, by folder name; empty: none.
     pub mascot: String,
     pub mascot_size: MascotSize,
@@ -621,6 +652,8 @@ impl Default for DockSettings {
             menu_bar_theme: BarTheme::default(),
             // As the bar always was: floating on the wallpaper.
             menu_bar_background: BarTheme::Transparent,
+            drop_widgets: vec![DropWidget::Music, DropWidget::Ai, DropWidget::Clock],
+            drop_quick: vec![DropWidget::Music, DropWidget::Ai, DropWidget::Clock],
             mascot: String::new(),
             mascot_size: MascotSize::default(),
             wiggle: true,

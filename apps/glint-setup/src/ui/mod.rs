@@ -283,6 +283,9 @@ impl Render for Setup {
             .child(
                 div()
                     .flex_1()
+                    // A long message wraps instead of widening the window's
+                    // content past its edge.
+                    .min_w_0()
                     .h_full()
                     .flex()
                     .flex_col()

@@ -39,6 +39,7 @@ platform may use each other (`glint-i18n` reads Windows' language,
 | `glint-glass` | the Clear Glass: capture, renderer, shaders, the glass window |
 | `glint-genie` | the genie animation of minimized windows |
 | `glint-genie-hook` | the DLL of the genie's "DLL" method |
+| `glint-hlsl` | compiles the shaders while Glint is built (build scripts only) |
 | **services** | |
 | `glint-apps` | pinned, running and installed apps, icons, launching, previews, attention |
 | `glint-clipboard` | clipboard history, encrypted pins |
@@ -123,7 +124,12 @@ platform may use each other (`glint-i18n` reads Windows' language,
   Settings (the screen's rate by default).
 - **One window over the screen, clipped.** A window region limits both
   windows to the pill and the open menus; elsewhere clicks reach the apps
-  behind.
+  behind. The windows keep the size of the work area: resizing them as menus
+  open would blink.
+- **Pictures.** GPUI keeps an image atlas per window. Icons and pictures are
+  kept while the last frame of a window has them, then taken out of every
+  window's atlas (`glint-ui/src/screen.rs`): a window that draws them calls
+  `frame_starts` in its render.
 - **Continuous corners everywhere.** The glass (a distance field in the
   shader), the interface (`glint-ui/src/paint.rs`) and the window regions all
   come from `glint-geometry/src/corner.rs`.
@@ -131,3 +137,33 @@ platform may use each other (`glint-i18n` reads Windows' language,
   glass through the translucent tint.
 - **No glass** (no Direct3D 11, capture refused): the pill turns into an
   opaque pane, the dock keeps working.
+
+## Other programs' windows
+
+The dock minimizes, restores and closes them through `glint_platform::window`.
+Windows refuses most calls on a program run as administrator: those go as its
+system menu's commands, which pass. Such a window has no genie.
+
+## Memory
+
+- **One Direct3D device** for the glass panes and the genie
+  (`glint_platform::gpu`): the context is drawn with under its lock, and each
+  swap chain waits on its own frame queue. GPUI makes its own.
+- **Shaders compiled at build time** (`glint-hlsl`): the app never loads the
+  compiler.
+- **Capture** (`glint-glass/src/capture/wgc.rs`): a frame pool of one buffer,
+  and a copy of the rows under the glass alone for what stays put (the desktop,
+  a maximized window).
+- **Away 5 s**, the glass closes its captures and frees its textures; the genie
+  frees its swap chain after each flight.
+- **Only Clear Glass has glass**: with the dark and white themes no capture
+  runs and the pane's renderer is not made (no shadow either, it was the
+  glass's).
+- **Costly readings on demand**: the graphics card's counters and the
+  temperatures are read only while a view shows them (`want_gpu`,
+  `want_temperatures`), and a stopped feed closes what it held
+  (`Feed::releasing`).
+- **The log tells what is resident** (`memory:` lines, a minute after launch,
+  then every 10 min at rest).
+- **Idle 3 s**, then every 10 s, the process gives its working set back to
+  Windows (`glint_platform::memory`).

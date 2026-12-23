@@ -14,21 +14,25 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Task, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use glint_apps as apps;
 use glint_host::{Ctx, Dragged, Settings};
-use glint_i18n::t;
-use glint_settings::PinnedApp;
+use glint_i18n::{pick, t};
+use glint_settings::{DropWidget, PinnedApp};
 use glint_ui::{self as ui, Btn, Changed, Field, Theme};
 use glint_widgets::catalog::WIDGETS;
+use glint_widgets::metrics::UNIT;
 use glint_widgets::{Category, Instance, Widget};
 
 /// tokens.ts `galleryZoom`.
 const ZOOM: f32 = 1.34;
+/// The widgets this close to the screen are made already (a row), so that they
+/// are there, pictures and all, when scrolled to.
+const AHEAD: Pixels = px(140.0);
 /// How long a card says that its widget was added.
 const ADDED: Duration = Duration::from_millis(1200);
 
@@ -37,6 +41,8 @@ enum Page {
     AppsDock,
     All,
     Category(Category),
+    /// The widgets of the top bar's drop.
+    Drop,
 }
 
 pub struct Gallery {
@@ -73,9 +79,23 @@ impl Gallery {
         }
     }
 
+    /// Opened from the top bar: on its drop's widgets.
+    pub fn on_drop(ctx: Ctx, cx: &mut Context<Self>) -> Self {
+        let mut gallery = Self::new(ctx, cx);
+        gallery.page = Page::Drop;
+        gallery
+    }
+
     fn query(&self, cx: &gpui::App) -> String {
         self.field.read(cx).text().trim().to_lowercase()
     }
+}
+
+/// The drop's widgets the search keeps.
+fn drop_widgets(query: &str) -> impl Iterator<Item = DropWidget> {
+    DropWidget::ALL
+        .into_iter()
+        .filter(move |w| matches(query, glint_menubar::widget_name(*w)))
 }
 
 /// Every word of the query is in the text.
@@ -120,7 +140,7 @@ fn category_icon(c: Option<Category>, size: f32) -> AnyElement {
 }
 
 impl Render for Gallery {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = self.ctx.theme(cx);
         let g = &t().gallery;
         let query = self.query(cx);
@@ -128,17 +148,20 @@ impl Render for Gallery {
             Page::AppsDock => g.apps_dock.into(),
             Page::All => g.all.into(),
             Page::Category(c) => c.name().into(),
+            Page::Drop => pick("Top bar drop", "Goutte de la barre").into(),
         };
         let count = match self.page {
             Page::AppsDock => apps::installed_apps()
                 .iter()
                 .filter(|a| matches(&query, &a.name))
                 .count(),
+            Page::Drop => drop_widgets(&query).count(),
             page => WIDGETS.iter().filter(|w| shown(w, page, &query)).count(),
         };
         let content = match self.page {
             Page::AppsDock => self.apps_dock(&query, &th, cx),
-            page => self.widgets(page, &query, &th, window, cx),
+            Page::Drop => self.drop_cards(&query, &th, cx),
+            page => self.widgets(page, &query, &th, cx),
         };
         let in_bar = self
             .ctx
@@ -171,6 +194,20 @@ impl Render for Gallery {
                     .into_any_element(),
             );
         }
+        let selected = self.page == Page::Drop;
+        let ink = if selected { gpui::white() } else { th.fg };
+        nav.push(
+            ui::nav_item(
+                "gallery-drop",
+                ui::glyph("settings-topbar", 20.0, ink).into_any_element(),
+                pick("Top bar drop", "Goutte de la barre"),
+                selected,
+                metrics,
+                &th,
+            )
+            .on_click(cx.listener(|p, _, _, cx| p.go(Page::Drop, cx)))
+            .into_any_element(),
+        );
         for (i, c) in Category::ALL.into_iter().enumerate() {
             let page = Page::Category(c);
             nav.push(
@@ -241,7 +278,21 @@ impl Render for Gallery {
                                             .font_weight(FontWeight::SEMIBOLD),
                                     ),
                             )
-                            .when(self.page != Page::AppsDock, |d| {
+                            .when(self.page == Page::Drop, |d| {
+                                let n = self.ctx.settings.read(cx).v.drop_widgets.len();
+                                d.child(
+                                    ui::text(
+                                        glint_i18n::fmt(
+                                            pick("{} in the drop", "{} dans la goutte"),
+                                            &[&n],
+                                        ),
+                                        13.0,
+                                        th.dim,
+                                    )
+                                    .font_weight(FontWeight::MEDIUM),
+                                )
+                            })
+                            .when(!matches!(self.page, Page::AppsDock | Page::Drop), |d| {
                                 d.child(
                                     ui::text(glint_i18n::fmt(g.in_bar, &[&in_bar]), 13.0, th.dim)
                                         .font_weight(FontWeight::MEDIUM),
@@ -298,7 +349,6 @@ impl Gallery {
         page: Page,
         query: &str,
         th: &Theme,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let g = &t().gallery;
@@ -335,7 +385,7 @@ impl Gallery {
                 group = group.child(
                     div().flex().flex_wrap().items_end().gap(px(22.0)).children(
                         list.into_iter()
-                            .map(|w| self.card(w, th, window, cx))
+                            .map(|w| self.card(w, th, cx))
                             .collect::<Vec<_>>(),
                     ),
                 );
@@ -349,22 +399,12 @@ impl Gallery {
     }
 
     /// A widget's card: an example of it, its name under it (13/500, 9 px gap).
-    fn card(
-        &self,
-        w: &'static Widget,
-        th: &Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let face = ui::zoom(ZOOM, || {
-            glint_widgets::widget(
-                Instance::sample(w),
-                (false, true),
-                th,
-                &self.ctx,
-                window,
-                cx,
-            )
+    fn card(&self, w: &'static Widget, th: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (at, th_of_face, ctx) = (Instance::sample(w), *th, self.ctx.clone());
+        let face = near_screen(px(at.width() * ZOOM), px(UNIT * ZOOM), move |window, cx| {
+            ui::zoom(ZOOM, || {
+                glint_widgets::widget(at, (false, true), &th_of_face, &ctx, window, cx)
+            })
         });
         let added = self.added == Some(w.id);
         div()
@@ -393,6 +433,58 @@ impl Gallery {
                 cx.new(|_| Ghost(w.name.get().into()))
             })
             .into_any_element()
+    }
+
+    /// The drop's widgets: each as it would show there; a click puts it on
+    /// the drop or takes it off.
+    fn drop_cards(&self, query: &str, th: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let v = self.ctx.settings.read(cx).v.clone();
+        let cards: Vec<_> = drop_widgets(query)
+            .map(|w| {
+                let on = v.drop_widgets.contains(&w);
+                let name = glint_menubar::widget_name(w);
+                div()
+                    .id(("drop-widget", w as usize))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(9.0))
+                    .role(gpui::Role::Button)
+                    .aria_label(SharedString::from(name))
+                    .child(
+                        div()
+                            .relative()
+                            .hover(|s| s.opacity(0.9))
+                            .child(glint_menubar::preview(w, &v))
+                            .when(on, |d| d.child(check(th))),
+                    )
+                    .child(ui::text(name, 13.0, th.dim).font_weight(FontWeight::MEDIUM))
+                    .on_click(cx.listener(move |g, _, _, cx| {
+                        g.ctx.settings.update(cx, |s, cx| {
+                            s.set(cx, |d| match d.drop_widgets.iter().position(|x| *x == w) {
+                                Some(i) => {
+                                    d.drop_widgets.remove(i);
+                                }
+                                None => d.drop_widgets.push(w),
+                            });
+                        });
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        if cards.is_empty() {
+            return vec![ui::hint(t().x.no_result, th).into_any_element()];
+        }
+        vec![
+            div()
+                .flex()
+                .flex_wrap()
+                .items_end()
+                .gap(px(22.0))
+                .children(cards)
+                .into_any_element(),
+        ]
     }
 
     /// Adds a widget to the bar; its card says so for a moment.
@@ -553,6 +645,35 @@ impl Gallery {
                 .into_any_element(),
         ]
     }
+}
+
+/// A `width` by `height` place, its content made only while it is on the screen
+/// or less than `AHEAD` from it: what is not there takes no memory.
+fn near_screen(
+    width: Pixels,
+    height: Pixels,
+    content: impl FnOnce(&mut Window, &mut App) -> AnyElement + 'static,
+) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            let mut near = window.content_mask().bounds;
+            near.origin.y -= AHEAD;
+            near.size.height += AHEAD * 2.0;
+            near.intersects(&bounds).then(|| {
+                let mut made = content(window, cx);
+                made.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                made
+            })
+        },
+        |_, made, window, cx| {
+            if let Some(mut made) = made {
+                made.paint(window, cx);
+            }
+        },
+    )
+    .w(width)
+    .h(height)
+    .flex_none()
 }
 
 /// A control that changes the settings.

@@ -16,6 +16,12 @@ use crate::scene;
 use crate::target::{capture_rect, target, target_monitor};
 use crate::windows_pair::{DOCK, GLASS, PANES, UI, pane as current_pane, set_pane};
 
+/// Away this long, the dock lets go of the capture and of its textures.
+const RELEASE_AFTER: Duration = Duration::from_secs(5);
+/// With no shape of glass at all this long (another theme), the renderer goes
+/// too, and the graphics device with it unless the genie holds it.
+const FORGET_AFTER: Duration = Duration::from_secs(30);
+
 /// Bumped on every start/stop: a worker exits as soon as its generation is stale.
 static GENERATION: [AtomicU64; PANES] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The smallest rectangle (x, y, w, h) holding every pixel that differs
@@ -82,18 +88,9 @@ pub(crate) fn stop_of(pane: usize) {
     poke();
 }
 
-fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
-    let mut renderer = match renderer::Renderer::new(glass) {
-        Ok(r) => r,
-        Err(e) => {
-            log::error!("glass: renderer unavailable: {e}");
-            return on_error(e);
-        }
-    };
-    let fail = |e: String| {
-        log::error!("glass: renderer failed: {e}");
-        on_error(e);
-    };
+/// The renderer, and the captures' way onto its device (none: through the CPU).
+fn create(glass: HWND) -> Result<(renderer::Renderer, Option<wgc::Gpu>), String> {
+    let renderer = renderer::Renderer::new(glass)?;
     // Capture on the renderer's device and compose on the GPU, unless
     // GLINT_GLASS_GPU=0 (frames read back and uploaded, for comparison).
     let shared = if std::env::var("GLINT_GLASS_GPU").is_ok_and(|v| v == "0") {
@@ -107,26 +104,68 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
             }
         }
     };
+    Ok((renderer, shared))
+}
+
+fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
+    // Made when there is glass to draw: never, with a dark or white theme.
+    let mut made: Option<(renderer::Renderer, Option<wgc::Gpu>)> = None;
+    let fail = |e: String| {
+        log::error!("glass: renderer failed: {e}");
+        on_error(e);
+    };
     let mut backend: Option<Box<dyn Backend>> = None;
     let (mut buf, mut last) = (Vec::new(), Vec::new());
     let mut layers: Vec<wgc::Layer> = Vec::new();
     let mut layer_keys: Vec<wgc::LayerKey> = Vec::new();
     let mut last_frame = (0i32, 0i32, i32::MIN, i32::MIN);
     let mut drawn_scene = u64::MAX;
+    // The window's client area then: resized, it is drawn again, or its swap
+    // chain would keep the size it had.
+    let mut drawn_client = None;
     let mut visible = false;
     let (mut renders, mut since) = (0u32, Instant::now());
     let mut due = Instant::now();
+    // Since when there is nothing to draw, and whether what drew it was freed.
+    let (mut away, mut released) = (None::<Instant>, false);
 
     while GENERATION[current_pane()].load(Ordering::SeqCst) == generation {
         let start = Instant::now();
         let woke = WAKE.load(Ordering::SeqCst);
-        let Some(target) = target() else {
-            if visible {
-                renderer.hide();
-                visible = false;
+        // Hidden, or nothing to draw: nothing to capture. `set_target` and the
+        // scene wake us when there is.
+        let shown = target().zip(scene::bounds());
+        let Some((target, (surfaces, slides, dpr))) = shown else {
+            if let Some((renderer, _)) = made.as_mut() {
+                if visible {
+                    renderer.hide();
+                    visible = false;
+                }
+                let gone = away.get_or_insert(start).elapsed();
+                if !released && gone >= RELEASE_AFTER {
+                    backend = None;
+                    renderer.release();
+                    (buf, last) = (Vec::new(), Vec::new());
+                    (layers, layer_keys) = (Vec::new(), Vec::new());
+                    last_frame = (0, 0, i32::MIN, i32::MIN);
+                    released = true;
+                }
+                if released && gone >= FORGET_AFTER && scene::bounds().is_none() {
+                    made = None;
+                    drawn_scene = u64::MAX;
+                }
             }
-            // Hidden: nothing to capture. `set_target` wakes us when the dock shows.
             wait_for_poke(woke, IDLE_CHECK);
+            continue;
+        };
+        (away, released) = (None, false);
+        if made.is_none() {
+            match create(glass) {
+                Ok(new) => made = Some(new),
+                Err(e) => return fail(e),
+            }
+        }
+        let Some((renderer, shared)) = made.as_mut() else {
             continue;
         };
         let monitor = target_monitor(&target);
@@ -144,15 +183,6 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
             }
         }
         let Some(backend) = backend.as_mut() else {
-            continue;
-        };
-        let Some((surfaces, slides, dpr)) = scene::bounds() else {
-            // Nothing to draw yet (or any more): nothing to capture.
-            if visible {
-                renderer.hide();
-                visible = false;
-            }
-            wait_for_poke(woke, IDLE_CHECK);
             continue;
         };
         let r = capture_rect(&target, surfaces, slides, dpr);
@@ -195,7 +225,10 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
         }
         let scene = scene::scene_version();
         let animating = scene::animating(Instant::now());
-        if last_frame.2 != i32::MIN && (changed || animating || scene != drawn_scene || !visible) {
+        let resized = drawn_client != Some(target.client);
+        if last_frame.2 != i32::MIN
+            && (changed || animating || scene != drawn_scene || !visible || resized)
+        {
             if let Err(e) = renderer.render((last_frame.2, last_frame.3)) {
                 return fail(e);
             }
@@ -206,6 +239,7 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
                 );
             }
             drawn_scene = scene;
+            drawn_client = Some(target.client);
             visible = true;
             renders += 1;
         }

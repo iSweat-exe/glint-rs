@@ -312,6 +312,8 @@ impl GpuCounters {
             let mut memory = PDH_HCOUNTER::default();
             let _ = PdhAddEnglishCounterW(query, pcwstr(&m), 0, &mut memory);
             let _ = PdhCollectQueryData(query);
+            // A load is a rate: the first reading needs a moment behind it.
+            std::thread::sleep(std::time::Duration::from_millis(150));
             Some(GpuCounters {
                 query,
                 util,

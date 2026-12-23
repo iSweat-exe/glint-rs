@@ -4,7 +4,7 @@
 
 //! Windows: handles, rectangles, styles, visibility.
 
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DwmSetWindowAttribute,
@@ -12,11 +12,57 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
     GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE, GetClientRect, GetForegroundWindow,
-    GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, SW_HIDE,
+    GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
+    PostMessageW, SC_CLOSE, SC_MINIMIZE, SC_RESTORE, SW_HIDE, SW_MINIMIZE, SW_RESTORE,
     SW_SHOWNOACTIVATE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
     SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    ShowWindowAsync, WS_EX_NOACTIVATE,
+    ShowWindowAsync, SwitchToThisWindow, WM_SYSCOMMAND, WS_EX_NOACTIVATE,
 };
+
+// Another program's window. Windows refuses most calls on the window of a
+// program run as administrator, but lets through the commands of its system
+// menu, as the taskbar sends them.
+
+/// Sends a window one of its system menu's commands.
+fn command(window: isize, command: u32) {
+    // SAFETY: a queued message without pointers; it fails on a gone window.
+    let _ = unsafe {
+        PostMessageW(
+            Some(hwnd(window)),
+            WM_SYSCOMMAND,
+            WPARAM(command as usize),
+            LPARAM(0),
+        )
+    };
+}
+
+/// Minimizes a window.
+pub fn minimize_window(window: isize) {
+    // SAFETY: fails without effect on a window that is gone or out of reach.
+    if !unsafe { ShowWindowAsync(hwnd(window), SW_MINIMIZE) }.as_bool() {
+        command(window, SC_MINIMIZE);
+    }
+}
+
+/// Restores a minimized window if need be, and gives it the keyboard.
+pub fn show_window(window: isize) {
+    let h = hwnd(window);
+    // SAFETY: calls on a window that fail without effect if it is gone.
+    unsafe {
+        if IsIconic(h).as_bool() && !ShowWindowAsync(h, SW_RESTORE).as_bool() {
+            command(window, SC_RESTORE);
+        }
+        if !SetForegroundWindow(h).as_bool() {
+            // As Alt+Tab does.
+            SwitchToThisWindow(h, true);
+        }
+    }
+}
+
+/// Asks a window to close, as its title bar's cross does (it may ask to save).
+pub fn close_window(window: isize) {
+    command(window, SC_CLOSE);
+}
 
 /// Converts a raw handle (as stored in `isize`, which is `Send`) back to an HWND.
 pub fn hwnd(raw: isize) -> HWND {
@@ -73,7 +119,8 @@ pub fn set_visible(hwnd: HWND, on: bool) {
 }
 
 /// Moves and resizes a window, leaving the order and the focus as they are.
-/// Asynchronous when another thread's.
+/// Asynchronous when another thread's; on the window's own thread it is told at
+/// once, so a GPUI window is not moved from inside an update.
 pub fn move_to(hwnd: HWND, r: RECT) {
     unsafe {
         let _ = SetWindowPos(

@@ -51,7 +51,7 @@ use glint_glass as glass;
 use glint_glass::{GlassWindow, take_focus_hotkey, take_launcher_hotkey};
 use glint_host::{Ctx, DockHost, Dragged, MenuKind, Settings};
 use glint_platform::{self as win, HWND, POINT, RECT, frame_clock as clock};
-use glint_settings::{BarSize, DockSettings, Glass, Pin, Position};
+use glint_settings::{BarSize, DockSettings, DockStyle, Glass, Pin, Position};
 use glint_ui::{Theme, paint};
 use glint_widgets::metrics::Metrics;
 use glint_widgets::{Instance, widget};

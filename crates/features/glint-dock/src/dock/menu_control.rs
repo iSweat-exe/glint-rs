@@ -81,6 +81,9 @@ impl Dock {
                 glint_host::view(&ctx, cx, glint_settings_panel::SettingsPanel::new).into()
             }
             MenuKind::Gallery => glint_host::view(&ctx, cx, glint_gallery::Gallery::new).into(),
+            MenuKind::DropGallery => {
+                glint_host::view(&ctx, cx, glint_gallery::Gallery::on_drop).into()
+            }
             MenuKind::Welcome => glint_host::view(&ctx, cx, glint_panels::Welcome::new).into(),
             MenuKind::WhatsNew => glint_host::view(&ctx, cx, glint_panels::WhatsNew::new).into(),
             MenuKind::Panel(k) => glint_panels::panel(k, &ctx, cx),

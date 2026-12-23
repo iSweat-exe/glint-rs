@@ -207,6 +207,8 @@ impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let th = self.ctx.theme(cx);
         let p = &t().p;
+        hardware::want_gpu();
+        hardware::want_temperatures();
         let Some(s) = hardware::snapshot() else {
             return frame(PanelKind::System, &th)
                 .child(ui::hint(t().x.loading, &th))

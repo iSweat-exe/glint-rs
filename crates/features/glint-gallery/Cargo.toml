@@ -22,6 +22,7 @@ workspace = true
 glint-apps.workspace = true
 glint-host.workspace = true
 glint-i18n.workspace = true
+glint-menubar.workspace = true
 glint-settings.workspace = true
 glint-ui.workspace = true
 glint-widgets.workspace = true

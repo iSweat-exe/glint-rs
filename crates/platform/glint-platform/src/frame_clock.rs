@@ -42,6 +42,16 @@ pub fn next_vblank() -> Instant {
     }
 }
 
+/// Waits for the screen's next picture (blocking: not on the interface's
+/// thread).
+pub fn wait_vblank() {
+    use windows::Win32::Graphics::Dwm::DwmFlush;
+    // SAFETY: takes nothing, only waits.
+    if unsafe { DwmFlush() }.is_err() {
+        std::thread::sleep(refresh_period());
+    }
+}
+
 /// How long the screen shows a frame (the composition's refresh period), 60 Hz
 /// when Windows does not say.
 pub fn refresh_period() -> std::time::Duration {

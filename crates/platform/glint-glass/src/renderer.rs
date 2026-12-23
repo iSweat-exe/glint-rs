@@ -25,15 +25,15 @@
 //! `GLINT_GLASS_GPU=0`.
 
 use std::mem::size_of;
+use std::sync::Arc;
 
 use crate::capture::wgc::Layer;
 use crate::scene;
-use crate::shaders::{BLIT_HLSL, BLUR_HLSL, bytes, compile, compile_src};
+use crate::shaders::{self, BLIT_PS, BLIT_VS, BLUR_PS, BLUR_VS, GLASS_VS};
 use crate::uniforms::*;
-use windows::Win32::Foundation::{HMODULE, HWND, RECT};
-use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
-};
+use glint_platform::gpu::{self, FrameQueue, Gpu};
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
@@ -44,10 +44,20 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
-    DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice,
-    IDXGIFactory2, IDXGISwapChain1,
+    DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
 };
-use windows::core::{Interface, s};
+use windows::core::Interface;
+
+/// The swap chain, its target, its size and its queue.
+struct Swap {
+    chain: IDXGISwapChain1,
+    rtv: ID3D11RenderTargetView,
+    size: (u32, u32),
+    queue: FrameQueue,
+}
+
+const SWAP_FLAGS: DXGI_SWAP_CHAIN_FLAG = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
 struct Desktop {
     tex: ID3D11Texture2D,
@@ -87,6 +97,8 @@ struct Layer2 {
 }
 
 pub struct Renderer {
+    /// Shared with the other pane and the genie.
+    gpu: Arc<Gpu>,
     device: ID3D11Device,
     ctx: ID3D11DeviceContext,
     factory: IDXGIFactory2,
@@ -104,7 +116,7 @@ pub struct Renderer {
     generation: u64,
     blit: Blit,
     frost: Frost,
-    swap: Option<(IDXGISwapChain1, ID3D11RenderTargetView, (u32, u32))>,
+    swap: Option<Swap>,
     /// The visual's content was committed, and whether it shows (not hidden).
     committed: bool,
     shown: bool,
@@ -124,28 +136,9 @@ impl Renderer {
             return Err("no dock window yet".into());
         }
         unsafe {
-            let (mut device, mut ctx) = (None, None);
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut ctx),
-            )
-            .map_err(err("D3D11 device"))?;
-            let device: ID3D11Device = device.ok_or("D3D11 device: none")?;
-            let ctx: ID3D11DeviceContext = ctx.ok_or("D3D11 context: none")?;
+            let gpu = gpu::shared().map_err(err("D3D11 device"))?;
+            let (device, ctx) = (gpu.device().clone(), gpu.context().clone());
             let dxgi: IDXGIDevice = device.cast().map_err(err("DXGI device"))?;
-            // One frame in flight at most: a present shows at the next vblank,
-            // the one the slide was evaluated for (`clock::next_vblank`), not
-            // two or three frames later from the back of a queue.
-            if let Ok(d1) = device.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice1>() {
-                let _ = d1.SetMaximumFrameLatency(1);
-            }
             let adapter: IDXGIAdapter = dxgi.GetAdapter().map_err(err("DXGI adapter"))?;
             let factory: IDXGIFactory2 = adapter.GetParent().map_err(err("DXGI factory"))?;
 
@@ -159,15 +152,13 @@ impl Renderer {
             target.SetRoot(&visual).map_err(err("composition root"))?;
             dcomp.Commit().map_err(err("composition commit"))?;
 
-            let vs_code = compile(s!("vs"), s!("vs_4_0"))?;
-            let ps_code = compile(s!("ps"), s!("ps_4_0"))?;
             let mut vs = None;
             device
-                .CreateVertexShader(bytes(&vs_code), None, Some(&mut vs))
+                .CreateVertexShader(GLASS_VS, None, Some(&mut vs))
                 .map_err(err("vertex shader"))?;
             let mut ps = None;
             device
-                .CreatePixelShader(bytes(&ps_code), None, Some(&mut ps))
+                .CreatePixelShader(shaders::glass_ps(), None, Some(&mut ps))
                 .map_err(err("pixel shader"))?;
 
             let mut cbuf = None;
@@ -231,14 +222,12 @@ impl Renderer {
                 .map_err(err("rasterizer state"))?;
 
             let blit = {
-                let vs_code = compile_src(BLIT_HLSL, s!("vs"), s!("vs_4_0"))?;
-                let ps_code = compile_src(BLIT_HLSL, s!("ps"), s!("ps_4_0"))?;
                 let (mut vs, mut ps, mut cbuf, mut sampler) = (None, None, None, None);
                 device
-                    .CreateVertexShader(bytes(&vs_code), None, Some(&mut vs))
+                    .CreateVertexShader(BLIT_VS, None, Some(&mut vs))
                     .map_err(err("blit vertex shader"))?;
                 device
-                    .CreatePixelShader(bytes(&ps_code), None, Some(&mut ps))
+                    .CreatePixelShader(BLIT_PS, None, Some(&mut ps))
                     .map_err(err("blit pixel shader"))?;
                 device
                     .CreateBuffer(
@@ -274,14 +263,12 @@ impl Renderer {
             };
 
             let frost = {
-                let vs_code = compile_src(BLUR_HLSL, s!("vs"), s!("vs_4_0"))?;
-                let ps_code = compile_src(BLUR_HLSL, s!("ps"), s!("ps_4_0"))?;
                 let (mut vs, mut ps, mut cbuf, mut sampler) = (None, None, None, None);
                 device
-                    .CreateVertexShader(bytes(&vs_code), None, Some(&mut vs))
+                    .CreateVertexShader(BLUR_VS, None, Some(&mut vs))
                     .map_err(err("blur vertex shader"))?;
                 device
-                    .CreatePixelShader(bytes(&ps_code), None, Some(&mut ps))
+                    .CreatePixelShader(BLUR_PS, None, Some(&mut ps))
                     .map_err(err("blur pixel shader"))?;
                 device
                     .CreateBuffer(
@@ -320,6 +307,7 @@ impl Renderer {
             };
 
             Ok(Self {
+                gpu,
                 device,
                 ctx,
                 factory,
@@ -447,6 +435,8 @@ impl Renderer {
             return Ok(());
         };
         let b = &self.blit;
+        // The context's state is shared: the other pane waits its turn.
+        let _held = self.gpu.lock();
         unsafe {
             let ctx = &self.ctx;
             // The desktop view may still be bound from the last render.
@@ -621,24 +611,30 @@ impl Renderer {
     /// DWM may show a frame apart, and while a panel opened the glass was drawn
     /// for the new capture rectangle at the old place (a flicker to the left).
     fn ensure_swap(&mut self, size: (u32, u32)) -> Result<(), String> {
-        if self.swap.as_ref().is_some_and(|s| s.2 == size) {
+        if self.swap.as_ref().is_some_and(|s| s.size == size) {
             return Ok(());
         }
         unsafe {
-            if let Some((swap, rtv, _)) = self.swap.take() {
+            if let Some(Swap {
+                chain, rtv, queue, ..
+            }) = self.swap.take()
+            {
                 drop(rtv);
-                self.ctx.OMSetRenderTargets(None, None);
-                self.ctx.Flush();
-                swap.ResizeBuffers(
-                    2,
-                    size.0,
-                    size.1,
-                    DXGI_FORMAT_UNKNOWN,
-                    DXGI_SWAP_CHAIN_FLAG(0),
-                )
-                .map_err(err("resize swap chain"))?;
-                let rtv = self.rtv(&swap)?;
-                self.swap = Some((swap, rtv, size));
+                {
+                    let _held = self.gpu.lock();
+                    self.ctx.OMSetRenderTargets(None, None);
+                    self.ctx.Flush();
+                }
+                chain
+                    .ResizeBuffers(2, size.0, size.1, DXGI_FORMAT_UNKNOWN, SWAP_FLAGS)
+                    .map_err(err("resize swap chain"))?;
+                let rtv = self.rtv(&chain)?;
+                self.swap = Some(Swap {
+                    chain,
+                    rtv,
+                    size,
+                    queue,
+                });
                 return Ok(());
             }
             let desc = DXGI_SWAP_CHAIN_DESC1 {
@@ -654,14 +650,21 @@ impl Renderer {
                 Scaling: DXGI_SCALING_STRETCH,
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: SWAP_FLAGS.0 as u32,
                 ..Default::default()
             };
-            let swap = self
+            let chain = self
                 .factory
                 .CreateSwapChainForComposition(&self.device, &desc, None)
                 .map_err(err("swap chain"))?;
-            let rtv = self.rtv(&swap)?;
-            self.swap = Some((swap, rtv, size));
+            let rtv = self.rtv(&chain)?;
+            let queue = FrameQueue::new(&chain).map_err(err("frame queue"))?;
+            self.swap = Some(Swap {
+                chain,
+                rtv,
+                size,
+                queue,
+            });
         }
         Ok(())
     }
@@ -691,6 +694,11 @@ impl Renderer {
             (rc.bottom - rc.top).max(1) as u32,
         );
         self.ensure_swap(size)?;
+        // Before the scene is read and the vblank chosen: what is drawn is
+        // then what the next one shows.
+        if let Some(swap) = &self.swap {
+            swap.queue.wait();
+        }
         let scene = scene::current().lock().clone();
         // The frost blurs the desktop once per picture, not once per surface.
         let frosted = scene
@@ -698,10 +706,12 @@ impl Renderer {
             .as_ref()
             .filter(|l| l.blur > 0.0)
             .map(|l| l.blur * scene.dpr);
+        let gpu = self.gpu.clone();
+        let held = gpu.lock();
         if let Some(sigma) = frosted {
             self.blur(sigma)?;
         }
-        let (Some((swap, rtv, _)), Some(desktop)) = (&self.swap, &self.desktop) else {
+        let (Some(Swap { chain, rtv, .. }), Some(desktop)) = (&self.swap, &self.desktop) else {
             return Ok(());
         };
         unsafe {
@@ -752,13 +762,17 @@ impl Renderer {
                     ctx.Draw(3, 0);
                 }
             }
-            swap.Present(1, DXGI_PRESENT(0))
+            // A present uses the context too: under the lock. It does not
+            // block, the queue has room (`wait`).
+            chain
+                .Present(1, DXGI_PRESENT(0))
                 .ok()
                 .map_err(err("present"))?;
+            drop(held);
             if !self.committed || !self.shown {
                 // Once (and after a hide): the visual stays at 0, 0 for good.
                 self.visual
-                    .SetContent(swap)
+                    .SetContent(chain)
                     .map_err(err("visual content"))?;
                 self.dcomp.Commit().map_err(err("composition commit"))?;
                 self.shown = true;
@@ -778,6 +792,19 @@ impl Renderer {
             let _ = self.dcomp.Commit();
         }
         self.shown = false;
+    }
+
+    /// The dock stayed away: the textures and the swap chain go, and the
+    /// driver's spare memory with them. The next frame makes them again.
+    pub fn release(&mut self) {
+        self.hide();
+        self.desktop = None;
+        self.frost.tmp = None;
+        self.frost.out = None;
+        self.frost.made = None;
+        self.swap = None;
+        self.committed = false;
+        self.gpu.trim();
     }
 }
 

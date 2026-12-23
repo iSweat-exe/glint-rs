@@ -9,7 +9,7 @@ members = ["apps/*", "crates/*/*", "tools/*"]
 default-members = ["apps/glint", "crates/platform/glint-genie-hook"]
 
 [workspace.package]
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.100.1"
 authors = ["Glint"]
@@ -32,6 +32,7 @@ glint-gallery = { path = "crates/features/glint-gallery" }
 glint-genie = { path = "crates/platform/glint-genie" }
 glint-geometry = { path = "crates/foundation/glint-geometry" }
 glint-glass = { path = "crates/platform/glint-glass" }
+glint-hlsl = { path = "crates/platform/glint-hlsl" }
 glint-home = { path = "crates/services/glint-home" }
 glint-host = { path = "crates/ui/glint-host" }
 glint-i18n = { path = "crates/foundation/glint-i18n" }

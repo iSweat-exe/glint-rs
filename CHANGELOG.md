@@ -2,6 +2,35 @@
 
 One section per version, the newest first. Glint shows it after an update.
 
+## 0.5.0
+
+- The drop in the top bar now holds widgets of your choice: music, AI usage,
+  time, weather, a timer with Pomodoro, the system, quick switches and the
+  month.
+- Right-click the drop to add widgets (from the same gallery as the dock), to
+  remove one, or to choose what its "Quick view" shows while it is closed.
+- Drag the drop's widgets to reorder them, in the open drop as in the closed
+  one. Drag a card to the top to see it at all times.
+- Installing or updating no longer fails with "Access is denied" on a file
+  other programs keep open (`glint_genie_hook.dll`).
+- The installer no longer cuts off its buttons when an error message is long.
+- Glint uses less memory. It keeps less of what is behind the glass, lets go
+  of it while the dock is hidden, and gives idle memory back to Windows.
+- Fixed memory that grew without ever going down: the icons and pictures of
+  the top bar were never freed, and were loaded again and again. They no
+  longer blink either.
+- The clock, countdowns and other numbers no longer shift what is beside them
+  as they change.
+- The mascot walks more smoothly: it now steps with the screen.
+- The widget gallery uses less memory: it only draws the widgets on screen.
+- With the dark and white themes, the glass effect no longer runs behind the
+  dock: less work for the graphics card. These themes lose the dock's shadow.
+- The graphics card and temperature readings are only taken while something
+  shows them. The GPU graph of the system panel now starts when you open it.
+- The dock now opens, minimizes and closes the windows of programs run as
+  administrator (without the genie effect).
+- A walking mascot no longer fills the log with errors.
+
 ## 0.4.1
 
 - Win+S now opens Glint's launcher instead of Windows search (Alt+Space still

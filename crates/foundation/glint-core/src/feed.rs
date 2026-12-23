@@ -8,7 +8,7 @@
 //! Views call `get` while they render, which keeps the feed going; when the
 //! value changes, `version` does, and the dock draws again. A feed nothing
 //! asked for since its last read nudges the views once (they may show a value
-//! that did not change), then stops.
+//! that did not change), then stops, and lets go of what it had opened.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,6 +30,9 @@ pub fn changed() {
 
 /// How long views have to ask again once nudged.
 const GRACE: Duration = Duration::from_millis(1500);
+/// A feed that holds something open waits this long before letting go: a view
+/// that comes right back finds it open.
+const LINGER: Duration = Duration::from_secs(5);
 /// After a failed read: the first wait, doubled each time, up to the last.
 const RETRY: (Duration, Duration) = (Duration::from_secs(20), Duration::from_secs(1800));
 
@@ -37,6 +40,8 @@ pub struct Feed<T: 'static> {
     name: &'static str,
     every: Duration,
     read: fn() -> Result<T, String>,
+    /// Closes what `read` keeps open, when the feed stops.
+    release: Option<fn()>,
     state: Mutex<State<T>>,
     wake: Condvar,
 }
@@ -62,6 +67,7 @@ impl<T: PartialEq + Send + Sync + 'static> Feed<T> {
             name,
             every,
             read,
+            release: None,
             state: Mutex::new(State {
                 value: None,
                 error: None,
@@ -74,6 +80,12 @@ impl<T: PartialEq + Send + Sync + 'static> Feed<T> {
             }),
             wake: Condvar::new(),
         }
+    }
+
+    /// Calls `release` when the feed stops.
+    pub const fn releasing(mut self, release: fn()) -> Self {
+        self.release = Some(release);
+        self
     }
 
     /// The last value read (none yet, at first); asks for the next ones.
@@ -160,12 +172,26 @@ impl<T: PartialEq + Send + Sync + 'static> Feed<T> {
                 drop(s);
                 changed();
                 s = self.state.lock();
-                let until = Instant::now() + GRACE;
+                let grace = if self.release.is_some() {
+                    LINGER
+                } else {
+                    GRACE
+                };
+                let until = Instant::now() + grace;
                 while !s.wanted && Instant::now() < until {
                     // `get` does not wake: checked a few times instead.
                     self.wake.wait_for(&mut s, GRACE / 10);
                 }
                 if !s.wanted {
+                    if let Some(release) = self.release {
+                        // Not under the lock: letting go may call back.
+                        drop(s);
+                        release();
+                        s = self.state.lock();
+                        if s.wanted {
+                            continue;
+                        }
+                    }
                     s.running = false;
                     return;
                 }
@@ -263,6 +289,19 @@ mod tests {
         let reads = READS.load(Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(READS.load(Ordering::SeqCst), reads);
+    }
+
+    static RELEASED: AtomicU32 = AtomicU32::new(0);
+    static HELD: Feed<u32> =
+        Feed::new("held", Duration::from_millis(10), || Ok(1)).releasing(|| {
+            RELEASED.fetch_add(1, Ordering::SeqCst);
+        });
+
+    #[test]
+    fn a_feed_nobody_asks_lets_go() {
+        assert!(until(|| HELD.get().is_some()));
+        assert!(until(|| !HELD.state.lock().running));
+        assert_eq!(RELEASED.load(Ordering::SeqCst), 1);
     }
 
     static FAILS: Feed<u32> = Feed::new("fails", Duration::from_millis(10), || Err("no".into()));

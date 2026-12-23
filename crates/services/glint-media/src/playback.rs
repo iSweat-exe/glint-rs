@@ -86,7 +86,8 @@ pub enum Control {
 /// A slow safety net: the changes come as Windows' events.
 static FEED: Feed<Media> = Feed::new("media", Duration::from_secs(5), || {
     read().map_err(|e| e.message())
-});
+})
+.releasing(release);
 
 /// What is playing, and the apps that can.
 pub fn media() -> Option<Arc<Media>> {
@@ -155,21 +156,32 @@ fn failed(e: String) -> windows::core::Error {
     windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e)
 }
 
+/// Windows' list of sessions, and what stops listening to it.
+static MANAGER: Mutex<Option<(Manager, i64, i64)>> = Mutex::new(None);
+
+/// Nothing shows what plays: Windows stops telling.
+fn release() {
+    if let Some((m, current, sessions)) = MANAGER.lock().take() {
+        let _ = m.RemoveCurrentSessionChanged(current);
+        let _ = m.RemoveSessionsChanged(sessions);
+    }
+    unlisten(&mut LISTENED.lock());
+}
+
 fn manager() -> R<Manager> {
-    static MANAGER: Mutex<Option<Manager>> = Mutex::new(None);
     let mut m = MANAGER.lock();
-    if let Some(m) = m.as_ref() {
+    if let Some((m, ..)) = m.as_ref() {
         return Ok(m.clone());
     }
     winrt::multithreaded();
     let new = wait(&Manager::RequestAsync()?, LIMIT).map_err(failed)?;
     // Windows tells when the current app or the apps change; each session
     // tells about its track, whether it plays, and where.
-    let _ = new.CurrentSessionChanged(&TypedEventHandler::new(|_, _| {
+    let current = new.CurrentSessionChanged(&TypedEventHandler::new(|_, _| {
         FEED.refresh();
         Ok(())
     }));
-    let _ = new.SessionsChanged(&TypedEventHandler::new(
+    let changed = new.SessionsChanged(&TypedEventHandler::new(
         |m: windows::core::Ref<Manager>, _| {
             if let Some(m) = m.as_ref() {
                 listen(m);
@@ -179,7 +191,11 @@ fn manager() -> R<Manager> {
         },
     ));
     listen(&new);
-    *m = Some(new.clone());
+    *m = Some((
+        new.clone(),
+        current.unwrap_or_default(),
+        changed.unwrap_or_default(),
+    ));
     Ok(new)
 }
 
@@ -187,13 +203,17 @@ fn manager() -> R<Manager> {
 type Listened = (Session, i64, i64, i64);
 static LISTENED: Mutex<Vec<Listened>> = Mutex::new(Vec::new());
 
-fn listen(m: &Manager) {
-    let mut listened = LISTENED.lock();
+fn unlisten(listened: &mut Vec<Listened>) {
     for (s, a, b, c) in listened.drain(..) {
         let _ = s.RemoveMediaPropertiesChanged(a);
         let _ = s.RemovePlaybackInfoChanged(b);
         let _ = s.RemoveTimelinePropertiesChanged(c);
     }
+}
+
+fn listen(m: &Manager) {
+    let mut listened = LISTENED.lock();
+    unlisten(&mut listened);
     for s in sessions(m) {
         let a = s.MediaPropertiesChanged(&TypedEventHandler::new(|_, _| {
             FEED.refresh();

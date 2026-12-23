@@ -373,6 +373,7 @@ pub fn temperature(f: &mut Face) -> AnyElement {
     let (temp, cpu, ram) = if f.sample {
         (Some(58.0), Some(0.23), Some(0.65))
     } else {
+        hardware::want_temperatures();
         let s = hardware::snapshot();
         (
             s.as_ref().and_then(|s| s.cpu_temp),

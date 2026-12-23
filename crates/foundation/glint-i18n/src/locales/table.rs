@@ -123,6 +123,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("AI Limits", ["KI-Limits", "Límites de IA", "Limiti IA"]),
+    ("AI usage", ["KI-Nutzung", "Uso de IA", "Uso IA"]),
     (
         "API bearer token",
         [
@@ -175,6 +176,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Añade un enlace iCal en el panel del calendario",
             "Aggiungi un link iCal nel pannello del calendario",
         ],
+    ),
+    (
+        "Add widgets…",
+        ["Widgets hinzufügen…", "Añadir widgets…", "Aggiungi widget…"],
     ),
     (
         "Add your SteamID64 in settings",
@@ -256,6 +261,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Ein Energiekern mit zwölf Zellen, die je nach Ladung leuchten.",
             "Un núcleo de energía con doce celdas encendidas según la carga.",
             "Un nucleo di energia con dodici celle accese in base alla carica.",
+        ],
+    ),
+    (
+        "Another program is using this file. Restart your PC, then try again.",
+        [
+            "Ein anderes Programm verwendet diese Datei. Starte den PC neu und versuche es erneut.",
+            "Otro programa está usando este archivo. Reinicia el PC y vuelve a intentarlo.",
+            "Un altro programma sta usando questo file. Riavvia il PC e riprova.",
         ],
     ),
     (
@@ -435,6 +448,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "Choose your city in the dock's weather widget.",
+        [
+            "Wähle deine Stadt im Wetter-Widget des Docks.",
+            "Elige tu ciudad en el widget del tiempo del dock.",
+            "Scegli la tua città nel widget meteo del dock.",
+        ],
+    ),
+    (
         "City, temperature, condition and today's range.",
         [
             "Stadt, Temperatur, Wetterlage und heutige Spanne.",
@@ -559,6 +580,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     ("Confirmation", ["Bestätigung", "Confirmación", "Conferma"]),
+    (
+        "Connect Claude in the AI widget to see its limits.",
+        [
+            "Verbinde Claude im KI-Widget, um seine Limits zu sehen.",
+            "Conecta Claude en el widget de IA para ver sus límites.",
+            "Collega Claude nel widget IA per vederne i limiti.",
+        ],
+    ),
     (
         "Connect Home Assistant or Hue in the Home panel first.",
         [
@@ -1251,6 +1280,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Prevalentemente soleggiato",
         ],
     ),
+    ("Music", ["Musik", "Música", "Musica"]),
     ("Muted", ["Stumm", "Silenciado", "Disattivato"]),
     (
         "Needed for notifications and pull requests; stars are public.",
@@ -1466,6 +1496,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         ],
     ),
     (
+        "Nothing to show for now.",
+        [
+            "Gerade gibt es nichts anzuzeigen.",
+            "De momento no hay nada que mostrar.",
+            "Per ora non c'è nulla da mostrare.",
+        ],
+    ),
+    (
         "Notification Center",
         [
             "Benachrichtigungscenter",
@@ -1614,6 +1652,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Paste the key",
         ["Schlüssel einfügen", "Pega la clave", "Incolla la chiave"],
     ),
+    ("Pause", ["Pause", "Pausa", "Pausa"]),
     ("Peak", ["Spitze", "Pico", "Picco"]),
     ("Performance", ["Leistung", "Rendimiento", "Prestazioni"]),
     ("Period", ["Zeitraum", "Periodo", "Periodo"]),
@@ -1713,6 +1752,18 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Quick Toggles",
         ["Schnellschalter", "Accesos rápidos", "Interruttori rapidi"],
     ),
+    (
+        "Quick switches",
+        [
+            "Schnellschalter",
+            "Interruptores rápidos",
+            "Interruttori rapidi",
+        ],
+    ),
+    (
+        "Quick view",
+        ["Schnellansicht", "Vista rápida", "Vista rapida"],
+    ),
     ("RAM", ["Arbeitsspeicher", "Memoria RAM", "Memoria RAM"]),
     ("Rain", ["Regen", "Lluvia", "Pioggia"]),
     ("Rank {}", ["Rang {}", "Ranking {}", "Posizione {}"]),
@@ -1750,6 +1801,22 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     ("Remove", ["Entfernen", "Quitar", "Rimuovi"]),
     (
+        "Remove from quick view",
+        [
+            "Aus der Schnellansicht entfernen",
+            "Quitar de la vista rápida",
+            "Rimuovi dalla vista rapida",
+        ],
+    ),
+    (
+        "Remove from the drop",
+        [
+            "Aus dem Tropfen entfernen",
+            "Quitar de la gota",
+            "Rimuovi dalla goccia",
+        ],
+    ),
+    (
         "Removing files",
         [
             "Dateien werden entfernt",
@@ -1766,7 +1833,9 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Rispondere alla revisione del design",
         ],
     ),
+    ("Resets", ["Zurückgesetzt", "Se restablece", "Si azzera"]),
     ("Restore", ["Wiederherstellen", "Restaurar", "Ripristina"]),
+    ("Resume", ["Fortsetzen", "Reanudar", "Riprendi"]),
     (
         "Right-click the bar to open Settings, or press the Windows key and Glint's.",
         [
@@ -1960,6 +2029,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Chiave API Web di Steam",
         ],
     ),
+    ("Stop", ["Stopp", "Detener", "Ferma"]),
     ("Stopwatch", ["Stoppuhr", "Cronómetro", "Cronometro"]),
     (
         "Storage",
@@ -2001,6 +2071,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "Passa Windows dalla modalità chiara a quella scura.",
         ],
     ),
+    ("System", ["System", "Sistema", "Sistema"]),
     (
         "Task Manager",
         [
@@ -2136,6 +2207,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     ),
     ("Thu", ["Do", "jue", "gio"]),
     ("Thunderstorms", ["Gewitter", "Tormentas", "Temporali"]),
+    ("Time", ["Uhrzeit", "Hora", "Ora"]),
     (
         "Time format",
         ["Zeitformat", "Formato de hora", "Formato dell'ora"],
@@ -2148,6 +2220,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
             "L'ora sul rosso, la data sul nero, la temperatura attuale.",
         ],
     ),
+    ("Time's up", ["Zeit um", "Tiempo agotado", "Tempo scaduto"]),
     ("Timer", ["Timer", "Temporizador", "Timer"]),
     (
         "To-dos, one per line",
@@ -2180,6 +2253,14 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "Top bar",
         ["Obere Leiste", "Barra superior", "Barra superiore"],
+    ),
+    (
+        "Top bar drop",
+        [
+            "Tropfen der oberen Leiste",
+            "Gota de la barra superior",
+            "Goccia della barra in alto",
+        ],
     ),
     (
         "Top play #{}",
@@ -2281,6 +2362,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "Update Glint",
         ["Glint aktualisieren", "Actualizar Glint", "Aggiorna Glint"],
+    ),
+    (
+        "Updated",
+        ["Aktualisiert vor", "Actualizado hace", "Aggiornato da"],
     ),
     ("Updates", ["Updates", "Actualizaciones", "Aggiornamenti"]),
     (
@@ -2441,6 +2526,7 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
         "Widget Stack",
         ["Widget-Stapel", "Pila de widgets", "Pila di widget"],
     ),
+    ("Widgets", ["Widgets", "Widgets", "Widget"]),
     (
         "Widgets in the stack",
         [
@@ -2716,6 +2802,10 @@ pub(crate) static TABLE: &[(&str, [&str; 3])] = &[
     (
         "{} in 30 days",
         ["{} in 30 Tagen", "{} en 30 días", "{} in 30 giorni"],
+    ),
+    (
+        "{} in the drop",
+        ["{} im Tropfen", "{} en la gota", "{} nella goccia"],
     ),
     (
         "{} in {}",

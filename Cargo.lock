@@ -1582,7 +1582,7 @@ dependencies = [
 
 [[package]]
 name = "glint"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-assets",
  "glint-claude",
@@ -1598,10 +1598,11 @@ dependencies = [
 
 [[package]]
 name = "glint-apps"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-genie",
+ "glint-platform",
  "image",
  "log",
  "parking_lot",
@@ -1610,7 +1611,7 @@ dependencies = [
 
 [[package]]
 name = "glint-assets"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "gpui",
@@ -1618,14 +1619,14 @@ dependencies = [
 
 [[package]]
 name = "glint-claude"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "glint-clipboard"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-platform",
@@ -1638,7 +1639,7 @@ dependencies = [
 
 [[package]]
 name = "glint-controls"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-platform",
@@ -1651,7 +1652,7 @@ dependencies = [
 
 [[package]]
 name = "glint-core"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "log",
  "parking_lot",
@@ -1659,7 +1660,7 @@ dependencies = [
 
 [[package]]
 name = "glint-desktop"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-platform",
@@ -1671,7 +1672,7 @@ dependencies = [
 
 [[package]]
 name = "glint-dock"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "glint-apps",
@@ -1704,11 +1705,12 @@ dependencies = [
 
 [[package]]
 name = "glint-gallery"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-apps",
  "glint-host",
  "glint-i18n",
+ "glint-menubar",
  "glint-settings",
  "glint-ui",
  "glint-widgets",
@@ -1717,9 +1719,10 @@ dependencies = [
 
 [[package]]
 name = "glint-genie"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-geometry",
+ "glint-hlsl",
  "glint-platform",
  "log",
  "parking_lot",
@@ -1728,20 +1731,21 @@ dependencies = [
 
 [[package]]
 name = "glint-genie-hook"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "windows 0.62.2",
 ]
 
 [[package]]
 name = "glint-geometry"
-version = "0.4.1"
+version = "0.5.0"
 
 [[package]]
 name = "glint-glass"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-geometry",
+ "glint-hlsl",
  "glint-platform",
  "log",
  "parking_lot",
@@ -1749,8 +1753,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "glint-hlsl"
+version = "0.5.0"
+dependencies = [
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "glint-home"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-platform",
@@ -1762,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "glint-host"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-i18n",
  "glint-settings",
@@ -1772,7 +1783,7 @@ dependencies = [
 
 [[package]]
 name = "glint-i18n"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-platform",
  "serde",
@@ -1780,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "glint-launcher"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-apps",
  "glint-host",
@@ -1791,7 +1802,7 @@ dependencies = [
 
 [[package]]
 name = "glint-mascot"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-assets",
  "glint-core",
@@ -1809,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "glint-media"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-platform",
@@ -1821,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "glint-menubar"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-apps",
  "glint-controls",
@@ -1844,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "glint-online"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "brotli-decompressor",
  "flate2",
@@ -1861,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "glint-panels"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-apps",
  "glint-clipboard",
@@ -1883,7 +1894,7 @@ dependencies = [
 
 [[package]]
 name = "glint-platform"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-geometry",
  "log",
@@ -1893,7 +1904,7 @@ dependencies = [
 
 [[package]]
 name = "glint-settings"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-i18n",
@@ -1904,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "glint-settings-panel"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-claude",
  "glint-desktop",
@@ -1923,7 +1934,7 @@ dependencies = [
 
 [[package]]
 name = "glint-setup"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-assets",
  "glint-i18n",
@@ -1939,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "glint-system"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-platform",
@@ -1952,7 +1963,7 @@ dependencies = [
 
 [[package]]
 name = "glint-ui"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-apps",
  "glint-core",
@@ -1970,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "glint-update"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-core",
  "glint-platform",
@@ -1983,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "glint-widgets"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "glint-apps",
  "glint-clipboard",
@@ -6290,7 +6301,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "base64",
  "minisign",

@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 
 use glint_apps::AppIcon;
 use gpui::{
-    Bounds, Corners, IntoElement as _, ParentElement, Pixels, RenderImage, Styled, Window, canvas,
-    div, point, prelude::FluentBuilder as _, px, rgb, size,
+    App, Bounds, Corners, IntoElement as _, ParentElement, Pixels, RenderImage, Styled, Window,
+    canvas, div, point, prelude::FluentBuilder as _, px, rgb, size,
 };
 
+use crate::screen::{self, Shown};
 use crate::theme::WHITE;
 use crate::{picture, strong, zoom, zoomed};
 
@@ -100,8 +101,9 @@ const KEPT: Duration = Duration::from_secs(1);
 struct Icon {
     source: AppIcon,
     levels: [Option<Arc<RenderImage>>; LEVELS.len()],
-    /// When it was last drawn, and in which frame.
-    drawn: (Instant, u64),
+    /// When it was last drawn, and in which windows' frames.
+    drawn: Instant,
+    shown: Shown,
     /// Asked for larger.
     reloading: bool,
 }
@@ -111,7 +113,8 @@ impl Icon {
         Self {
             source,
             levels: Default::default(),
-            drawn: (Instant::now(), FRAME.get()),
+            drawn: Instant::now(),
+            shown: Shown::default(),
             reloading: false,
         }
     }
@@ -140,35 +143,18 @@ thread_local! {
     static ICONS: RefCell<HashMap<String, Icon>> = RefCell::default();
     /// Images to take out of GPUI's atlas (a larger icon replaced them).
     static REPLACED: RefCell<Vec<Arc<RenderImage>>> = RefCell::default();
-    static FRAME: Cell<u64> = const { Cell::new(0) };
     /// The frame, and when, untaken icons were last dropped.
     static SWEPT: Cell<Option<(u64, Instant)>> = const { Cell::new(None) };
 }
 
-/// A frame starts: the whole window is drawn.
-pub fn icons_frame() {
-    FRAME.set(FRAME.get() + 1);
-}
-
-/// Says an icon is still on screen: one shown by a window that is not drawn
-/// with the dock's frames (the top bar).
-pub fn keep_icon(path: &str) {
-    ICONS.with_borrow_mut(|icons| {
-        if let Some(icon) = icons.get_mut(path) {
-            icon.drawn = (Instant::now(), FRAME.get());
-        }
-    });
-}
-
 /// Drops the icons that left the screen. Called now and then.
-pub fn drop_unseen_icons(window: &mut Window) {
-    let (now, frame) = (Instant::now(), FRAME.get());
+pub fn drop_unseen_icons(window: &mut Window, cx: &mut App) {
+    screen::forget_closed(cx);
+    let (now, frame) = (Instant::now(), screen::frames());
     let mut gone = REPLACED.take();
     ICONS.with_borrow_mut(|icons| {
         icons.retain(|path, icon| {
-            let (at, in_frame) = icon.drawn;
-            // Without a newer frame, it is still on screen.
-            if in_frame == frame || now - at < KEPT {
+            if icon.shown.on_screen() || now - icon.drawn < KEPT {
                 return true;
             }
             gone.extend(icon.levels.iter_mut().filter_map(Option::take));
@@ -177,9 +163,7 @@ pub fn drop_unseen_icons(window: &mut Window) {
         });
     });
     for image in gone {
-        if let Err(e) = window.drop_image(image) {
-            log::debug!("icons: atlas: {e:#}");
-        }
+        cx.drop_image(image, Some(window));
     }
     // What came and was not taken by a frame drawn since is for nobody.
     match SWEPT.get() {
@@ -214,7 +198,8 @@ fn paint_icon(path: &str, bounds: Bounds<Pixels>, window: &mut Window) {
             glint_apps::ask_icon(path, wanted.ceil() as u32);
             return None;
         };
-        icon.drawn = (Instant::now(), FRAME.get());
+        icon.drawn = Instant::now();
+        icon.shown.mark(window);
         let (w, h) = icon.source.size();
         if icon.source.is_small() && !icon.reloading && wanted > w.max(h) as f32 {
             icon.reloading = true;

@@ -190,6 +190,28 @@ pub fn local_time_text() -> String {
     String::from_utf16_lossy(&buf[..(len.max(1) - 1) as usize])
 }
 
+/// The days of a month (1..=12).
+pub fn days_in(year: i32, month: u32) -> u32 {
+    match month {
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// The weekday of a month's 1st, 0 = Monday (Zeller's, Gregorian).
+pub fn first_weekday(year: i32, month: u32) -> u32 {
+    let (y, m) = if month < 3 {
+        (year - 1, month + 12)
+    } else {
+        (year, month)
+    };
+    let h = (1 + (13 * (m as i32 + 1)) / 5 + y + y / 4 - y / 100 + y / 400) % 7;
+    // h: 0 = Saturday.
+    ((h + 5) % 7) as u32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

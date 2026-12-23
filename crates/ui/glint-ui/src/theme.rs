@@ -159,7 +159,8 @@ impl Theme {
                 field: rgba(0x767680, 0.12),
                 surface: w(0.78),
                 surface_stroke: k(0.06),
-                tint: rgba(0xf6f6f8, 0.86),
+                // No glass under the white theme: nothing to see through.
+                tint: rgba(0xf6f6f8, 0.98),
                 pill: w(0.97),
                 stroke: k(0.10),
                 tile: k(0.10),

@@ -15,9 +15,7 @@ use glint_ui::{self as ui, Theme, Type, line, motion, tracked};
 
 /// A panel without a title bar: tabular digits everywhere.
 pub fn panel(th: &Theme) -> Div {
-    let mut d = div().size_full().text_color(th.fg);
-    d.text_style().font_features = Some(ui::tabular());
-    d
+    ui::steady_digits(div().size_full().text_color(th.fg))
 }
 
 /// `.card`: a label, a value (17/700), and what goes under it.
