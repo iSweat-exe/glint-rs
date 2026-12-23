@@ -1,0 +1,26 @@
+# Copyright (c) 2026 Glint. All rights reserved.
+# Glint proprietary and confidential source code. Copying, modification,
+# distribution or use without Glint's prior written permission is prohibited.
+
+[package]
+name = "glint-hlsl"
+description = "Compiles the HLSL shaders while Glint is built."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D_Fxc",
+]

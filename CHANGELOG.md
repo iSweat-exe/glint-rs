@@ -14,6 +14,9 @@ One section per version, the newest first. Glint shows it after an update.
 - Installing or updating no longer fails with "Access is denied" on a file
   other programs keep open (`glint_genie_hook.dll`).
 - The installer no longer cuts off its buttons when an error message is long.
+- Glint uses less memory. Its windows are only as tall as what they show, it
+  keeps less of what is behind the glass, lets go of it while the dock is
+  hidden, and gives idle memory back to Windows.
 
 ## 0.4.1
 

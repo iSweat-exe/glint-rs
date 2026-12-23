@@ -116,7 +116,7 @@ impl Dock {
             self.focus_bar(window, cx);
         }
         self.change_screen(window, cx);
-        self.follow_work_area(cx);
+        self.follow_work_area(window, cx);
         if !self.hidden {
             self.place_glass(window);
         }
@@ -181,6 +181,17 @@ impl Dock {
             self.set_editing(false, cx);
         }
         self.update_region(window, now);
+        // Nothing moving nor under the pointer for a while: the memory goes back.
+        if on_shapes
+            || !self.menus.is_empty()
+            || !self.slide.done(now)
+            || self.drag.is_some()
+            || !self.launching.is_empty()
+            || self.magnifier.moving(now)
+        {
+            win::memory::busy();
+        }
+        win::memory::trim_when_idle();
 
         if !self.peek || self.editing || self.moving.is_some() || cx.has_active_drag() {
             return;
@@ -481,7 +492,7 @@ impl Dock {
             return;
         }
         self.previewed_app = (a.app.path.clone(), a.app.name.clone());
-        let room = Self::area(window).0 - 2.0 * crate::menus::POPOVER_EDGE;
+        let room = self.area(window).0 - 2.0 * crate::menus::POPOVER_EDGE;
         self.previewed_height = crate::preview::thumb_height(&windows, room);
         self.previewed = windows;
         self.preview_left = now;

@@ -32,7 +32,7 @@ impl Dock {
                 self.reveal = Some(Item::Widget(w));
                 self.anchor(Item::Widget(w))
             }
-            None => Self::area(window).0 / 2.0,
+            None => self.area(window).0 / 2.0,
         };
         self.toggle_menu(kind, anchor, window, cx);
     }
@@ -194,7 +194,7 @@ impl Dock {
                     let place = menus::Place {
                         // Of an item the bar may have scrolled out.
                         anchor: anchor.clamp(pill.x, pill.x + pill.w),
-                        area: Self::area(window),
+                        area: self.area(window),
                         pill,
                         top: self.top,
                     };
@@ -209,13 +209,15 @@ impl Dock {
         } else {
             self.give_keyboard_back(cx);
         }
+        // A tall one needs the whole work area.
+        self.follow_work_area(window, cx);
         self.update_region(window, now);
         cx.notify();
     }
 
     /// The launcher's panel follows what it lists; its top stays in place.
     pub(super) fn resize_launcher(&mut self, height: f32, window: &Window, cx: &mut Context<Self>) {
-        let height = menus::launcher_height(height, Self::area(window).1);
+        let height = menus::launcher_height(height, self.area(window).1);
         let now = Instant::now();
         for m in &mut self.menus {
             if m.kind == MenuKind::Launcher && !m.closing() {

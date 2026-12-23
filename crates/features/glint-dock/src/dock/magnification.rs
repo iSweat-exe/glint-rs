@@ -98,7 +98,7 @@ impl Dock {
         {
             return 1.0;
         }
-        let room = Self::area(window).0 - 16.0 - self.base_width();
+        let room = self.area(window).0 - 16.0 - self.base_width();
         let max = magnify::fit(
             m.size.clamp(magnify::MIN, magnify::MAX),
             room,

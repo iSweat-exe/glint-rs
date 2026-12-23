@@ -56,6 +56,10 @@ impl Render for Dock {
             glint_ui::frames::next_frame(window);
         }
         self.seat_settings(window);
+        // A window just resized: the glass goes with it in the same frame.
+        if !self.hidden {
+            self.place_glass(window);
+        }
         self.update_region(window, Instant::now());
         self.publish_perch(window);
         let th = self.theme(cx);
@@ -78,6 +82,14 @@ impl Render for Dock {
         // opaque panes, the theme's.
         if glint_ui::access::flat() {
             surfaces.clear();
+        }
+        // From the area's coordinates to the window's.
+        let above = self.above(window);
+        for s in &mut surfaces {
+            s.shape.y -= above;
+            if let Some(grow) = &mut s.grow {
+                grow.origin.1 -= above;
+            }
         }
         glass::set_surfaces(surfaces, window.scale_factor());
 
@@ -154,58 +166,67 @@ impl Render for Dock {
             .relative()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|dock, e, window, cx| dock.key(e, window, cx)))
+            // The area: the part at the bar's edge is what the window shows.
             .child(
                 div()
-                    .id("dock")
-                    .role(Role::Toolbar)
-                    .aria_label(if self.editing {
-                        "Glint, editing"
-                    } else {
-                        "Glint"
-                    })
                     .absolute()
-                    .left(px(pill.x))
-                    .top(px(pill.y + dy))
-                    .w(px(pill.w))
-                    .h(px(pill.h))
-                    // The theme's tint (over the glass, or an opaque-looking
-                    // pane), and its stroke.
-                    .child(paint::continuous(self.m.radius, th.pill, Some(th.stroke)))
-                    .text_color(th.fg)
-                    .flex()
-                    .items_center()
-                    .gap(px(self.m.gap))
-                    .px(px(self.m.pad))
-                    .font_family(glint_ui::FONT)
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|dock, e: &gpui::MouseDownEvent, window, cx| {
-                            dock.menu_app = None;
-                            dock.toggle_menu(
-                                MenuKind::Context,
-                                f32::from(e.position.x),
-                                window,
-                                cx,
-                            );
-                        }),
+                    .left_0()
+                    .top(px(-above))
+                    .w_full()
+                    .h(px(self.area(window).1))
+                    .child(
+                        div()
+                            .id("dock")
+                            .role(Role::Toolbar)
+                            .aria_label(if self.editing {
+                                "Glint, editing"
+                            } else {
+                                "Glint"
+                            })
+                            .absolute()
+                            .left(px(pill.x))
+                            .top(px(pill.y + dy))
+                            .w(px(pill.w))
+                            .h(px(pill.h))
+                            // The theme's tint (over the glass, or an opaque-looking
+                            // pane), and its stroke.
+                            .child(paint::continuous(self.m.radius, th.pill, Some(th.stroke)))
+                            .text_color(th.fg)
+                            .flex()
+                            .items_center()
+                            .gap(px(self.m.gap))
+                            .px(px(self.m.pad))
+                            .font_family(glint_ui::FONT)
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(|dock, e: &gpui::MouseDownEvent, window, cx| {
+                                    dock.menu_app = None;
+                                    dock.toggle_menu(
+                                        MenuKind::Context,
+                                        f32::from(e.position.x),
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_click(cx.listener(|dock, _, _, cx| dock.close_menus(cx)))
+                            // Widgets and apps dragged from the gallery.
+                            .drag_over::<Dragged>(|s, _, _, _| s.opacity(0.85))
+                            .on_drop(cx.listener(|dock, what: &Dragged, window, cx| {
+                                let x = f32::from(window.mouse_position().x);
+                                dock.take_dragged(what, x, window, cx);
+                            }))
+                            .when(scrolls, |d| d.child(scroll::wheel_events(cx.entity())))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|dock, e: &gpui::MouseDownEvent, _, cx| {
+                                    dock.press_bar(f32::from(e.position.x), cx)
+                                }),
+                            )
+                            .children(slots),
                     )
-                    .on_click(cx.listener(|dock, _, _, cx| dock.close_menus(cx)))
-                    // Widgets and apps dragged from the gallery.
-                    .drag_over::<Dragged>(|s, _, _, _| s.opacity(0.85))
-                    .on_drop(cx.listener(|dock, what: &Dragged, window, cx| {
-                        let x = f32::from(window.mouse_position().x);
-                        dock.take_dragged(what, x, window, cx);
-                    }))
-                    .when(scrolls, |d| d.child(scroll::wheel_events(cx.entity())))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|dock, e: &gpui::MouseDownEvent, _, cx| {
-                            dock.press_bar(f32::from(e.position.x), cx)
-                        }),
-                    )
-                    .children(slots),
+                    .children(menus),
             )
-            .children(menus)
             .children(glint_ui::bubble::view(&th, window))
             .child(pointer_events(cx.entity()))
             .children(self.drag.is_some().then(|| drag_events(cx.entity())))

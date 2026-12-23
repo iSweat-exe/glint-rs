@@ -16,6 +16,9 @@ use crate::scene;
 use crate::target::{capture_rect, target, target_monitor};
 use crate::windows_pair::{DOCK, GLASS, PANES, UI, pane as current_pane, set_pane};
 
+/// Away this long, the dock lets go of the capture and of its textures.
+const RELEASE_AFTER: Duration = Duration::from_secs(5);
+
 /// Bumped on every start/stop: a worker exits as soon as its generation is stale.
 static GENERATION: [AtomicU64; PANES] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// The smallest rectangle (x, y, w, h) holding every pixel that differs
@@ -113,22 +116,38 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
     let mut layer_keys: Vec<wgc::LayerKey> = Vec::new();
     let mut last_frame = (0i32, 0i32, i32::MIN, i32::MIN);
     let mut drawn_scene = u64::MAX;
+    // The window's client area then: resized, it is drawn again, or its swap
+    // chain would keep the size it had.
+    let mut drawn_client = None;
     let mut visible = false;
     let (mut renders, mut since) = (0u32, Instant::now());
     let mut due = Instant::now();
+    // Since when there is nothing to draw, and whether what drew it was freed.
+    let (mut away, mut released) = (None::<Instant>, false);
 
     while GENERATION[current_pane()].load(Ordering::SeqCst) == generation {
         let start = Instant::now();
         let woke = WAKE.load(Ordering::SeqCst);
-        let Some(target) = target() else {
+        // Hidden, or nothing to draw: nothing to capture. `set_target` and the
+        // scene wake us when there is.
+        let shown = target().zip(scene::bounds());
+        let Some((target, (surfaces, slides, dpr))) = shown else {
             if visible {
                 renderer.hide();
                 visible = false;
             }
-            // Hidden: nothing to capture. `set_target` wakes us when the dock shows.
+            if !released && away.get_or_insert(start).elapsed() >= RELEASE_AFTER {
+                backend = None;
+                renderer.release();
+                (buf, last) = (Vec::new(), Vec::new());
+                (layers, layer_keys) = (Vec::new(), Vec::new());
+                last_frame = (0, 0, i32::MIN, i32::MIN);
+                released = true;
+            }
             wait_for_poke(woke, IDLE_CHECK);
             continue;
         };
+        (away, released) = (None, false);
         let monitor = target_monitor(&target);
         if backend
             .as_ref()
@@ -144,15 +163,6 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
             }
         }
         let Some(backend) = backend.as_mut() else {
-            continue;
-        };
-        let Some((surfaces, slides, dpr)) = scene::bounds() else {
-            // Nothing to draw yet (or any more): nothing to capture.
-            if visible {
-                renderer.hide();
-                visible = false;
-            }
-            wait_for_poke(woke, IDLE_CHECK);
             continue;
         };
         let r = capture_rect(&target, surfaces, slides, dpr);
@@ -195,7 +205,10 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
         }
         let scene = scene::scene_version();
         let animating = scene::animating(Instant::now());
-        if last_frame.2 != i32::MIN && (changed || animating || scene != drawn_scene || !visible) {
+        let resized = drawn_client != Some(target.client);
+        if last_frame.2 != i32::MIN
+            && (changed || animating || scene != drawn_scene || !visible || resized)
+        {
             if let Err(e) = renderer.render((last_frame.2, last_frame.3)) {
                 return fail(e);
             }
@@ -206,6 +219,7 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
                 );
             }
             drawn_scene = scene;
+            drawn_client = Some(target.client);
             visible = true;
             renders += 1;
         }

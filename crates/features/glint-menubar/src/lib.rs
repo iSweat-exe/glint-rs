@@ -43,6 +43,11 @@ const OPEN_TIME: Duration = Duration::from_millis(240);
 /// The window's: the bar and the room of its menu and of the open drop, no
 /// more than the screen.
 const WINDOW_HEIGHT: f32 = 640.0;
+/// And at rest: the bar and a little under it. GPUI's buffers and the glass's
+/// are as big as their windows, which are tall only while something is open.
+const BAND_HEIGHT: f32 = 80.0;
+/// The window stays tall this long after nothing needs it.
+const SHRINK_AFTER: Duration = Duration::from_secs(3);
 /// Where the menu ends at most.
 const MENU_BOTTOM: f32 = 300.0;
 /// The drop stays open this long when the countdown ends.
@@ -150,8 +155,11 @@ struct View {
     held: Option<Instant>,
     /// The most the drop's panel may take, px.
     room: f32,
-    /// The window's width and height, px.
+    /// The window's width and height at its tallest, px.
     size: (f32, f32),
+    /// The window is tall now, and since when nothing needs that.
+    tall: bool,
+    low_since: Option<Instant>,
     /// The notification icons are out from under the chevron.
     tray_open: bool,
     /// The volume the wheel just set, written beside the speaker.
@@ -238,6 +246,8 @@ impl View {
             held: None,
             room: WINDOW_HEIGHT - HEIGHT - 28.0,
             size: (0.0, WINDOW_HEIGHT),
+            tall: false,
+            low_since: None,
             tray_open: false,
             volume: None,
             glass: glass::Pane::default(),
@@ -246,6 +256,24 @@ impl View {
         };
         bar.place(window, cx);
         bar
+    }
+
+    /// The window is to be tall: at once when the drop or a menu reaches under
+    /// the band, and a while after nothing does. `GLINT_BAND=0`: always.
+    fn wants_tall(&mut self, shows: &drop::Shows) -> bool {
+        let to = self.open.target().max(self.open.at(Instant::now()));
+        let needed = self.menu
+            || self.context.is_some()
+            || drop::size(shows, to).1 > BAND_HEIGHT
+            || std::env::var("GLINT_BAND").is_ok_and(|v| v == "0");
+        if needed {
+            (self.tall, self.low_since) = (true, None);
+        } else if self.tall
+            && self.low_since.get_or_insert_with(Instant::now).elapsed() >= SHRINK_AFTER
+        {
+            (self.tall, self.low_since) = (false, None);
+        }
+        self.tall
     }
 
     /// At the top of its screen, its strip reserved and its window clipped.
@@ -263,8 +291,15 @@ impl View {
             .min((screen.bottom - screen.top) as f32);
         self.room = tall / k - HEIGHT - 28.0;
         self.size = ((screen.right - screen.left) as f32 / k, tall / k);
+        let shows = self.shows();
+        // Anchored at the top: what is drawn stays in place as it changes.
+        let height = if self.wants_tall(&shows) {
+            tall
+        } else {
+            (BAND_HEIGHT * k).round().min(tall)
+        };
         let wanted = RECT {
-            bottom: screen.top + tall as i32,
+            bottom: screen.top + height as i32,
             ..screen
         };
         // The client area goes to the screen's edges: the window has an
@@ -302,7 +337,6 @@ impl View {
             },
             0,
         )];
-        let shows = self.shows();
         {
             // Where it is going, so that the region is not made each frame.
             let (w, h) = drop::size(&shows, self.open.target().max(self.open.at(Instant::now())));
@@ -618,6 +652,10 @@ impl View {
             }
         }
         self.place(window, cx);
+        // The dock gives the memory back once nothing moves, here either.
+        if self.open.target() > 0.0 || self.menu || self.context.is_some() {
+            win::memory::busy();
+        }
         // Asked for, the services keep reading; a change is then seen below.
         let _ = (
             glint_media::audio::output(),

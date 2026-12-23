@@ -8,21 +8,20 @@
 
 use std::time::{Duration, Instant};
 
+use std::sync::Arc;
+
 use glint_geometry::genie::Edges;
+use glint_platform::gpu::{self, FrameQueue, Gpu};
 use glint_platform::monitor_at;
-use windows::Win32::Foundation::{COLORREF, HMODULE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
-use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob,
-};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_VERTEX_BUFFER, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_WRITE,
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_FILTER_ANISOTROPIC, D3D11_INPUT_ELEMENT_DESC,
-    D3D11_INPUT_PER_VERTEX_DATA, D3D11_MAP_WRITE_DISCARD, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_SAMPLER_DESC, D3D11_SDK_VERSION, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_USAGE_DYNAMIC,
-    D3D11_VIEWPORT, D3D11CreateDevice, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext,
-    ID3D11InputLayout, ID3D11Multithread, ID3D11PixelShader, ID3D11RenderTargetView,
-    ID3D11SamplerState, ID3D11VertexShader,
+    D3D11_BIND_VERTEX_BUFFER, D3D11_BUFFER_DESC, D3D11_CPU_ACCESS_WRITE, D3D11_FILTER_ANISOTROPIC,
+    D3D11_INPUT_ELEMENT_DESC, D3D11_INPUT_PER_VERTEX_DATA, D3D11_MAP_WRITE_DISCARD,
+    D3D11_MAPPED_SUBRESOURCE, D3D11_SAMPLER_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_USAGE_DYNAMIC,
+    D3D11_VIEWPORT, ID3D11BlendState, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext,
+    ID3D11InputLayout, ID3D11PixelShader, ID3D11RasterizerState, ID3D11RenderTargetView,
+    ID3D11SamplerState, ID3D11Texture2D, ID3D11VertexShader,
 };
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
@@ -33,8 +32,9 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice1, IDXGIFactory2, IDXGISwapChain1,
+    DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
+    DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -48,14 +48,8 @@ use windows::core::{Error, Interface, PCSTR, Result, s, w};
 use crate::capture::Picture;
 use crate::mesh::{self, Scene, VERTICES, Vertex};
 
-const HLSL: &str = "
-struct V { float2 pos : POSITION; float2 uv : TEXCOORD0; };
-struct P { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
-P vs(V v) { P o; o.pos = float4(v.pos, 0, 1); o.uv = v.uv; return o; }
-Texture2D window : register(t0);
-SamplerState smooth_sampler : register(s0);
-float4 ps(P p) : SV_Target { return window.Sample(smooth_sampler, p.uv); }
-";
+const VS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/genie_vs.cso"));
+const PS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/genie_ps.cso"));
 
 /// The real window shows under the last frame of a restore for this long.
 const SETTLE: Duration = Duration::from_millis(160);
@@ -70,6 +64,8 @@ pub(crate) struct Flight {
 }
 
 pub(crate) struct Overlay {
+    /// Shared with the glass.
+    gpu: Arc<Gpu>,
     device: ID3D11Device,
     ctx: ID3D11DeviceContext,
     vs: ID3D11VertexShader,
@@ -81,31 +77,13 @@ pub(crate) struct Overlay {
     dcomp: IDCompositionDevice,
     _target: IDCompositionTarget,
     visual: IDCompositionVisual,
-    swap: Option<(IDXGISwapChain1, ID3D11RenderTargetView, (u32, u32))>,
-}
-
-fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {
-    let mut code = None;
-    unsafe {
-        D3DCompile(
-            HLSL.as_ptr().cast(),
-            HLSL.len(),
-            s!("genie.hlsl"),
-            None,
-            None,
-            entry,
-            target,
-            D3DCOMPILE_OPTIMIZATION_LEVEL3,
-            0,
-            &mut code,
-            None,
-        )?;
-    }
-    code.ok_or_else(Error::empty)
-}
-
-fn bytes(blob: &ID3DBlob) -> &[u8] {
-    unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize()) }
+    /// The chain, its target, its size and its queue: only while a flight runs.
+    swap: Option<(
+        IDXGISwapChain1,
+        ID3D11RenderTargetView,
+        (u32, u32),
+        FrameQueue,
+    )>,
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -138,34 +116,13 @@ fn area(flight: &Flight) -> RECT {
 impl Overlay {
     pub(crate) fn new() -> Result<Self> {
         unsafe {
-            let mut device = None;
-            let mut ctx = None;
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut ctx),
-            )?;
-            let device: ID3D11Device = device.ok_or_else(Error::empty)?;
-            let ctx: ID3D11DeviceContext = ctx.ok_or_else(Error::empty)?;
-            // The capture's frame pool uses the device from its own threads.
-            if let Ok(mt) = ctx.cast::<ID3D11Multithread>() {
-                let _ = mt.SetMultithreadProtected(true);
-            }
+            let gpu = gpu::shared()?;
+            let (device, ctx) = (gpu.device().clone(), gpu.context().clone());
 
-            let (vs_code, ps_code) = (
-                compile(s!("vs"), s!("vs_4_0"))?,
-                compile(s!("ps"), s!("ps_4_0"))?,
-            );
             let mut vs = None;
-            device.CreateVertexShader(bytes(&vs_code), None, Some(&mut vs))?;
+            device.CreateVertexShader(VS, None, Some(&mut vs))?;
             let mut ps = None;
-            device.CreatePixelShader(bytes(&ps_code), None, Some(&mut ps))?;
+            device.CreatePixelShader(PS, None, Some(&mut ps))?;
             let element = |name: PCSTR, offset: u32| D3D11_INPUT_ELEMENT_DESC {
                 SemanticName: name,
                 SemanticIndex: 0,
@@ -178,7 +135,7 @@ impl Overlay {
             let mut layout = None;
             device.CreateInputLayout(
                 &[element(s!("POSITION"), 0), element(s!("TEXCOORD"), 8)],
-                bytes(&vs_code),
+                VS,
                 Some(&mut layout),
             )?;
             let mut sampler = None;
@@ -238,8 +195,7 @@ impl Overlay {
             // Layered and transparent: clicks go through.
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
 
-            let dxgi: IDXGIDevice1 = device.cast()?;
-            let _ = dxgi.SetMaximumFrameLatency(1);
+            let dxgi: IDXGIDevice = device.cast()?;
             let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
             let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
             let visual = dcomp.CreateVisual()?;
@@ -251,6 +207,7 @@ impl Overlay {
                 layout: layout.ok_or_else(Error::empty)?,
                 sampler: sampler.ok_or_else(Error::empty)?,
                 vertices: vertices.ok_or_else(Error::empty)?,
+                gpu,
                 device,
                 ctx,
                 hwnd,
@@ -284,29 +241,46 @@ impl Overlay {
             Scaling: DXGI_SCALING_STRETCH,
             SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
             AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+            Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
             ..Default::default()
         };
         unsafe {
-            let dxgi: IDXGIDevice1 = self.device.cast()?;
+            let dxgi: IDXGIDevice = self.device.cast()?;
             let adapter: IDXGIAdapter = dxgi.GetAdapter()?;
             let factory: IDXGIFactory2 = adapter.GetParent()?;
             let swap = factory.CreateSwapChainForComposition(&self.device, &desc, None)?;
-            let back: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D = swap.GetBuffer(0)?;
+            let back: ID3D11Texture2D = swap.GetBuffer(0)?;
             let mut rtv = None;
             self.device
                 .CreateRenderTargetView(&back, None, Some(&mut rtv))?;
             self.visual.SetContent(&swap)?;
             self.dcomp.Commit()?;
-            self.swap = Some((swap, rtv.ok_or_else(Error::empty)?, size));
+            let queue = FrameQueue::new(&swap)?;
+            self.swap = Some((swap, rtv.ok_or_else(Error::empty)?, size, queue));
         }
         Ok(())
     }
 
+    /// Frees the screen-sized swap chain: the next flight makes its own.
+    fn release(&mut self) {
+        if self.swap.take().is_none() {
+            return;
+        }
+        unsafe {
+            let _ = self.visual.SetContent(None::<&windows::core::IUnknown>);
+            let _ = self.dcomp.Commit();
+        }
+        self.gpu.trim();
+    }
+
     /// Clears, draws `mesh` and shows it at the next refresh.
     fn draw(&self, mesh: &[Vertex], picture: &Picture) -> Result<()> {
-        let Some((swap, rtv, size)) = &self.swap else {
+        let Some((swap, rtv, size, queue)) = &self.swap else {
             return Ok(());
         };
+        queue.wait();
+        // The context's state is shared with the glass.
+        let held = self.gpu.lock();
         unsafe {
             let ctx = &self.ctx;
             ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
@@ -332,6 +306,10 @@ impl Overlay {
                     MaxDepth: 1.0,
                     ..Default::default()
                 }]));
+                // The glass draws on this context too: its clipping and its
+                // blending are not the genie's.
+                ctx.RSSetState(None::<&ID3D11RasterizerState>);
+                ctx.OMSetBlendState(None::<&ID3D11BlendState>, None, 0xffff_ffff);
                 let stride = size_of::<Vertex>() as u32;
                 let offset = 0u32;
                 ctx.IASetInputLayout(&self.layout);
@@ -350,6 +328,8 @@ impl Overlay {
                 ctx.Draw(mesh.len().min(VERTICES) as u32, 0);
                 ctx.PSSetShaderResources(0, Some(&[None]));
             }
+            ctx.OMSetRenderTargets(None, None);
+            drop(held);
             swap.Present(1, DXGI_PRESENT(0)).ok()
         }
     }
@@ -424,6 +404,7 @@ impl Overlay {
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
+        self.release();
         Ok(())
     }
 }

@@ -11,9 +11,11 @@ pub mod access;
 pub mod cover;
 pub mod dialog;
 pub mod frame_clock;
+pub mod gpu;
 pub mod http;
 mod input;
 pub mod locale;
+pub mod memory;
 mod monitor;
 pub mod picture;
 pub mod process;
@@ -33,8 +35,8 @@ pub use input::{animations_enabled, cursor, idle_time, mouse_button_down};
 pub use monitor::{Monitor, monitor_at, monitor_by_handle};
 pub use region::{region, set_region};
 pub use window::{
-    activate, client_rect, contains, foreground, hwnd, move_to, prepare_overlay, set_visible,
-    window_rect,
+    activate, client_rect, contains, foreground, hwnd, move_to, prepare_overlay,
+    resize_and_repaint, set_visible, window_rect,
 };
 pub use window::{set_topmost, window_dragged};
 pub use windows::Win32::Foundation::{HWND, POINT, RECT};
