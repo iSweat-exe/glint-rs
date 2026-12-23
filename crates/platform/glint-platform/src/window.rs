@@ -119,7 +119,8 @@ pub fn set_visible(hwnd: HWND, on: bool) {
 }
 
 /// Moves and resizes a window, leaving the order and the focus as they are.
-/// Asynchronous when another thread's.
+/// Asynchronous when another thread's; on the window's own thread it is told at
+/// once, so a GPUI window is not moved from inside an update.
 pub fn move_to(hwnd: HWND, r: RECT) {
     unsafe {
         let _ = SetWindowPos(

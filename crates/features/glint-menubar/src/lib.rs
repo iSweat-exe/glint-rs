@@ -323,7 +323,12 @@ impl View {
                 right: wanted.right + (now.right - client.right),
                 bottom: wanted.bottom + (now.bottom - client.bottom),
             };
-            win::move_to(self.hwnd, to);
+            // After this update: moved from inside it, GPUI would hear of its
+            // new place while the app is borrowed, and drop it.
+            let hwnd = self.hwnd;
+            cx.foreground_executor()
+                .spawn(async move { win::move_to(hwnd, to) })
+                .detach();
             self.region.clear();
             // Drawn again at its new width.
             window.refresh();

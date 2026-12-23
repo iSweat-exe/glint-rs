@@ -23,6 +23,7 @@ One section per version, the newest first. Glint shows it after an update.
   shows them. The GPU graph of the system panel now starts when you open it.
 - The dock now opens, minimizes and closes the windows of programs run as
   administrator (without the genie effect).
+- A walking mascot no longer fills the log with errors.
 
 ## 0.4.1
 

@@ -214,7 +214,7 @@ impl View {
     }
 
     /// The window's client area goes to (`x`, `y`).
-    fn put_at(&mut self, (x, y): (i32, i32), (w, h): (i32, i32)) {
+    fn put_at(&mut self, (x, y): (i32, i32), (w, h): (i32, i32), cx: &mut Context<Self>) {
         self.spot = (x, y);
         if (x, y) != self.put
             && let (Some(whole), Some(client)) =
@@ -227,9 +227,16 @@ impl View {
                 right: x + w + (whole.right - client.right),
                 bottom: y + h + (whole.bottom - client.bottom),
             };
-            win::move_to(self.hwnd, to);
-            // Over the dock, which is topmost too.
-            win::set_topmost(self.hwnd, true);
+            // After this update: moved from inside it, GPUI would hear of it
+            // while the app is borrowed, and drop the message.
+            let hwnd = self.hwnd;
+            cx.foreground_executor()
+                .spawn(async move {
+                    win::move_to(hwnd, to);
+                    // Over the dock, which is topmost too.
+                    win::set_topmost(hwnd, true);
+                })
+                .detach();
             self.put = (x, y);
         }
     }
@@ -285,7 +292,7 @@ impl View {
             self.hand = Some(hand);
             if win::mouse_button_down() {
                 if hand.moved {
-                    self.put_at((cursor.x - hand.grip.0, cursor.y - hand.grip.1), (w, h));
+                    self.put_at((cursor.x - hand.grip.0, cursor.y - hand.grip.1), (w, h), cx);
                     if self.life.act != self.drawn.0 || self.frame(now) != self.drawn.1 {
                         cx.notify();
                     }
@@ -337,7 +344,7 @@ impl View {
         let along = (room as f32 * self.life.at) as i32 / cell * cell;
         let x = perch.left + along + (self.life.aside(now) * unit).round() as i32;
         let y = floor - (self.life.lift(now) * unit).round() as i32;
-        self.put_at((x, y), (w, h));
+        self.put_at((x, y), (w, h), cx);
 
         let over = win::cursor()
             .is_some_and(|c| (x..x + w).contains(&c.x) && (y + h / 2..y + h).contains(&c.y));
