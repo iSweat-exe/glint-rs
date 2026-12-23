@@ -23,7 +23,6 @@
 
 mod appearance;
 mod arrival;
-mod band;
 mod extras;
 mod geometry;
 mod items;
@@ -234,22 +233,10 @@ pub struct Dock {
     summon: Option<(isize, Instant)>,
     /// When the window got to the screen it goes to.
     landed: Option<Instant>,
-    /// The dock's area on the screen (see `band`), and the client area of its
-    /// window, which the glass was last placed on (screen px).
+    /// The dock's client area the glass was last placed on (screen px).
     placed: Option<RECT>,
-    client: Option<RECT>,
-    /// The work area the dock is on, and the client area last asked of Windows.
+    /// The work area the dock was last moved to.
     work: Option<RECT>,
-    asked: Option<RECT>,
-    /// A resize on its way: since when, and to which client area.
-    resizing: Option<(Instant, RECT)>,
-    /// The work area's height, logical px.
-    full_h: f32,
-    /// The window takes a band (`GLINT_BAND=0`: never, to compare), whether it
-    /// is tall now, and since when nothing needs that.
-    banded: bool,
-    tall: bool,
-    low_since: Option<Instant>,
     /// The region last given to both windows.
     region: Vec<(RECT, i32)>,
     /// The dock is away.
@@ -422,14 +409,7 @@ impl Dock {
                 .ok()
                 .and_then(|v| v.parse().ok()),
             placed: None,
-            client: None,
             work: None,
-            asked: None,
-            resizing: None,
-            full_h: 0.0,
-            banded: std::env::var("GLINT_BAND").map_or(true, |v| v != "0"),
-            tall: false,
-            low_since: None,
             region: Vec::new(),
             hidden: false,
             mapped: true,

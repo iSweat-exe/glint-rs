@@ -29,6 +29,13 @@ pub fn baseline(size: f32) -> f32 {
     (ASCENT * size).round()
 }
 
+/// Sets every digit under `e` to one width: a clock or a countdown that
+/// changes does not move what is beside it.
+pub fn steady_digits<E: Styled>(mut e: E) -> E {
+    e.text_style().font_features = Some(tabular());
+    e
+}
+
 /// Digits of one width (`--font-tabular`).
 pub fn tabular() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))

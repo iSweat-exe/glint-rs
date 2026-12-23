@@ -122,13 +122,14 @@ platform may use each other (`glint-i18n` reads Windows' language,
   Glint's are never active: that limit is off, and views that move ask for
   their frames through `glint_ui::frames`, which holds the limit chosen in
   Settings (the screen's rate by default).
-- **A band, or the work area, clipped.** GPUI's buffers and the glass's are
-  as big as their windows, so the dock's and the top bar's windows are a band
-  along their edge, and take the whole work area only while something reaches
-  up into it (`glint-dock/src/dock/band.rs`; the dock lays itself out in the
-  work area all the same). `GLINT_BAND=0` keeps them tall, to compare. A
-  window region limits both windows to the pill and the open menus; elsewhere
-  clicks reach the apps behind.
+- **One window over the screen, clipped.** A window region limits both
+  windows to the pill and the open menus; elsewhere clicks reach the apps
+  behind. The windows keep the size of the work area: resizing them as menus
+  open would blink.
+- **Pictures.** GPUI keeps an image atlas per window. Icons and pictures are
+  kept while the last frame of a window has them, then taken out of every
+  window's atlas (`glint-ui/src/screen.rs`): a window that draws them calls
+  `frame_starts` in its render.
 - **Continuous corners everywhere.** The glass (a distance field in the
   shader), the interface (`glint-ui/src/paint.rs`) and the window regions all
   come from `glint-geometry/src/corner.rs`.

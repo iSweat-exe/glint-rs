@@ -116,7 +116,7 @@ impl Dock {
             self.focus_bar(window, cx);
         }
         self.change_screen(window, cx);
-        self.follow_work_area(window, cx);
+        self.follow_work_area(cx);
         if !self.hidden {
             self.place_glass(window);
         }
@@ -492,7 +492,7 @@ impl Dock {
             return;
         }
         self.previewed_app = (a.app.path.clone(), a.app.name.clone());
-        let room = self.area(window).0 - 2.0 * crate::menus::POPOVER_EDGE;
+        let room = Self::area(window).0 - 2.0 * crate::menus::POPOVER_EDGE;
         self.previewed_height = crate::preview::thumb_height(&windows, room);
         self.previewed = windows;
         self.preview_left = now;

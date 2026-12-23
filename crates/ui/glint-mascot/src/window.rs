@@ -22,8 +22,6 @@ use crate::life::{Act, Life, World};
 use crate::pack::{self, Pack, Run};
 
 const TICK: Duration = Duration::from_millis(50);
-/// In the air, where 20 steps a second would show.
-const AIR_TICK: Duration = Duration::from_millis(16);
 /// The art pixel the speed and the heights are set for, logical px.
 const BASE_PIXEL: f32 = 2.0;
 
@@ -137,9 +135,18 @@ impl View {
         };
         win::prepare_overlay(hwnd);
         let tick = cx.spawn_in(window, async move |this, cx| {
-            let mut wait = TICK;
+            let mut wait = Some(TICK);
             loop {
-                cx.background_executor().timer(wait).await;
+                let executor = cx.background_executor();
+                match wait {
+                    Some(time) => executor.timer(time).await,
+                    // It moves: one step for each picture the screen shows.
+                    None => {
+                        executor
+                            .spawn(async { win::frame_clock::wait_vblank() })
+                            .await
+                    }
+                }
                 let Ok(next) = this.update_in(cx, |view, window, cx| view.tick(window, cx)) else {
                     break;
                 };
@@ -241,8 +248,8 @@ impl View {
         }
     }
 
-    /// One step; how long until the next.
-    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Duration {
+    /// One step; how long until the next (none: the screen's next picture).
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
         let now = Instant::now();
         // The dock may go while it is in the hand or in the air.
         let flying = self.hand.is_some() || self.life.act.airborne();
@@ -260,7 +267,7 @@ impl View {
         let Some(perch) = perch else {
             self.hand = None;
             ENGAGED.store(false, Ordering::Relaxed);
-            return TICK;
+            return Some(TICK);
         };
         self.last = Some(perch);
         let k = window.scale_factor();
@@ -297,7 +304,7 @@ impl View {
                         cx.notify();
                     }
                 }
-                return AIR_TICK;
+                return None;
             }
             self.hand = None;
             if hand.moved {
@@ -353,11 +360,8 @@ impl View {
             cx.notify();
         }
         let fading = self.life.opacity(now) < 1.0 && self.life.act != Act::Gone;
-        if self.life.act.airborne() || fading {
-            AIR_TICK
-        } else {
-            TICK
-        }
+        let moves = self.life.act == Act::Walk || self.life.act.airborne() || fading;
+        (!moves).then_some(TICK)
     }
 }
 

@@ -9,6 +9,11 @@ use glint_geometry::spread;
 use super::*;
 
 impl Dock {
+    pub(super) fn area(window: &Window) -> (f32, f32) {
+        let s = window.viewport_size();
+        (f32::from(s.width), f32::from(s.height))
+    }
+
     /// The bar's width without magnification: its slots, gaps and padding.
     pub(super) fn base_width(&self) -> f32 {
         let slots: f32 = self.layout.iter().map(|s| self.slot_width(*s)).sum();
@@ -40,7 +45,7 @@ impl Dock {
 
     /// The pill (as wide as it is now, not sliding), logical px of the window.
     pub(super) fn pill(&self, window: &Window) -> Shape {
-        let (w, h) = self.area(window);
+        let (w, h) = Self::area(window);
         let bar_w = if self.m.full {
             w
         } else {
@@ -72,7 +77,7 @@ impl Dock {
     /// Where the room the content leaves goes, the apps `grown` wider. A bar
     /// that fits its content has it on both sides.
     pub(super) fn spread(&self, window: &Window, grown: f32) -> Spread {
-        let (w, _) = self.area(window);
+        let (w, _) = Self::area(window);
         let apps = self.layout.iter().position(|s| *s == Slot::Apps).map(|at| {
             let before: f32 = self.layout[..at]
                 .iter()
@@ -150,6 +155,80 @@ impl Dock {
             .any(|r| win::contains(r, cursor))
     }
 
+    /// Keeps the dock on the whole work area: it grows when the taskbar is
+    /// hidden, shrinks when it is back.
+    pub(super) fn follow_work_area(&mut self, cx: &mut Context<Self>) {
+        let (Some(now), Some(whole)) = (win::client_rect(self.ui), win::window_rect(self.ui))
+        else {
+            return;
+        };
+        let middle = ((now.left + now.right) / 2, (now.top + now.bottom) / 2);
+        // The screen the dock moved to, or the one it is on.
+        let monitor =
+            win::monitor_by_handle(self.home).or_else(|| win::monitor_at(middle.0, middle.1));
+        let Some(monitor) = monitor else {
+            return;
+        };
+        let mut work = monitor.work;
+        // The space reserved is the dock's own.
+        if self.reserved {
+            if self.top {
+                work.top = monitor.rect.top;
+            } else {
+                work.bottom = monitor.rect.bottom;
+            }
+        }
+        if now == work || work.right <= work.left || work.bottom <= work.top {
+            return;
+        }
+        // Windows is asked once per work area: it may place the window otherwise.
+        if self.work == Some(work) {
+            return;
+        }
+        self.work = Some(work);
+        // Their places were those of the previous area.
+        self.close_menus_of_old_bar(cx);
+        // The client area on the work area: the frame goes around it.
+        let to = RECT {
+            left: work.left - (now.left - whole.left),
+            top: work.top - (now.top - whole.top),
+            right: work.right + (whole.right - now.right),
+            bottom: work.bottom + (whole.bottom - now.bottom),
+        };
+        // From another thread: moved from here, GPUI would hear of its new
+        // size in the middle of this update, and drop it.
+        let ui = self.ui.0 as isize;
+        cx.background_executor()
+            .spawn(async move { win::move_to(win::hwnd(ui), to) })
+            .detach();
+        cx.notify();
+    }
+
+    /// The glass window on the dock's client area, and the glass target.
+    /// Checked on every tick: a no-op unless the dock window moved.
+    pub(super) fn place_glass(&mut self, window: &Window) {
+        let Some(client) = win::client_rect(self.ui) else {
+            return;
+        };
+        if self.placed == Some(client) {
+            return;
+        }
+        self.placed = Some(client);
+        self.region.clear(); // re-applied with the new place
+        if let Some(g) = &self.glass {
+            g.place(client);
+        }
+        let monitor = win::monitor_at(
+            (client.left + client.right) / 2,
+            (client.top + client.bottom) / 2,
+        );
+        glass::set_target(monitor.map(|m| glass::Target {
+            client,
+            monitor: m.rect,
+            scale: window.scale_factor() as f64,
+        }));
+    }
+
     /// Room over the bar for the icons that bounce.
     fn bounce_room(&self) -> f32 {
         let bouncing = !self.launching.is_empty()
@@ -178,7 +257,7 @@ impl Dock {
         let away = self.slide.target() != 0.0 && self.slide.done(now) && self.moving.is_none();
         if !away {
             let p = self.pill(window);
-            let (_, h) = self.area(window);
+            let (_, h) = Self::area(window);
             let m = PILL_SHADOW.reach().max(REGION_MARGIN);
             // While magnifying, all that the icons can reach: the region does
             // not follow each frame.
@@ -221,9 +300,7 @@ impl Dock {
         // made again for each pixel the pointer moves.
         if let Some(at) = glint_ui::bubble::at() {
             let step = |v: f32, by: f32| (v / by).floor() * by;
-            // The pointer's place is the window's, the parts the area's.
-            let y = f32::from(at.y) + self.above(window);
-            let (x, y) = (step(f32::from(at.x), 40.0), step(y, 20.0));
+            let (x, y) = (step(f32::from(at.x), 40.0), step(f32::from(at.y), 20.0));
             parts.push((
                 RECT {
                     left: px(x - 320.0),
@@ -263,7 +340,30 @@ impl Dock {
         if parts == self.region {
             return;
         }
-        self.region = parts;
-        self.apply_region(k);
+        self.region = parts.clone();
+        // The dock window's region is in window coordinates: its client area
+        // may start inside it.
+        let (dx, dy) = match (win::window_rect(self.ui), self.placed) {
+            (Some(w), Some(c)) => (c.left - w.left, c.top - w.top),
+            _ => (0, 0),
+        };
+        let shifted: Vec<(RECT, i32)> = parts
+            .iter()
+            .map(|(r, rad)| {
+                (
+                    RECT {
+                        left: r.left + dx,
+                        top: r.top + dy,
+                        right: r.right + dx,
+                        bottom: r.bottom + dy,
+                    },
+                    *rad,
+                )
+            })
+            .collect();
+        win::set_region(self.ui, win::region(&shifted));
+        if let Some(g) = &self.glass {
+            g.set_region(win::region(&parts));
+        }
     }
 }

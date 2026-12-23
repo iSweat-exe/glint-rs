@@ -14,9 +14,14 @@ One section per version, the newest first. Glint shows it after an update.
 - Installing or updating no longer fails with "Access is denied" on a file
   other programs keep open (`glint_genie_hook.dll`).
 - The installer no longer cuts off its buttons when an error message is long.
-- Glint uses less memory. Its windows are only as tall as what they show, it
-  keeps less of what is behind the glass, lets go of it while the dock is
-  hidden, and gives idle memory back to Windows.
+- Glint uses less memory. It keeps less of what is behind the glass, lets go
+  of it while the dock is hidden, and gives idle memory back to Windows.
+- Fixed memory that grew without ever going down: the icons and pictures of
+  the top bar were never freed, and were loaded again and again. They no
+  longer blink either.
+- The clock, countdowns and other numbers no longer shift what is beside them
+  as they change.
+- The mascot walks more smoothly: it now steps with the screen.
 - With the dark and white themes, the glass effect no longer runs behind the
   dock: less work for the graphics card. These themes lose the dock's shadow.
 - The graphics card and temperature readings are only taken while something

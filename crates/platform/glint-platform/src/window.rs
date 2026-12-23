@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DwmSetWindowAttribute,
 };
-use windows::Win32::Graphics::Gdi::{ClientToScreen, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
     GUI_INMOVESIZE, GUITHREADINFO, GWL_EXSTYLE, GetClientRect, GetForegroundWindow,
     GetGUIThreadInfo, GetWindowLongPtrW, GetWindowRect, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
@@ -132,24 +132,6 @@ pub fn move_to(hwnd: HWND, r: RECT) {
             r.bottom - r.top,
             SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
         );
-    }
-}
-
-/// Moves and resizes another thread's window and has it drawn at once, so that
-/// its old picture stays on screen for as short as can be. Waits for the
-/// window's thread: never to call from it.
-pub fn resize_and_repaint(hwnd: HWND, r: RECT) {
-    unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            r.left,
-            r.top,
-            r.right - r.left,
-            r.bottom - r.top,
-            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
-        );
-        let _ = RedrawWindow(Some(hwnd), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
     }
 }
 

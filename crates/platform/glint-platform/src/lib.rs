@@ -36,8 +36,8 @@ pub use input::{animations_enabled, cursor, idle_time, mouse_button_down};
 pub use monitor::{Monitor, monitor_at, monitor_by_handle};
 pub use region::{region, set_region};
 pub use window::{
-    activate, client_rect, contains, foreground, hwnd, move_to, prepare_overlay,
-    resize_and_repaint, set_visible, window_rect,
+    activate, client_rect, contains, foreground, hwnd, move_to, prepare_overlay, set_visible,
+    window_rect,
 };
 pub use window::{close_window, minimize_window, show_window};
 pub use window::{set_topmost, window_dragged};
