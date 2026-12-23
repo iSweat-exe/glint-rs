@@ -16,6 +16,7 @@ pub mod http;
 mod input;
 pub mod locale;
 pub mod memory;
+mod memory_report;
 mod monitor;
 pub mod picture;
 pub mod process;

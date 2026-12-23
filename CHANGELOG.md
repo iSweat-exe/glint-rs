@@ -17,6 +17,10 @@ One section per version, the newest first. Glint shows it after an update.
 - Glint uses less memory. Its windows are only as tall as what they show, it
   keeps less of what is behind the glass, lets go of it while the dock is
   hidden, and gives idle memory back to Windows.
+- With the dark and white themes, the glass effect no longer runs behind the
+  dock: less work for the graphics card. These themes lose the dock's shadow.
+- The graphics card and temperature readings are only taken while something
+  shows them. The GPU graph of the system panel now starts when you open it.
 - The dock now opens, minimizes and closes the windows of programs run as
   administrator (without the genie effect).
 

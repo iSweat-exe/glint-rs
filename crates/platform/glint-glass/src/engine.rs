@@ -18,6 +18,9 @@ use crate::windows_pair::{DOCK, GLASS, PANES, UI, pane as current_pane, set_pane
 
 /// Away this long, the dock lets go of the capture and of its textures.
 const RELEASE_AFTER: Duration = Duration::from_secs(5);
+/// With no shape of glass at all this long (another theme), the renderer goes
+/// too, and the graphics device with it unless the genie holds it.
+const FORGET_AFTER: Duration = Duration::from_secs(30);
 
 /// Bumped on every start/stop: a worker exits as soon as its generation is stale.
 static GENERATION: [AtomicU64; PANES] = [AtomicU64::new(0), AtomicU64::new(0)];
@@ -85,18 +88,9 @@ pub(crate) fn stop_of(pane: usize) {
     poke();
 }
 
-fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
-    let mut renderer = match renderer::Renderer::new(glass) {
-        Ok(r) => r,
-        Err(e) => {
-            log::error!("glass: renderer unavailable: {e}");
-            return on_error(e);
-        }
-    };
-    let fail = |e: String| {
-        log::error!("glass: renderer failed: {e}");
-        on_error(e);
-    };
+/// The renderer, and the captures' way onto its device (none: through the CPU).
+fn create(glass: HWND) -> Result<(renderer::Renderer, Option<wgc::Gpu>), String> {
+    let renderer = renderer::Renderer::new(glass)?;
     // Capture on the renderer's device and compose on the GPU, unless
     // GLINT_GLASS_GPU=0 (frames read back and uploaded, for comparison).
     let shared = if std::env::var("GLINT_GLASS_GPU").is_ok_and(|v| v == "0") {
@@ -109,6 +103,16 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
                 None
             }
         }
+    };
+    Ok((renderer, shared))
+}
+
+fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
+    // Made when there is glass to draw: never, with a dark or white theme.
+    let mut made: Option<(renderer::Renderer, Option<wgc::Gpu>)> = None;
+    let fail = |e: String| {
+        log::error!("glass: renderer failed: {e}");
+        on_error(e);
     };
     let mut backend: Option<Box<dyn Backend>> = None;
     let (mut buf, mut last) = (Vec::new(), Vec::new());
@@ -132,22 +136,38 @@ fn run(generation: u64, glass: HWND, on_error: &dyn Fn(String)) {
         // scene wake us when there is.
         let shown = target().zip(scene::bounds());
         let Some((target, (surfaces, slides, dpr))) = shown else {
-            if visible {
-                renderer.hide();
-                visible = false;
-            }
-            if !released && away.get_or_insert(start).elapsed() >= RELEASE_AFTER {
-                backend = None;
-                renderer.release();
-                (buf, last) = (Vec::new(), Vec::new());
-                (layers, layer_keys) = (Vec::new(), Vec::new());
-                last_frame = (0, 0, i32::MIN, i32::MIN);
-                released = true;
+            if let Some((renderer, _)) = made.as_mut() {
+                if visible {
+                    renderer.hide();
+                    visible = false;
+                }
+                let gone = away.get_or_insert(start).elapsed();
+                if !released && gone >= RELEASE_AFTER {
+                    backend = None;
+                    renderer.release();
+                    (buf, last) = (Vec::new(), Vec::new());
+                    (layers, layer_keys) = (Vec::new(), Vec::new());
+                    last_frame = (0, 0, i32::MIN, i32::MIN);
+                    released = true;
+                }
+                if released && gone >= FORGET_AFTER && scene::bounds().is_none() {
+                    made = None;
+                    drawn_scene = u64::MAX;
+                }
             }
             wait_for_poke(woke, IDLE_CHECK);
             continue;
         };
         (away, released) = (None, false);
+        if made.is_none() {
+            match create(glass) {
+                Ok(new) => made = Some(new),
+                Err(e) => return fail(e),
+            }
+        }
+        let Some((renderer, shared)) = made.as_mut() else {
+            continue;
+        };
         let monitor = target_monitor(&target);
         if backend
             .as_ref()

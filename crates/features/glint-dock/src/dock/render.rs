@@ -78,9 +78,11 @@ impl Render for Dock {
             shoulder: 0.0,
         }];
         surfaces.extend(self.menus.iter().map(Menu::surface));
-        // No glass with a contrast theme or without transparency effects:
-        // opaque panes, the theme's.
-        if glint_ui::access::flat() {
+        // Glass is the Clear Glass theme's alone: the dark and white ones are
+        // opaque, and a capture behind them would be work nobody sees. None
+        // either with a contrast theme or without transparency effects.
+        let style = self.settings.read(cx).v.dock_style;
+        if style != DockStyle::Clear || glint_ui::access::flat() {
             surfaces.clear();
         }
         // From the area's coordinates to the window's.

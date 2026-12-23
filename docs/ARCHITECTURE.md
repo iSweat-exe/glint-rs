@@ -155,5 +155,14 @@ system menu's commands, which pass. Such a window has no genie.
   a maximized window).
 - **Away 5 s**, the glass closes its captures and frees its textures; the genie
   frees its swap chain after each flight.
+- **Only Clear Glass has glass**: with the dark and white themes no capture
+  runs and the pane's renderer is not made (no shadow either, it was the
+  glass's).
+- **Costly readings on demand**: the graphics card's counters and the
+  temperatures are read only while a view shows them (`want_gpu`,
+  `want_temperatures`), and a stopped feed closes what it held
+  (`Feed::releasing`).
+- **The log tells what is resident** (`memory:` lines, a minute after launch,
+  then every 10 min at rest).
 - **Idle 3 s**, then every 10 s, the process gives its working set back to
   Windows (`glint_platform::memory`).

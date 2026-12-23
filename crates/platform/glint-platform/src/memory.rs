@@ -4,7 +4,8 @@
 
 //! Gives idle memory back to Windows: once nothing has moved for a while, and
 //! again as long as nothing does, the process's pages leave its working set.
-//! What is used again comes back from Windows' standby list.
+//! What is used again comes back from Windows' standby list. Now and then,
+//! what had come back is written to the log first (`memory_report`).
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -43,6 +44,23 @@ impl Idle {
     }
 }
 
+/// The first report after this long, then this often.
+const REPORT_FIRST: Duration = Duration::from_secs(60);
+const REPORT_EVERY: Duration = Duration::from_secs(600);
+
+/// When to write the next report.
+static REPORT_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// True when a report is due at a purge of memory that had come back at rest.
+fn report_due(at: &mut Option<Instant>, now: Instant, again: bool) -> bool {
+    let due = *at.get_or_insert(now + REPORT_FIRST);
+    if !again || now < due {
+        return false;
+    }
+    *at = Some(now + REPORT_EVERY);
+    true
+}
+
 static IDLE: Mutex<Idle> = Mutex::new(Idle {
     since: None,
     given: None,
@@ -57,10 +75,20 @@ pub fn busy() {
 
 /// To call on a timer: empties the working set when it is due.
 pub fn trim_when_idle() {
-    let due = IDLE
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .due(Instant::now());
+    let now = Instant::now();
+    let (due, again) = {
+        let mut idle = IDLE.lock().unwrap_or_else(PoisonError::into_inner);
+        let again = idle.given.is_some();
+        (idle.due(now), again)
+    };
+    let report = report_due(
+        &mut REPORT_AT.lock().unwrap_or_else(PoisonError::into_inner),
+        now,
+        due && again,
+    );
+    if report {
+        crate::memory_report::log();
+    }
     if due {
         // SAFETY: this process's own working set; the handle is a pseudo one.
         let _ = unsafe { EmptyWorkingSet(GetCurrentProcess()) };
@@ -70,6 +98,17 @@ pub fn trim_when_idle() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_waits_for_a_purge_at_rest() {
+        let t = Instant::now();
+        let mut at = None;
+        assert!(!report_due(&mut at, t, true), "not at launch");
+        assert!(!report_due(&mut at, t + REPORT_FIRST, false));
+        assert!(report_due(&mut at, t + REPORT_FIRST, true));
+        assert!(!report_due(&mut at, t + REPORT_FIRST * 2, true), "rare");
+        assert!(report_due(&mut at, t + REPORT_FIRST + REPORT_EVERY, true));
+    }
 
     #[test]
     fn memory_is_given_back_again_while_at_rest() {

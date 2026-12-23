@@ -80,7 +80,101 @@ pub struct Disk {
     pub total_gb: f32,
 }
 
-static FEED: Feed<Snapshot> = Feed::new("system", Duration::from_secs(2), read);
+static FEED: Feed<Snapshot> = Feed::new("system", Duration::from_secs(2), read).releasing(release);
+
+// The graphics card's counters and the temperatures cost memory to open: they
+// are read only while a view asks for them, besides the rest.
+static GPU_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+static TEMPS_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+/// Asked for within this: still shown.
+const ASKED: Duration = Duration::from_secs(10);
+
+/// The view shows the graphics card: read it too.
+pub fn want_gpu() {
+    want(&GPU_ASKED);
+}
+
+/// The view shows temperatures: read them too.
+pub fn want_temperatures() {
+    want(&TEMPS_ASKED);
+}
+
+fn want(asked: &Mutex<Option<Instant>>) {
+    let new = !recent(asked);
+    *asked.lock() = Some(Instant::now());
+    if new {
+        FEED.refresh();
+    }
+}
+
+fn recent(asked: &Mutex<Option<Instant>>) -> bool {
+    asked.lock().is_some_and(|at| at.elapsed() < ASKED)
+}
+
+/// Temperatures are slow to ask: every so often.
+const TEMPS_EVERY: Duration = Duration::from_secs(10);
+/// And seldom where nothing gives one (no monitoring program runs, and no
+/// sensor of the board's is believable).
+const TEMPS_ABSENT: Duration = Duration::from_secs(120);
+
+struct Temps {
+    read_at: Option<Instant>,
+    cpu: Option<f32>,
+    sensors: Vec<Sensor>,
+}
+
+impl Temps {
+    fn due(&self) -> bool {
+        let every = if self.cpu.is_none() && self.sensors.is_empty() {
+            TEMPS_ABSENT
+        } else {
+            TEMPS_EVERY
+        };
+        self.read_at.is_none_or(|at| at.elapsed() >= every)
+    }
+}
+
+static TEMPS: Mutex<Temps> = Mutex::new(Temps {
+    read_at: None,
+    cpu: None,
+    sensors: Vec::new(),
+});
+/// Opened on first use (`None` inside: no hardware GPU).
+static GPU: Mutex<Option<Option<GpuCounters>>> = Mutex::new(None);
+/// The CPU's and the network's last samples.
+static HISTORY: Mutex<(Vec<f32>, Vec<(f32, f32)>)> = Mutex::new((Vec::new(), Vec::new()));
+/// The last minute: CPU, memory, GPU, network.
+static MINUTE: Mutex<[Vec<f32>; 4]> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
+
+/// Closes the graphics card's counters; its absence is remembered.
+fn close_gpu() {
+    let mut gpu = GPU.lock();
+    if matches!(*gpu, Some(Some(_))) {
+        *gpu = None;
+    }
+}
+
+/// Nothing shows the PC any more: what was opened and collected goes.
+fn release() {
+    close_gpu();
+    *HISTORY.lock() = (Vec::new(), Vec::new());
+    *MINUTE.lock() = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+}
+
+/// Whether the PC has a battery, asked once a minute: without one, nothing
+/// needs reading for it.
+pub fn has_battery() -> bool {
+    static KNOWN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+    let mut known = KNOWN.lock();
+    match *known {
+        Some((at, has)) if at.elapsed() < Duration::from_secs(60) => has,
+        _ => {
+            let has = battery().is_some();
+            *known = Some((Instant::now(), has));
+            has
+        }
+    }
+}
 
 /// The PC now, read every two seconds while a view shows it.
 pub fn snapshot() -> Option<Arc<Snapshot>> {
@@ -90,38 +184,36 @@ pub fn snapshot() -> Option<Arc<Snapshot>> {
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
 fn read() -> Result<Snapshot, String> {
-    // Temperatures are slow to ask: every few samples.
-    static TEMPS: Mutex<(u32, Option<f32>, Vec<Sensor>)> = Mutex::new((0, None, Vec::new()));
-    // Opened on first use (`None` inside: no hardware GPU).
-    static GPU: Mutex<Option<Option<GpuCounters>>> = Mutex::new(None);
-    let (cpu_temp, sensors) = {
+    let (cpu_temp, sensors) = if recent(&TEMPS_ASKED) {
         let mut t = TEMPS.lock();
-        if t.0.is_multiple_of(5) {
-            t.2 = sensors::monitor_temperatures();
-            t.1 = sensors::cpu_temperature(&t.2).map(|c| c as f32);
+        if t.due() {
+            t.sensors = sensors::monitor_temperatures();
+            t.cpu = sensors::cpu_temperature(&t.sensors).map(|c| c as f32);
+            t.read_at = Some(Instant::now());
         }
-        t.0 = t.0.wrapping_add(1);
-        (t.1, t.2.clone())
+        (t.cpu, t.sensors.clone())
+    } else {
+        (None, Vec::new())
     };
-    let gpu = GPU
-        .lock()
-        .get_or_insert_with(GpuCounters::new)
-        .as_ref()
-        .map(|g| g.read(&sensors));
+    let gpu = if recent(&GPU_ASKED) {
+        GPU.lock()
+            .get_or_insert_with(GpuCounters::new)
+            .as_ref()
+            .map(|g| g.read(&sensors))
+    } else {
+        close_gpu();
+        None
+    };
     let (memory_used_gb, memory_total_gb) = memory().ok_or("memory: no answer")?;
     let (net_down_kbps, net_up_kbps) = network();
     let cpu = cpu();
     let (cpu_history, net_history) = {
-        type History = (Vec<f32>, Vec<(f32, f32)>);
-        static HISTORY: Mutex<History> = Mutex::new((Vec::new(), Vec::new()));
         let mut h = HISTORY.lock();
         push(&mut h.0, cpu, 24);
         push(&mut h.1, (net_down_kbps, net_up_kbps), 40);
         h.clone()
     };
     let minute = {
-        type Minute = [Vec<f32>; 4];
-        static MINUTE: Mutex<Minute> = Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
         let mut m = MINUTE.lock();
         let samples = (60 / SAMPLE_SECS) as usize;
         push(&mut m[0], cpu, samples);
@@ -130,7 +222,11 @@ fn read() -> Result<Snapshot, String> {
             memory_used_gb / memory_total_gb.max(0.1),
             samples,
         );
-        push(&mut m[2], gpu.as_ref().map_or(0.0, |g| g.load), samples);
+        match &gpu {
+            Some(g) => push(&mut m[2], g.load, samples),
+            // Not read: a graph with a hole would tell the wrong times.
+            None => m[2].clear(),
+        }
         push(&mut m[3], net_down_kbps + net_up_kbps, samples);
         m.clone()
     };

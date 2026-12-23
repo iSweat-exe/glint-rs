@@ -190,6 +190,14 @@ fn front_app() -> Option<(String, String)> {
     Some((name, path))
 }
 
+/// The battery, on a PC that has one: none is read otherwise.
+fn battery() -> Option<glint_system::hardware::Battery> {
+    glint_system::hardware::has_battery()
+        .then(glint_system::hardware::snapshot)
+        .flatten()
+        .and_then(|s| s.battery.clone())
+}
+
 fn minute() -> (u16, u16) {
     let (.., hour, minute) = win::time::local_now();
     (hour, minute)
@@ -659,7 +667,7 @@ impl View {
         // Asked for, the services keep reading; a change is then seen below.
         let _ = (
             glint_media::audio::output(),
-            glint_system::hardware::snapshot(),
+            battery(),
             glint_controls::controls(),
             glint_controls::bluetooth::devices(),
             tray::items(),
@@ -895,7 +903,7 @@ impl Render for View {
         let width = win::client_rect(self.hwnd)
             .map_or(0.0, |w| (w.right - w.left) as f32 / window.scale_factor());
         let audio = glint_media::audio::output();
-        let battery = glint_system::hardware::snapshot().and_then(|s| s.battery.clone());
+        let battery = battery();
         let controls = glint_controls::controls();
         let language = controls
             .as_ref()
