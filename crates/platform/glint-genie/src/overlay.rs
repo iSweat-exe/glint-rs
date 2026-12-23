@@ -280,7 +280,7 @@ impl Overlay {
         };
         queue.wait();
         // The context's state is shared with the glass.
-        let held = self.gpu.lock();
+        let _held = self.gpu.lock();
         unsafe {
             let ctx = &self.ctx;
             ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
@@ -329,7 +329,8 @@ impl Overlay {
                 ctx.PSSetShaderResources(0, Some(&[None]));
             }
             ctx.OMSetRenderTargets(None, None);
-            drop(held);
+            // Under the lock too: a present uses the context. It does not
+            // block, the queue has room.
             swap.Present(1, DXGI_PRESENT(0)).ok()
         }
     }

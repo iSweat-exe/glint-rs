@@ -762,11 +762,13 @@ impl Renderer {
                     ctx.Draw(3, 0);
                 }
             }
-            drop(held);
+            // A present uses the context too: under the lock. It does not
+            // block, the queue has room (`wait`).
             chain
                 .Present(1, DXGI_PRESENT(0))
                 .ok()
                 .map_err(err("present"))?;
+            drop(held);
             if !self.committed || !self.shown {
                 // Once (and after a hide): the visual stays at 0, 0 for good.
                 self.visual

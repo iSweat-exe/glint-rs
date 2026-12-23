@@ -52,7 +52,8 @@ impl Gpu {
     }
 
     /// Keeps the context to this thread, for calls that set its state and then
-    /// draw. Nothing that waits (a present) belongs under it.
+    /// draw, and for the present, which uses it too. Wait for the frame queue
+    /// before taking it, not under it.
     pub fn lock(&self) -> Held<'_> {
         // SAFETY: the interface is alive as long as `self`.
         unsafe { self.guard.Enter() };
